@@ -77,12 +77,20 @@ pub(crate) enum Tab {
     Explore,
 }
 
-/// A time signature's right-click menu: the meter, whether it is hidden,
+/// What a mark's right-click menu is about: a time signature (its meter's
+/// index) or a tempo mark (its index).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Marked {
+    Time(usize),
+    Tempo(usize),
+}
+
+/// A mark's right-click menu: what it is about, whether it is hidden,
 /// where it was clicked (the staff's lane and the time, to change it) and
 /// the click on screen.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TimeMenu {
-    pub(crate) meter: usize,
+    pub(crate) what: Marked,
     pub(crate) hidden: bool,
     pub(crate) lane: usize,
     pub(crate) at: Frac,

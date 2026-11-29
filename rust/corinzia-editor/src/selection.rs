@@ -383,11 +383,19 @@ impl Editor {
     /// A passage: a glissando from each note but the last; tremolos
     /// pairing its notes two by two.
     pub fn toggle_link(&mut self, flag: u16) {
-        let label = if flag == span::GLISS { "Glissando" } else { "Tremolo between notes" };
+        let label = match flag {
+            span::GLISS => "Glissando",
+            span::LET_RING => "Let ring",
+            _ => "Tremolo between notes",
+        };
         if let Some(r) = self.range {
             self.edit_range_voices(label, |evs, _, _| {
                 let notes: Vec<usize> = (0..evs.len()).filter(|&i| evs[i].start >= r.from && evs[i].start < r.to && !evs[i].heads.is_empty()).collect();
-                let starts: Vec<usize> = if flag == span::GLISS { notes[..notes.len().saturating_sub(1)].to_vec() } else { notes.chunks(2).filter(|c| c.len() == 2).map(|c| c[0]).collect() };
+                let starts: Vec<usize> = match flag {
+                    span::GLISS => notes[..notes.len().saturating_sub(1)].to_vec(),
+                    span::LET_RING => notes.clone(),
+                    _ => notes.chunks(2).filter(|c| c.len() == 2).map(|c| c[0]).collect(),
+                };
                 if starts.is_empty() {
                     return None;
                 }

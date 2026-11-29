@@ -740,6 +740,13 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                             .flat_map(|o| o.lines.iter())
                             .find(|p| p.kind == LineKind::Pedal && p.from < end && end < p.to)
                             .map(|p| p.to.min(b));
+                        // Let ring: on past its end (half a whole note, or
+                        // the pedal's lift if later).
+                        let ring = (ev.spans & span::LET_RING != 0).then(|| (end + Frac::new(1, 2)).min(b));
+                        let held = match (held, ring) {
+                            (Some(a), Some(r)) => Some(a.max(r)),
+                            (a, r) => a.or(r),
+                        };
                         for (fi, f) in figure.into_iter().enumerate() {
                             notes.push(PerformedNote {
                                 instrument: inst,

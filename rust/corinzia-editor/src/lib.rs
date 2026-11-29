@@ -748,7 +748,7 @@ impl PopoverKind {
             PopoverKind::Technique => "pizz., arco, con sord.; ped, *; up bow, down bow",
             PopoverKind::Ending => "1, 2, 1-3; segno, coda, to coda, fine, D.C. al Fine, D.S. al Coda",
             PopoverKind::Rehearsal => "",
-            PopoverKind::Ornament => "tr, tr~ (a trill line), mordent, turn, trem, trem2, gliss, arp, fermata",
+            PopoverKind::Ornament => "tr, tr~ (a trill line), mordent, turn, trem, trem2, gliss, lv, arp, fermata",
             PopoverKind::Lyrics => "Syllable; space = next note, - = hyphen, _ = extender",
             PopoverKind::Chord => "C, F#m7, Bbmaj7, G7/B; space = next beat",
             PopoverKind::Tuplet => "3, 5, 6, 7, 2 (duplet), 5:4, 7:8",

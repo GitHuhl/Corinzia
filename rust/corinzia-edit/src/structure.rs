@@ -376,6 +376,7 @@ pub fn parse_note_link(text: &str) -> Option<u16> {
     Some(match text.trim().to_lowercase().as_str() {
         "gliss" | "gliss." | "glissando" | "port." | "portamento" | "slide" => corinzia_score::score::span::GLISS,
         "trem2" | "tremolo between" | "tremolo pair" | "two-note tremolo" | "trem between" => corinzia_score::score::span::TREM_PAIR,
+        "lv" | "l.v." | "let ring" | "laissez vibrer" | "let-ring" => corinzia_score::score::span::LET_RING,
         _ => return None,
     })
 }
@@ -638,8 +639,47 @@ pub fn parse_pickup(text: &str, beat: Frac) -> Option<Option<Frac>> {
     };
     (len > Frac::ZERO).then_some(Some(len))
 }
+/// A gradual change of tempo typed in words: `Some(false)` slowing ("rit.",
+/// "rall.", "allarg."), `Some(true)` quickening ("accel.", "string.").
+pub fn parse_gradual(text: &str) -> Option<bool> {
+    let t = text.trim().to_lowercase();
+    let t = t.trim_end_matches('.');
+    match t {
+        "rit" | "ritard" | "ritardando" | "rall" | "rallentando" | "allarg" | "allargando" | "poco rit" | "molto rit" => Some(false),
+        "accel" | "accelerando" | "string" | "stringendo" | "poco accel" => Some(true),
+        _ => None,
+    }
+}
+
+/// A crescendo or diminuendo typed in words: `Some(true)` "cresc.",
+/// `Some(false)` "dim." or "decresc.".
+pub fn parse_hairpin_words(text: &str) -> Option<bool> {
+    match text.trim().to_lowercase().trim_end_matches('.') {
+        "cresc" | "crescendo" => Some(true),
+        "dim" | "dimin" | "diminuendo" | "decresc" | "decrescendo" => Some(false),
+        _ => None,
+    }
+}
+
+/// A gradual change of tempo over `[from, to)`, in words ("rit.", shown with
+/// a dashed line): the tempo there changing to a fifth slower (a quarter
+/// faster for accel.) by `to`, where a mark (hidden, unless one is already
+/// there) holds the speed it arrives at.
+pub fn set_gradual(m: &mut Movement, from: Frac, to: Frac, words: &str, faster: bool) {
+    if to <= from {
+        return;
+    }
+    let now = m.tempo.iter().filter(|t| t.at <= from).max_by_key(|t| t.at).map_or(120.0, |t| t.bpm);
+    let target = (now * if faster { 1.25 } else { 0.8 }).clamp(*corinzia_model::TEMPO_RANGE.start(), *corinzia_model::TEMPO_RANGE.end());
+    m.tempo.retain(|t| !(t.at > from && t.at < to));
+    replace_at(&mut m.tempo, from, Tempo { at: from, bpm: now, ramp: true, text: words.trim().to_string(), hidden: false, mark_hidden: false }, |k| k.at);
+    if !m.tempo.iter().any(|t| t.at == to) && to < m.length {
+        replace_at(&mut m.tempo, to, Tempo { at: to, bpm: target, ramp: false, text: String::new(), hidden: false, mark_hidden: true }, |k| k.at);
+    }
+}
+
 pub fn set_tempo(m: &mut Movement, at: Frac, t: &TempoSpec) {
-    replace_at(&mut m.tempo, at, Tempo { at, bpm: t.bpm, ramp: false, text: t.text.clone(), hidden: false }, |k| k.at);
+    replace_at(&mut m.tempo, at, Tempo { at, bpm: t.bpm, ramp: false, text: t.text.clone(), hidden: false, mark_hidden: false }, |k| k.at);
 }
 pub fn set_barline(m: &mut Movement, at: Frac, kind: BarKind, ids: &mut Ids) {
     replace_at(&mut m.barlines, at, Barline { id: ids.next(), at, kind }, |k| k.at);

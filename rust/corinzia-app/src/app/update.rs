@@ -367,16 +367,29 @@ impl App {
                     score_view::ContextTarget::Clef => PopoverKind::Clef,
                     score_view::ContextTarget::Key => PopoverKind::Key,
                     score_view::ContextTarget::Time(_) => PopoverKind::Time,
+                    score_view::ContextTarget::Tempo(_) => PopoverKind::Tempo,
                     score_view::ContextTarget::Barline => PopoverKind::Barline,
                 };
                 let lane = self.lane_of_staff(p.part)?;
                 // A time signature: selected (highlighted), with its menu.
-                if let score_view::ContextTarget::Time(Some(meter)) = target {
-                    let hidden = self.editor.movement().and_then(|m| m.meter.get(meter)).is_some_and(|x| x.hidden);
+                // A time signature or a tempo mark: selected (highlighted),
+                // with its menu.
+                let marked = match target {
+                    score_view::ContextTarget::Time(Some(meter)) => {
+                        let hidden = self.editor.movement().and_then(|m| m.meter.get(meter)).is_some_and(|x| x.hidden);
+                        Some((Marked::Time(meter), hidden, corinzia_score::score::ids::meter(meter)))
+                    }
+                    score_view::ContextTarget::Tempo(i) => {
+                        let hidden = self.editor.movement().and_then(|m| m.tempo.get(i)).is_some_and(|x| x.mark_hidden);
+                        Some((Marked::Tempo(i), hidden, corinzia_score::score::ids::tempo(i)))
+                    }
+                    _ => None,
+                };
+                if let Some((what, hidden, id)) = marked {
                     self.score.popover = None;
-                    self.editor.select(Some(corinzia_score::score::ids::meter(meter)));
+                    self.editor.select(Some(id));
                     self.sync();
-                    self.score.menu = Some(TimeMenu { meter, hidden, lane, at: Frac::new((p.quarter * 1024.0).round() as i64, 4096), screen });
+                    self.score.menu = Some(TimeMenu { what, hidden, lane, at: Frac::new((p.quarter * 1024.0).round() as i64, 4096), screen });
                     return Some(Task::none());
                 }
                 self.editor.target_mark(lane, Frac::new((p.quarter * 1024.0).round() as i64, 4096), kind);

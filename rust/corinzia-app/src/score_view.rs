@@ -240,6 +240,8 @@ pub enum ContextTarget {
     Key,
     /// A time signature, shown or hidden: its meter's index.
     Time(Option<usize>),
+    /// A tempo mark, shown or hidden: its index.
+    Tempo(usize),
     Barline,
 }
 
@@ -258,6 +260,15 @@ pub fn context_target(pages: &[DisplayList], origins: &[Vector], at: Point) -> O
         let local = Point::new(at.x - o.x, at.y - o.y);
         for item in p.items.iter().chain(&p.signposts) {
             let found = match item {
+                // A tempo mark: its words, its metronome mark, or its sign.
+                Item::Glyph { id, .. } | Item::Text { id, .. } if ids::as_tempo(*id).is_some() => {
+                    let r = item.bounds(font);
+                    let pad = 0.3;
+                    if local.x < r[0] - pad || local.x > r[2] + pad || local.y < r[1] - pad || local.y > r[3] + pad {
+                        continue;
+                    }
+                    ((local.x - (r[0] + r[2]) / 2.0).abs(), ContextTarget::Tempo(ids::as_tempo(*id).unwrap_or(0)))
+                }
                 Item::Glyph { glyph, id, .. } if *id == 0 || ids::as_meter(*id).is_some() => {
                     let kind = if *id == 0 && clefs.contains(glyph) {
                         ContextTarget::Clef

@@ -468,6 +468,7 @@ fn load_movements(db: &Connection, p: &mut Project) -> Result<()> {
                 ramp: t["ramp"].as_bool().unwrap_or(false),
                 text: t["text"].as_str().unwrap_or("").to_string(),
                 hidden: t["hidden"].as_bool().unwrap_or(false),
+                mark_hidden: t["mark_hidden"].as_bool().unwrap_or(false),
             });
         }
         for t in serde_json::from_str::<Vec<Value>>(&meter)? {
@@ -989,6 +990,9 @@ fn save_movement(tx: &rusqlite::Transaction, m: &Movement) -> Result<()> {
             }
             if t.hidden {
                 o["hidden"] = json!(true);
+            }
+            if t.mark_hidden {
+                o["mark_hidden"] = json!(true);
             }
             o
         })

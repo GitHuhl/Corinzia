@@ -555,3 +555,35 @@ fn trill_lines_glissandi_and_tremolos_survive_a_round_trip() {
     assert!(out.contains("<type>half</type>"), "a tremolo's quarters written as halves");
     check(&musicxml(out.as_bytes()).unwrap());
 }
+
+/// Let-ring ties, cresc. in words and rit. lines survive MusicXML both ways.
+#[test]
+fn let_ring_cresc_words_and_rit_survive_a_round_trip() {
+    let xml = r#"<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1">
+<measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>100</per-minute></metronome></direction-type><sound tempo="100"/></direction>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notations><tied type="let-ring"/></notations></note>
+<direction placement="below"><direction-type><words>cresc.</words></direction-type><direction-type><dashes type="start"/></direction-type></direction>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
+<direction><direction-type><dashes type="stop"/></direction-type></direction>
+<note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note></measure>
+<measure number="2"><direction placement="above"><direction-type><words>rit.</words></direction-type><direction-type><dashes type="start"/></direction-type></direction>
+<note><pitch><step>G</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure>
+<measure number="3"><direction placement="above"><direction-type><dashes type="stop"/></direction-type></direction>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure></part></score-partwise>"#;
+    let check = |p: &Project| {
+        let m = &p.movements[0];
+        let evs = &m.lanes[0].voices[0].events;
+        assert!(evs[0].spans & span::LET_RING != 0, "let ring");
+        assert!(evs[1].spans & span::CRESC_START != 0 && evs[1].spans & span::TEXT_HAIRPIN != 0, "cresc. in words: {:b}", evs[1].spans);
+        assert!(evs[3].spans & span::HAIRPIN_END != 0, "ends at its stop");
+        assert!(m.tempo.iter().any(|t| t.ramp && t.text == "rit." && t.at == Frac::int(1)), "{:?}", m.tempo);
+        assert!(m.tempo.iter().any(|t| t.at == Frac::int(2) && t.mark_hidden && t.bpm < 100.0), "{:?}", m.tempo);
+        assert!(m.lanes[0].texts.is_empty(), "the words are the marks, not texts: {:?}", m.lanes[0].texts);
+    };
+    let p = musicxml(xml.as_bytes()).unwrap();
+    check(&p);
+    let out = corinzia_perform::musicxml(&p, &p.movements[0]).unwrap();
+    check(&musicxml(out.as_bytes()).unwrap());
+}

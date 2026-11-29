@@ -178,6 +178,10 @@ pub struct Tempo {
     pub at: Frac,
     pub bpm: f64,
     pub text: String,
+    /// Changing gradually to the next mark (rit., accel.).
+    pub ramp: bool,
+    /// Not engraved (a faint sign on screen).
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -513,5 +517,10 @@ pub mod span {
     pub const BEAM_JOIN: u16 = 1 << 6;
     pub const NO_BEAM: u16 = 1 << 7;
     pub const BEAMS: u16 = BEAM_BREAK | BEAM_JOIN | NO_BEAM;
+    /// Let ring (laissez vibrer): short ties into nothing; the note rings on.
+    pub const LET_RING: u16 = 1 << 8;
+    /// A crescendo or diminuendo starting here written in words ("cresc.",
+    /// "dim.") and a dashed line, not a hairpin.
+    pub const TEXT_HAIRPIN: u16 = 1 << 9;
 }
 

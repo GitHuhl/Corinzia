@@ -164,7 +164,7 @@ fn outer_marks_avoid_each_other() {
         (4, 4),
         0,
     );
-    s.tempo = vec![Tempo { id: 0, at: Frac::ZERO, bpm: 132.0, text: "Allegro".into() }];
+    s.tempo = vec![Tempo { id: 0, at: Frac::ZERO, bpm: 132.0, text: "Allegro".into(), ramp: false, hidden: false }];
     s.marks = vec![Frac::int(1)];
     s.endings = vec![Ending { from: Frac::int(1), to: Frac::int(2), numbers: vec![1] }];
     s.barlines = vec![corinzia_score::score::Barline { at: Frac::int(2), kind: corinzia_score::score::BarKind::RepeatEnd }];
@@ -1438,4 +1438,41 @@ fn trill_lines_glissandi_and_tremolos_between_notes() {
     assert_eq!(quads, 3);
     assert_eq!(glyphs(&l, Glyph::NoteheadHalf).len(), 3, "the trilled half and the pair's two halves");
     preview("trill-gliss-tremolo", &l);
+}
+
+#[test]
+fn let_ring_ties_cresc_in_words_and_rit_lines() {
+    use corinzia_score::score::{span, Tempo};
+    use corinzia_score::Frac;
+    let mut s = score(&[("treble", &["c''4 r4 r2 c''4 d'' e'' f'' g''1"])], (4, 4), 0);
+    let evs = &mut s.parts[0].voices[0].events;
+    let lv = evs[0].pitches[0].id;
+    evs[0].spans |= span::LET_RING;
+    // cresc. in words from c'' (bar 2) to g'' (bar 3).
+    let hp = corinzia_score::score::ids::hairpin(evs[3].id);
+    evs[3].spans |= span::CRESC_START | span::TEXT_HAIRPIN;
+    evs[7].spans |= span::HAIRPIN_END;
+    // rit. from bar 2 to bar 3, arriving at a hidden mark.
+    s.tempo = vec![
+        Tempo { id: corinzia_score::score::ids::tempo(0), at: Frac::ZERO, bpm: 100.0, text: String::new(), ramp: false, hidden: false },
+        Tempo { id: corinzia_score::score::ids::tempo(1), at: Frac::int(1), bpm: 100.0, text: "rit.".into(), ramp: true, hidden: false },
+        Tempo { id: corinzia_score::score::ids::tempo(2), at: Frac::int(2), bpm: 80.0, text: String::new(), ramp: false, hidden: true },
+    ];
+    let l = layout_line(&s, &Options::default());
+    // Let ring: a short tie from the head, into nothing.
+    let ties: Vec<(f32, f32)> = l.items.iter().filter_map(|i| match i { Item::Crescent { from, to, id, .. } if *id == lv => Some((from.x, to.x)), _ => None }).collect();
+    assert_eq!(ties.len(), 1);
+    let len = ties[0].1 - ties[0].0;
+    assert!((1.2 - 0.05..=2.2 + 0.05).contains(&len), "{ties:?}");
+    // cresc. in words and dashes: no wedge.
+    let texts = |id: u64| l.items.iter().filter_map(|i| match i { Item::Text { text, italic: true, id: tid, .. } if *tid == id => Some(text.clone()), _ => None }).collect::<Vec<_>>();
+    assert_eq!(texts(hp), ["cresc."]);
+    let dash = |id: u64| l.items.iter().filter(|i| matches!(i, Item::Line { from, to, id: lid, .. } if *lid == id && (from.y - to.y).abs() < 1e-3 && (to.x - from.x) <= 0.61)).count();
+    assert!(dash(hp) >= 3, "dashes");
+    // rit. in words, dashed to where it arrives; the arrival not printed.
+    assert_eq!(texts(corinzia_score::score::ids::tempo(1)), ["rit."]);
+    assert!(dash(corinzia_score::score::ids::tempo(1)) >= 3);
+    assert!(!l.items.iter().any(|i| i.id() == corinzia_score::score::ids::tempo(2)), "hidden");
+    assert!(l.signposts.iter().any(|i| i.id() == corinzia_score::score::ids::tempo(2)), "its sign");
+    preview("lv-cresc-rit", &l);
 }

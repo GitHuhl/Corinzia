@@ -89,9 +89,9 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Tremolos: two-note (between notes) | yes | yes | "trem2" | yes | Written at their combined value, three strokes between the stems; played as an alternation; MusicXML `tremolo` start/stop |
 | Glissando, portamento lines | yes | yes | "gliss" | yes | A straight line between the heads (no "gliss." text yet); the built-in instruments slide into the note by its beat; MusicXML `glissando`/`slide` |
 | Slurs (nested, cross-voice, cross-staff), ties | yes | yes | yes | yes | LilyPond's shaping and placement |
-| Laissez vibrer ties | yes | yes | — | no | |
+| Laissez vibrer ties | yes | yes | — | yes | Ornament popover "lv"; they ring on in playback |
 | Dynamics, hairpins, niente, sfz/fp family | yes | yes | yes | yes | |
-| Dynamic text ("cresc." lines, "poco a poco") | yes | yes | — | partly | Expression text, but no dashed cresc. lines |
+| Dynamic text ("cresc." lines, "poco a poco") | yes | yes | — | yes | "cresc."/"dim." with dashed lines from the dynamics popover |
 | Octave lines (8va, 8vb, 15ma) | yes | yes | yes | yes | |
 | Pedal lines (Ped. *, bracket style, half pedal) | yes | yes | Ped. * | partly | No bracket-line style |
 | Breath marks, caesuras | yes | yes | yes | yes | |
@@ -100,7 +100,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Noteheads: x, circle-x, diamond, triangle | yes | yes | yes | yes | |
 | Noteheads: slash, cue-size, coloured, shape notes | yes | yes | cue-size | partly | |
 | Cue notes with source instrument | yes | partly | Ctrl+Shift+V | yes | |
-| Tempo marks with metronome marks, tempo changes (rit., accel.) | yes | yes | yes | partly | rit./accel. as lines missing; ramps play |
+| Tempo marks with metronome marks, tempo changes (rit., accel.) | yes | yes | yes | yes | rit./accel. with dashed lines; ramps play; marks can be hidden |
 | Rehearsal marks | yes | yes | yes | yes | |
 | Text: expression, technique, staff and system text | yes | yes | expression, technique | partly | No system text distinct from staff text |
 | Chord symbols | yes | yes | yes | yes | |
@@ -198,12 +198,12 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 Done: hidden empty staves, courtesy key and time signatures at system
 ends, courtesy accidentals after the barline (and restated after ties),
 common and cut time, the missing clefs, trill lines, glissandi and
-tremolos between two notes. Next:
+tremolos between two notes, laissez vibrer ties, dashed cresc./dim. and
+rit./accel. lines. Next:
 
 1. **Courtesy accidentals' finer points**: between octaves, in
    parentheses, by hand.
-2. **Laissez vibrer, dashed cresc./dim. and rit./accel. lines, one- and
-   two-stroke tremolos, "gliss." along its line, wavy glissandi.**
+2. **One- and two-stroke tremolos, "gliss." along its line, wavy glissandi.**
 3. **Measure repeats and slash notation** (orchestral, commercial and
    band parts).
 4. **Frames and headers/footers**: a title page, running headers, the

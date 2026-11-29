@@ -76,6 +76,12 @@ fn line_xml(kind: LineKind) -> (String, String) {
     }
 }
 
+/// Words for a gradual change of tempo (rit., accel. ...).
+fn gradual(text: &str) -> bool {
+    let t = text.trim().to_lowercase();
+    ["rit", "ritard", "ritardando", "rall", "rallentando", "accel", "accelerando", "allarg", "allargando", "string", "stringendo", "poco rit", "molto rit", "poco accel"].contains(&t.trim_end_matches('.'))
+}
+
 /// What notes carry for a glissando, a tremolo between two notes and a
 /// trill line (by event id): notations, and ornaments.
 fn note_marks(s: &Score) -> std::collections::HashMap<u64, (String, String)> {
@@ -85,6 +91,10 @@ fn note_marks(s: &Score) -> std::collections::HashMap<u64, (String, String)> {
         for v in &part.voices {
             let evs: Vec<&corinzia_score::score::Event> = v.events.iter().filter(|e| !e.pitches.is_empty()).collect();
             for (i, e) in evs.iter().enumerate() {
+                // Let ring: a tie into nothing.
+                if e.spans & span::LET_RING != 0 {
+                    out.entry(e.id).or_default().0.push_str("<tied type=\"let-ring\"/>");
+                }
                 let next = evs.get(i + 1).filter(|n| n.start == e.start + e.dur);
                 if let Some(n) = next {
                     if e.spans & span::GLISS != 0 {
@@ -174,6 +184,8 @@ struct Writer<'a> {
     slurs: std::collections::HashMap<u64, (Vec<String>, Vec<String>)>,
     /// Glissandi, tremolos between notes, trill lines (see `note_marks`).
     marks: std::collections::HashMap<u64, (String, String)>,
+    /// The open hairpin is in words (its stop is a dashes stop).
+    dashes_open: bool,
     /// The part's staff count and the staff (from 1) being written.
     staves: usize,
     staff: usize,
@@ -363,12 +375,26 @@ impl<'a> Writer<'a> {
         if pi == 0 {
             let mut tempo = s.tempo.clone();
             tempo.sort_by_key(|a| a.at);
-            for t in tempo.iter().filter(|t| t.at >= m.start && t.at < end) {
+            for (k, t) in tempo.iter().enumerate().filter(|(_, t)| t.at >= m.start && t.at < end) {
                 let mut d = String::from("      <direction placement=\"above\">\n");
-                if !t.text.is_empty() {
+                // Arriving from a gradual change (rit. ...): its dashes stop.
+                if k > 0 && tempo[k - 1].ramp && gradual(&tempo[k - 1].text) {
+                    d.push_str("        <direction-type><dashes type=\"stop\"/></direction-type>\n");
+                }
+                if t.ramp && gradual(&t.text) {
+                    // rit. ... in words and dashes; the speed as sound.
+                    let _ = writeln!(d, "        <direction-type><words font-style=\"italic\">{}</words></direction-type>", esc(&t.text));
+                    d.push_str("        <direction-type><dashes type=\"start\"/></direction-type>\n");
+                    let _ = writeln!(d, "        <sound tempo=\"{}\"/>", t.bpm);
+                    d.push_str("      </direction>");
+                    directions.push((t.at, d));
+                    continue;
+                }
+                if !t.text.is_empty() && !t.hidden {
                     let _ = writeln!(d, "        <direction-type><words font-weight=\"bold\">{}</words></direction-type>", esc(&t.text));
                 }
-                let _ = writeln!(d, "        <direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>{}</per-minute></metronome></direction-type>", t.bpm.round());
+                let shown = if t.hidden { " print-object=\"no\"" } else { "" };
+                let _ = writeln!(d, "        <direction-type><metronome{shown}><beat-unit>quarter</beat-unit><per-minute>{}</per-minute></metronome></direction-type>", t.bpm.round());
                 let _ = writeln!(d, "        <sound tempo=\"{}\"/>", t.bpm);
                 d.push_str("      </direction>");
                 directions.push((t.at, d));
@@ -723,7 +749,11 @@ impl<'a> Writer<'a> {
         // Dynamics and hairpins go before the event's first note.
         if event_start && (voice == 1 || !is_rest) {
             if (e.spans & span::HAIRPIN_END != 0 || e.dynamic.is_some()) && *wedge_open {
-                self.line("      <direction><direction-type><wedge type=\"stop\"/></direction-type></direction>");
+                if std::mem::take(&mut self.dashes_open) {
+                    self.line("      <direction><direction-type><dashes type=\"stop\"/></direction-type></direction>");
+                } else {
+                    self.line("      <direction><direction-type><wedge type=\"stop\"/></direction-type></direction>");
+                }
                 *wedge_open = false;
             }
             if let Some(d) = &e.dynamic {
@@ -734,8 +764,16 @@ impl<'a> Writer<'a> {
                 );
             }
             if e.spans & (span::CRESC_START | span::DIM_START) != 0 {
-                let kind = if e.spans & span::CRESC_START != 0 { "crescendo" } else { "diminuendo" };
-                let _ = writeln!(self.out, "      <direction placement=\"below\"><direction-type><wedge type=\"{kind}\"/></direction-type></direction>");
+                let cresc = e.spans & span::CRESC_START != 0;
+                if e.spans & span::TEXT_HAIRPIN != 0 {
+                    // In words: "cresc." / "dim." and dashes.
+                    let word = if cresc { "cresc." } else { "dim." };
+                    let _ = writeln!(self.out, "      <direction placement=\"below\"><direction-type><words font-style=\"italic\">{word}</words></direction-type><direction-type><dashes type=\"start\"/></direction-type></direction>");
+                    self.dashes_open = true;
+                } else {
+                    let kind = if cresc { "crescendo" } else { "diminuendo" };
+                    let _ = writeln!(self.out, "      <direction placement=\"below\"><direction-type><wedge type=\"{kind}\"/></direction-type></direction>");
+                }
                 *wedge_open = true;
             }
         }
@@ -1070,7 +1108,7 @@ pub fn write(doc: &Document) -> Result<String, String> {
         return Err("positions too fine to export".into());
     }
 
-    let mut w = Writer { score: s, divisions: div, out: String::new(), in_word: Default::default(), slurs: slur_elements(s), marks: note_marks(s), staves: 1, staff: 1, cross: Default::default(), beam_xml: Default::default(), note_start: Frac::ZERO, inst_ids: vec![], drum_ids: vec![], shapes: vec![], percussion: false };
+    let mut w = Writer { score: s, divisions: div, out: String::new(), in_word: Default::default(), slurs: slur_elements(s), marks: note_marks(s), dashes_open: false, staves: 1, staff: 1, cross: Default::default(), beam_xml: Default::default(), note_start: Frac::ZERO, inst_ids: vec![], drum_ids: vec![], shapes: vec![], percussion: false };
     // A player's staves (joined by a brace) make one part.
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, _) in s.parts.iter().enumerate() {

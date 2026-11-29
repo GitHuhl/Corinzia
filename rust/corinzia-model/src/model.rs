@@ -278,6 +278,8 @@ pub struct Tempo {
     /// Played, not engraved: a tempo map that follows a recording sets
     /// one on each beat (or bar).
     pub hidden: bool,
+    /// A mark the user hid: played, not engraved (a faint sign on screen).
+    pub mark_hidden: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Meter {

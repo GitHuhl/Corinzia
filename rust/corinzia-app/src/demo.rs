@@ -72,7 +72,7 @@ pub fn project() -> Project {
         title: "I. Andante".into(),
         length: Frac::int(8),
         revision: 0,
-        tempo: vec![Tempo { at: Frac::ZERO, bpm: 84.0, ramp: false, text: "Andante".into(), hidden: false }],
+        tempo: vec![Tempo { at: Frac::ZERO, bpm: 84.0, ramp: false, text: "Andante".into(), hidden: false, mark_hidden: false }],
         meter: vec![Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false }],
         keys: vec![Key { at: Frac::ZERO, fifths: 0, minor: false }],
         barlines: vec![Barline { id: 70, at: Frac::int(4), kind: BarKind::Double }],

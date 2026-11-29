@@ -160,6 +160,7 @@ struct Note {
     beam: u16,              // `span::BEAMS` bits set by hand (first piece only)
     gliss: bool,            // a glissando from here to the next note (its last piece)
     trem: u8,               // a tremolo between two notes: 1 the first, 2 the second
+    let_ring: bool,         // short ties into nothing (its last piece)
     // layout
     stem_up: bool,
     beamed: bool,
@@ -249,6 +250,8 @@ struct Spanner {
     id: u64,
     /// A slur's side chosen by hand.
     dir: i8,
+    /// A hairpin written in words ("cresc." and a dashed line).
+    words: bool,
 }
 
 /// A chord symbol cut into text and SMuFL chord-symbol glyphs: accidentals

@@ -23,7 +23,7 @@ fn movement(length: F, events: Vec<Event>) -> Movement {
         title: String::new(),
         length,
         revision: 0,
-        tempo: vec![Tempo { at: F::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false }],
+        tempo: vec![Tempo { at: F::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false, mark_hidden: false }],
         meter: vec![Meter { at: F::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false }],
         keys: vec![Key { at: F::ZERO, fifths: 0, minor: false }],
         barlines: vec![],
@@ -306,7 +306,7 @@ fn the_pedal_holds_notes_until_it_lifts() {
 fn audio_clips_are_cued_where_they_start_through_the_tempo() {
     use corinzia_score::score::LineKind;
     let mut m = fixture(); // two bars of 4/4 at 120: two quarters a second
-    m.tempo.push(Tempo { at: f(1, 1), bpm: 60.0, ramp: false, text: String::new(), hidden: false }); // bar 2 at 60
+    m.tempo.push(Tempo { at: f(1, 1), bpm: 60.0, ramp: false, text: String::new(), hidden: false, mark_hidden: false }); // bar 2 at 60
     let clip = |id, at, length, cue: Option<u64>, line| {
         let mut c = AudioClip::new(id, "Rain", "rain.wav", 1, at);
         (c.length, c.cue, c.cue_line) = (length, cue, line);
@@ -479,7 +479,7 @@ fn short_and_accented_notes_are_played_as_players_do() {
 fn the_tempo_follows_a_recordings_beats() {
     use corinzia_perform::follow::{follow, Follow};
     let mut m = movement(F::int(4), vec![]); // four bars of 4/4 at 120
-    m.tempo.push(Tempo { at: f(2, 1), bpm: 100.0, ramp: false, text: "Meno mosso".into(), hidden: false }); // bar 3
+    m.tempo.push(Tempo { at: f(2, 1), bpm: 100.0, ramp: false, text: "Meno mosso".into(), hidden: false, mark_hidden: false }); // bar 3
     // Ten beats from about quarter 2, slowing then quickening.
     let mut beats = vec![1.03];
     for g in [0.5, 0.55, 0.6, 0.65, 0.62, 0.58, 0.52, 0.5, 0.49] {
@@ -570,4 +570,26 @@ fn trill_lines_tremolos_between_notes_and_glissandi_play() {
     assert!(g.len() == 1 && g[0].slurred && g[0].key == 67);
     let c = in_span(4.0, 5.0);
     assert!((c[0].glide_q - 0.5).abs() < 1e-9 && c[0].key == 72, "glide {}", c[0].glide_q);
+}
+
+/// A let-ring note sounds on past its end; a rit. slows the tempo to the
+/// mark it arrives at.
+#[test]
+fn let_ring_rings_and_rit_slows() {
+    let mut ids = Ids(100);
+    let mut evs = vec![make_event(&mut ids, F::ZERO, f(1, 4), &[p(0, 0, 4)], 0), make_event(&mut ids, f(1, 4), f(3, 4), &[], 0)];
+    evs[0].spans |= span::LET_RING;
+    let mut m = movement(F::int(3), evs);
+    let perf = perform(&m);
+    let c = &perf.notes[0];
+    assert!(c.full_off_q >= 3.0 - 1e-9 && c.gate == 1.0, "rings half a whole note past its end: {}", c.full_off_q);
+    // rit. over bar 2 from 120 to 96.
+    corinzia_edit::set_gradual(&mut m, F::int(1), F::int(2), "rit.", false);
+    let t = &m.tempo;
+    assert!(t.iter().any(|x| x.at == F::int(1) && x.ramp && x.text == "rit."));
+    assert!(t.iter().any(|x| x.at == F::int(2) && x.mark_hidden && (x.bpm - 96.0).abs() < 1e-9));
+    let perf = perform(&m);
+    // Bar 2 takes longer than bar 1 (slowing through it).
+    let bar = |b: f64| perf.tempo.seconds_at(4.0 * (b + 1.0)) - perf.tempo.seconds_at(4.0 * b);
+    assert!(bar(1.0) > bar(0.0) * 1.05, "{} vs {}", bar(1.0), bar(0.0));
 }

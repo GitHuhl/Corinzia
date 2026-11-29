@@ -25,7 +25,7 @@ impl<'a> Engraver<'a> {
                         let to = v.events.iter().filter(|o| o.start > e.start).find(|o| o.dynamic.is_some() || o.spans & span::HAIRPIN_END != 0).map(|o| o.start);
                         // Without an end: to the end of the note's bar.
                         let to = to.unwrap_or_else(|| self.score_bar_end(e.start));
-                        out.push(Spanner { part: pi, voice: v.index, to_part: pi, to_voice: v.index, from: e.start, to, kind, id, dir: 0 });
+                        out.push(Spanner { part: pi, voice: v.index, to_part: pi, to_voice: v.index, from: e.start, to, kind, id, dir: 0, words: e.spans & span::TEXT_HAIRPIN != 0 });
                     }
                 }
             }
@@ -36,7 +36,7 @@ impl<'a> Engraver<'a> {
             if t1 <= t0 {
                 continue;
             }
-            out.push(Spanner { part: p0, voice: v0, to_part: p1, to_voice: v1, from: t0, to: t1, kind: SpanKind::Slur, id: sl.id, dir: sl.dir });
+            out.push(Spanner { part: p0, voice: v0, to_part: p1, to_voice: v1, from: t0, to: t1, kind: SpanKind::Slur, id: sl.id, dir: sl.dir, words: false });
         }
         out
     }

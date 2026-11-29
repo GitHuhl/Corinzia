@@ -166,6 +166,10 @@ type BeamMark = (String, usize, Frac, u32, Option<String>, Id);
 /// One staff's music while reading: events per MusicXML voice.
 #[derive(Default)]
 struct StaffMusic {
+    /// Dashes open: true a gradual change of tempo, false a hairpin in words.
+    dashes: Vec<bool>,
+    /// A gradual change of tempo open (true: faster).
+    gradual: Option<bool>,
     clef: Option<String>,
     clefs: Vec<(Frac, String)>,
     /// Words: (at, text, written above the staff).
@@ -769,7 +773,7 @@ fn finish_movement(movement: &mut Movement, pickup: Option<Frac>) {
         movement.keys.push(Key { at: Frac::ZERO, fifths: 0, minor: false });
     }
     if movement.tempo.is_empty() {
-        movement.tempo.push(Tempo { at: Frac::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false });
+        movement.tempo.push(Tempo { at: Frac::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false, mark_hidden: false });
     }
     movement.meter.sort_by_key(|a| a.at);
     movement.navigation.sort_by_key(|a| a.at);
@@ -886,6 +890,8 @@ fn add_nav(movement: &mut Movement, p: &mut Project, at: Frac, kind: Nav) {
 fn direction(e: Node, at: Frac, (bar, bar_end): (Frac, Frac), first: bool, staff: &mut StaffMusic, movement: &mut Movement, p: &mut Project) {
     let mut words: Vec<String> = Vec::new();
     let mut bpm: Option<f64> = None;
+    let mut bpm_hidden = false;
+    let mut dashes: Option<bool> = None; // Some(true) start, Some(false) stop
     for dt in children(e, "direction-type") {
         for c in dt.children().filter(|c| c.is_element()) {
             match c.tag_name().name() {
@@ -912,7 +918,13 @@ fn direction(e: Node, at: Frac, (bar, bar_end): (Frac, Frac), first: bool, staff
                         words.push(t.to_string());
                     }
                 }
+                "dashes" => match c.attribute("type") {
+                    Some("start") => dashes = Some(true),
+                    Some("stop") => dashes = Some(false),
+                    _ => {}
+                },
                 "metronome" => {
+                    bpm_hidden = c.attribute("print-object") == Some("no");
                     let unit = text_of(c, "beat-unit").unwrap_or_else(|| "quarter".into());
                     let dotted = child(c, "beat-unit-dot").is_some();
                     if let Some(pm) = text_of(c, "per-minute").and_then(|t| t.parse::<f64>().ok()) {
@@ -994,10 +1006,43 @@ fn direction(e: Node, at: Frac, (bar, bar_end): (Frac, Frac), first: bool, staff
             add_nav(movement, p, if at > bar { bar_end } else { bar }, k);
         }
     }
+    // Words with dashes: a crescendo or diminuendo in words, or a gradual
+    // change of tempo (rit., accel.), to where the dashes stop.
+    if dashes == Some(true) {
+        if let Some(i) = words.iter().position(|w| corinzia_edit::parse_hairpin_words(w).is_some()) {
+            let cresc = corinzia_edit::parse_hairpin_words(&words.remove(i)).unwrap();
+            staff.wedges.push((at, if cresc { span::CRESC_START } else { span::DIM_START } | span::TEXT_HAIRPIN));
+            staff.dashes.push(false);
+        } else if let Some(i) = words.iter().position(|w| corinzia_edit::parse_gradual(w).is_some()) {
+            let w = words.remove(i);
+            staff.dashes.push(true);
+            if first {
+                // (A sound tempo here is where it starts from.)
+                let now = bpm.take().unwrap_or_else(|| movement.tempo.iter().filter(|t| t.at <= at).max_by_key(|t| t.at).map_or(120.0, |t| t.bpm));
+                movement.tempo.retain(|t| t.at != at);
+                movement.tempo.push(Tempo { at, bpm: now, ramp: true, text: w, hidden: false, mark_hidden: false });
+                staff.gradual = Some(corinzia_edit::parse_gradual(&movement.tempo.last().unwrap().text).unwrap_or(false));
+            }
+        }
+    } else if dashes == Some(false) {
+        match staff.dashes.pop() {
+            Some(false) => staff.wedges.push((at, span::HAIRPIN_END)),
+            Some(true) => {
+                // Where a gradual change arrives: its speed (a hidden mark
+                // when the file gives none).
+                if let (Some(faster), true, None) = (staff.gradual.take(), first, bpm) {
+                    let from = movement.tempo.iter().filter(|t| t.at < at).max_by_key(|t| t.at).map_or(120.0, |t| t.bpm);
+                    movement.tempo.retain(|t| t.at != at);
+                    movement.tempo.push(Tempo { at, bpm: corinzia_model::bounded_bpm(from * if faster { 1.25 } else { 0.8 }), ramp: false, text: String::new(), hidden: false, mark_hidden: true });
+                }
+            }
+            None => {}
+        }
+    }
     match bpm {
         Some(b) if first => {
             movement.tempo.retain(|t| t.at != at);
-            movement.tempo.push(Tempo { at, bpm: corinzia_model::bounded_bpm(b), ramp: false, text: words.join(" "), hidden: false });
+            movement.tempo.push(Tempo { at, bpm: corinzia_model::bounded_bpm(b), ramp: false, text: words.join(" "), hidden: false, mark_hidden: bpm_hidden && words.is_empty() });
         }
         _ => {
             // Words above the staff are directions (technique text, set
@@ -1126,6 +1171,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
                     }
                 }
                 "fermata" => arts |= art::FERMATA,
+                "tied" if c.attribute("type") == Some("let-ring") => spans |= span::LET_RING,
                 // A glissando (wavy) or a slide (straight) to the next note.
                 "glissando" | "slide" if c.attribute("type") == Some("start") => spans |= span::GLISS,
                 "technical" => {

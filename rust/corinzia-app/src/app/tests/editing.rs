@@ -224,3 +224,25 @@ fn trill_lines_glissandi_and_tremolos_from_the_ornament_popover() {
     let evs = events(&e, 0, 0);
     assert!(evs[0].spans & span::TREM_PAIR != 0 && evs[1].spans & span::TREM_PAIR == 0);
 }
+
+#[test]
+fn let_ring_cresc_in_words_and_rit_from_their_popovers() {
+    use corinzia_score::score::span;
+    let mut e = Editor::new(demo::project());
+    let a = events(&e, 0, 0)[0].heads[0].id;
+    e.select(Some(a));
+    e.apply_popover(PopoverKind::Ornament, "lv").unwrap();
+    assert!(events(&e, 0, 0)[0].spans & span::LET_RING != 0);
+    // A passage: cresc. in words, then rit. over it.
+    e.select(Some(a));
+    e.extend_step(1);
+    e.extend_step(1);
+    e.apply_popover(PopoverKind::Dynamic, "cresc.").unwrap();
+    let evs = events(&e, 0, 0);
+    assert!(evs[0].spans & span::CRESC_START != 0 && evs[0].spans & span::TEXT_HAIRPIN != 0, "{:b}", evs[0].spans);
+    assert!(evs.iter().any(|x| x.spans & span::HAIRPIN_END != 0));
+    e.apply_popover(PopoverKind::Tempo, "rit.").unwrap();
+    let t = &e.movement().unwrap().tempo;
+    assert!(t.iter().any(|x| x.ramp && x.text == "rit."), "{t:?}");
+    assert!(t.iter().any(|x| x.mark_hidden && !x.ramp), "arriving at a hidden mark");
+}

@@ -787,3 +787,44 @@ fn a_time_signature_is_selected_and_hidden_from_its_menu() {
     let _ = a.update(Message::Menu(MenuMsg::Change));
     assert_eq!(a.score.popover.as_ref().map(|p| p.kind), Some(PopoverKind::Time));
 }
+
+/// A tempo mark is selected by a right-click, whose menu hides it (still
+/// played) or changes it; hidden, a faint sign stands for it.
+#[test]
+fn a_tempo_mark_is_hidden_and_shown_from_its_menu() {
+    use corinzia_score::score::ids;
+    let mut a = app(View::Page);
+    let font = corinzia_layout::font::Font::bravura();
+    let centre = |i: &Item| {
+        let r = i.bounds(font);
+        iced::Point::new((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
+    };
+    let shown = |a: &App| a.score.pages[0].items.iter().find(|i| ids::as_tempo(i.id()) == Some(0)).map(centre);
+    let sign = |a: &App| a.score.pages[0].signposts.iter().find(|i| ids::as_tempo(i.id()) == Some(0)).map(centre);
+    let context = |a: &mut App, at: iced::Point| {
+        let origins = score_view::page_origins(&a.score.pages, true);
+        let target = score_view::context_target(&a.score.pages, &origins, at).expect("a tempo mark there");
+        assert_eq!(target, score_view::ContextTarget::Tempo(0));
+        let _ = a.update(Message::Canvas(ViewEvent::Context { target, at: score_view::locate(&a.score.pages, &origins, at), screen: iced::Point::new(10.0, 10.0) }));
+    };
+    let at = shown(&a).expect("the demo's Andante");
+    context(&mut a, at);
+    assert!(a.score.menu.is_some_and(|m| m.what == Marked::Tempo(0) && !m.hidden));
+    assert!(a.score.selected.contains(&ids::tempo(0)));
+    let _ = a.update(Message::Menu(MenuMsg::Hide(true)));
+    a.sync();
+    let t = &a.editor.movement().unwrap().tempo[0];
+    assert!(t.mark_hidden && !t.hidden, "hidden by hand, not a followed tempo");
+    assert!(shown(&a).is_none());
+    let s = sign(&a).expect("its sign");
+    context(&mut a, s);
+    assert!(a.score.menu.is_some_and(|m| m.hidden));
+    let _ = a.update(Message::Menu(MenuMsg::Hide(false)));
+    a.sync();
+    assert!(shown(&a).is_some() && sign(&a).is_none());
+    // Change… opens its popover with its words.
+    let at = shown(&a).unwrap();
+    context(&mut a, at);
+    let _ = a.update(Message::Menu(MenuMsg::Change));
+    assert_eq!(a.score.popover.as_ref().map(|p| p.kind), Some(PopoverKind::Tempo));
+}
