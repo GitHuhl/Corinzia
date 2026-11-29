@@ -97,17 +97,19 @@ fn clef_name(c: Node) -> String {
     let sign = text_of(c, "sign").unwrap_or_default();
     let line: i64 = int(c, "line").unwrap_or(0);
     let octave: i64 = int(c, "clef-octave-change").unwrap_or(0);
-    match (sign.as_str(), line, octave) {
-        ("G", _, -1) => "treble_8",
-        ("F", _, -1) => "bass_8",
-        ("F", _, _) => "bass",
-        ("C", 4, _) => "tenor",
-        ("C", _, _) => "alto",
-        ("percussion", _, _) => "percussion",
-        ("TAB", _, _) => "tab",
-        _ => "treble",
-    }
-    .to_string()
+    let s = match sign.as_str() {
+        "percussion" => return "percussion".into(),
+        "TAB" => return "tab".into(),
+        "F" => 'F',
+        "C" => 'C',
+        _ => 'G',
+    };
+    // The clef on that line in that octave, else the sign's usual one in
+    // that octave, else its usual one.
+    let line = if line == 0 { match s { 'F' => 4, 'C' => 3, _ => 2 } } else { line as i32 };
+    let table = corinzia_score::score::clef::CLEFS;
+    let found = table.iter().find(|c| c.1 == s && c.2 == line && c.3 == octave as i32).or_else(|| table.iter().find(|c| c.1 == s && c.3 == octave as i32)).or_else(|| table.iter().find(|c| c.1 == s && c.3 == 0));
+    found.map_or("treble", |c| c.0).to_string()
 }
 
 /// A chord symbol as Corinzia writes them ("F#m7b5/E").
@@ -547,7 +549,9 @@ impl PartReader {
                     movement.meter.retain(|x| x.at != at);
                     // (`print-object="no"`: counted, not shown.)
                     let hidden = t.attribute("print-object") == Some("no");
-                    movement.meter.push(Meter { at, num: b, den: bt.max(1), pickup: false, beams: beat_groups(t), hidden });
+                    // `symbol="common"` or `"cut"`: C or ¢ for 4/4 or 2/2.
+                    let common = matches!(t.attribute("symbol"), Some("common" | "cut")) && matches!((b, bt), (4, 4) | (2, 2));
+                    movement.meter.push(Meter { at, num: b, den: bt.max(1), pickup: false, beams: beat_groups(t), hidden, common });
                 }
             }
         }
@@ -759,7 +763,7 @@ fn instrument_changes(r: &mut PartReader, scored: &[(String, String, Option<u8>)
 /// a short first bar as a pickup in the opening meter.
 fn finish_movement(movement: &mut Movement, pickup: Option<Frac>) {
     if movement.meter.is_empty() {
-        movement.meter.push(Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false });
+        movement.meter.push(Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false });
     }
     if movement.keys.is_empty() {
         movement.keys.push(Key { at: Frac::ZERO, fifths: 0, minor: false });
@@ -775,7 +779,7 @@ fn finish_movement(movement: &mut Movement, pickup: Option<Frac>) {
         } else {
             movement.meter.remove(0);
         }
-        movement.meter.insert(0, Meter { at: Frac::ZERO, num: len.num, den: len.den, pickup: true, beams: [0; 8], hidden: false });
+        movement.meter.insert(0, Meter { at: Frac::ZERO, num: len.num, den: len.den, pickup: true, beams: [0; 8], hidden: false, common: false });
     }
     movement.keys.sort_by_key(|a| a.at);
     movement.tempo.sort_by_key(|a| a.at);

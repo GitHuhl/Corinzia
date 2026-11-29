@@ -250,7 +250,7 @@ pub enum ContextTarget {
 pub fn context_target(pages: &[DisplayList], origins: &[Vector], at: Point) -> Option<ContextTarget> {
     use corinzia_layout::font::Glyph::*;
     let font = MusicFont::bravura();
-    let clefs = [GClef, FClef, CClef, GClef8vb, FClef8vb, PercussionClef, TabClef6, TabClef4].map(|g| g.codepoint());
+    let clefs = [GClef, FClef, CClef, GClef8vb, FClef8vb, GClef8va, GClef15ma, GClef15mb, FClef8va, FClef15mb, PercussionClef, TabClef6, TabClef4].map(|g| g.codepoint());
     let keys = [Sharp, Flat, Natural].map(|g| g.codepoint());
     let times: Vec<u32> = (0..10).map(TimeSigDigit).chain([TimeSigCommon, TimeSigCut]).map(|g| g.codepoint()).collect();
     let mut best: Option<(f32, ContextTarget)> = None;

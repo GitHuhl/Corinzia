@@ -116,7 +116,7 @@ pub fn chant_pdf(chant: &corinzia_byz::Chant) -> Vec<u8> {
 pub fn page_setup(l: &corinzia_model::Layout, part: bool) -> (Options, PageSpec) {
     let (w, h) = l.page_spaces();
     let space = l.space_mm();
-    let opt = Options { staff_distance: l.staff_distance as f32, spacing: l.spacing as f32, multirest: part, names: !part, ..Options::default() };
+    let opt = Options { staff_distance: l.staff_distance as f32, spacing: l.spacing as f32, multirest: part, names: !part, hide_empty: l.hide_empty && !part, ..Options::default() };
     let spec = PageSpec {
         width: w as f32,
         height: h as f32,

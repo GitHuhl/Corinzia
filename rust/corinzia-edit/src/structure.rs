@@ -178,12 +178,18 @@ pub fn interval_between(from: (i8, i8), to: (i8, i8)) -> Interval {
     Interval::new(steps, semis)
 }
 
+/// Whether a time signature is typed as a symbol: "C" (common time) or
+/// "C|", "¢", "cut", "alla breve" (cut time).
+pub fn time_is_symbol(text: &str) -> bool {
+    matches!(text.trim().to_lowercase().as_str(), "c" | "common" | "common time" | "c|" | "¢" | "cut" | "cut time" | "alla breve")
+}
+
 /// "3/4", "6/8", "c" (= 4/4), "C|" or "cut" (= 2/2).
 pub fn parse_time(text: &str) -> Option<(i64, i64)> {
     let t = text.trim().to_lowercase();
     match t.as_str() {
-        "c" | "common" => return Some((4, 4)),
-        "c|" | "cut" | "alla breve" => return Some((2, 2)),
+        "c" | "common" | "common time" => return Some((4, 4)),
+        "c|" | "¢" | "cut" | "cut time" | "alla breve" => return Some((2, 2)),
         _ => {}
     }
     let (n, d) = t.split_once('/')?;
@@ -200,8 +206,19 @@ pub fn parse_clef(text: &str) -> Option<&'static str> {
         "bass" | "f" => "bass",
         "alto" | "c" | "viola" => "alto",
         "tenor" => "tenor",
-        "treble_8" | "g8" => "treble_8",
-        "bass_8" | "f8" => "bass_8",
+        "treble_8" | "g8" | "treble 8vb" | "tenor g" => "treble_8",
+        "treble^8" | "g8va" | "treble 8va" => "treble^8",
+        "treble_15" | "treble 15mb" => "treble_15",
+        "treble^15" | "treble 15ma" => "treble^15",
+        "french" | "french violin" => "french",
+        "soprano" => "soprano",
+        "mezzosoprano" | "mezzo-soprano" | "mezzo" => "mezzosoprano",
+        "baritone" | "baritone c" => "baritone",
+        "varbaritone" | "baritone f" => "varbaritone",
+        "bass_8" | "f8" | "bass 8vb" => "bass_8",
+        "bass^8" | "bass 8va" => "bass^8",
+        "bass_15" | "bass 15mb" => "bass_15",
+        "subbass" | "sub-bass" => "subbass",
         "percussion" | "perc" => "percussion",
         _ => return None,
     })
@@ -511,18 +528,20 @@ pub fn set_key(m: &mut Movement, at: Frac, key: KeySig) {
 }
 /// A meter at the start of a pickup bar applies from the bar after it.
 pub fn set_meter(m: &mut Movement, at: Frac, num: i64, den: i64) {
-    set_meter_grouped(m, at, num, den, [0; 8]);
+    set_meter_grouped(m, at, num, den, [0; 8], false);
 }
 
-/// As [`set_meter`], with its beam groups (in 1/den; zeros: the default).
-pub fn set_meter_grouped(m: &mut Movement, at: Frac, num: i64, den: i64, beams: [u8; 8]) {
+/// As [`set_meter`], with its beam groups (in 1/den; zeros: the default)
+/// and, for 4/4 or 2/2, whether it is written as C or ¢.
+pub fn set_meter_grouped(m: &mut Movement, at: Frac, num: i64, den: i64, beams: [u8; 8], common: bool) {
+    let common = common && matches!((num, den), (4, 4) | (2, 2));
     let at = match m.meter.iter().find(|x| x.at == at && x.pickup) {
         Some(p) => at + Frac::new(p.num, p.den),
         None => at,
     };
     // (A hidden one retyped stays hidden.)
     let hidden = m.meter.iter().any(|x| x.at == at && x.hidden);
-    replace_at(&mut m.meter, at, Meter { at, num, den, pickup: false, beams, hidden }, |k| k.at);
+    replace_at(&mut m.meter, at, Meter { at, num, den, pickup: false, beams, hidden, common }, |k| k.at);
 }
 
 /// A time signature with its beam groups: "7/8 2+2+3", "2+2+3/8",
@@ -584,9 +603,9 @@ pub fn set_pickup(m: &mut Movement, len: Option<Frac>) {
         x.at = len;
     }
     if m.meter.iter().all(|x| x.at != len) {
-        m.meter.push(Meter { at: len, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false });
+        m.meter.push(Meter { at: len, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false });
     }
-    m.meter.insert(0, Meter { at: Frac::ZERO, num: len.num, den: len.den, pickup: true, beams: [0; 8], hidden: false });
+    m.meter.insert(0, Meter { at: Frac::ZERO, num: len.num, den: len.den, pickup: true, beams: [0; 8], hidden: false, common: false });
     m.meter.sort_by_key(|a| a.at);
 }
 

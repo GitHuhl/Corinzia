@@ -182,3 +182,22 @@ fn popovers_and_bars() {
     e.add_first_second_endings();
     assert_eq!(e.movement().unwrap().endings.len(), 2);
 }
+
+#[test]
+fn time_symbols_and_the_new_clefs_from_their_popovers() {
+    let mut e = Editor::new(demo::project());
+    let note = events(&e, 0, 0)[0].heads[0].id;
+    e.select(Some(note));
+    let meter = |e: &Editor| e.movement().unwrap().meter[0];
+    e.apply_popover(PopoverKind::Time, "C").unwrap();
+    assert!(meter(&e).common && (meter(&e).num, meter(&e).den) == (4, 4));
+    e.apply_popover(PopoverKind::Time, "cut").unwrap();
+    assert!(meter(&e).common && (meter(&e).num, meter(&e).den) == (2, 2));
+    e.apply_popover(PopoverKind::Time, "4/4").unwrap();
+    assert!(!meter(&e).common, "written out");
+    for (typed, clef) in [("soprano", "soprano"), ("bass 8va", "bass^8"), ("french", "french"), ("treble 15mb", "treble_15")] {
+        e.apply_popover(PopoverKind::Clef, typed).unwrap();
+        let m = e.movement().unwrap();
+        assert!(m.lanes[0].clefs.iter().any(|c| c.clef == clef), "{typed}: {:?}", m.lanes[0].clefs);
+    }
+}

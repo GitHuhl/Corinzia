@@ -8,30 +8,31 @@ pub(super) fn diatonic(p: &Pitch) -> i32 {
     p.step as i32 + 7 * p.octave as i32
 }
 
+use corinzia_score::score::clef::spec as clef_spec;
+
 /// Diatonic step (step + 7 * octave) on the clef's middle line.
 pub fn clef_middle(clef: &str) -> i32 {
-    match clef {
-        "bass" => 1 + 7 * 3,
-        "bass_8" => 1 + 7 * 2,
-        "alto" => 7 * 4,
-        // Percussion positions read as on the treble clef (as in MusicXML).
-        "tenor" => 5 + 7 * 3,
-        "treble_8" => 6 + 7 * 3,
-        _ => 6 + 7 * 4,
-    }
+    corinzia_score::score::clef::middle(clef)
 }
 
 pub(super) fn clef_glyph(clef: &str) -> (Glyph, f32) {
-    // (glyph, y of its origin below the top line)
-    match clef {
-        "bass" => (Glyph::FClef, 1.0),
-        "bass_8" => (Glyph::FClef8vb, 1.0),
-        "alto" => (Glyph::CClef, 2.0),
-        "tenor" => (Glyph::CClef, 1.0),
-        "treble_8" => (Glyph::GClef8vb, 3.0),
-        "percussion" => (Glyph::PercussionClef, 2.0),
-        _ => (Glyph::GClef, 3.0),
-    }
+    // (glyph, y of its origin below the top line: the line it sits on)
+    let (sign, line, octave) = clef_spec(clef);
+    let y = (5 - line) as f32;
+    let g = match (sign, octave) {
+        ('P', _) => return (Glyph::PercussionClef, 2.0),
+        ('F', -1) => Glyph::FClef8vb,
+        ('F', 1) => Glyph::FClef8va,
+        ('F', -2) => Glyph::FClef15mb,
+        ('F', _) => Glyph::FClef,
+        ('C', _) => Glyph::CClef,
+        (_, -1) => Glyph::GClef8vb,
+        (_, 1) => Glyph::GClef8va,
+        (_, -2) => Glyph::GClef15mb,
+        (_, 2) => Glyph::GClef15ma,
+        _ => Glyph::GClef,
+    };
+    (g, y)
 }
 
 /// Alteration the key signature gives a step (0 = C .. 6 = B).
@@ -98,7 +99,7 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
     let mut at = Frac::ZERO;
     // The signature last shown (none after a hidden one: the next shown
     // meter is written even if it is the same).
-    let mut shown: Option<(i64, i64)> = None;
+    let mut shown: Option<(i64, i64, bool)> = None;
     while at < s.length && out.len() < 100_000 {
         let m = meters.iter().rev().find(|m| m.at <= at).copied();
         let (mut num, mut den) = m.map(|m| (m.num.max(1), m.den.max(1))).unwrap_or((4, 4));
@@ -106,6 +107,7 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
         let mut phase = Frac::ZERO;
         let mut beams = m.map(|m| m.beams).unwrap_or([0; 8]);
         let mut hidden = m.is_some_and(|m| m.hidden);
+        let mut common = m.is_some_and(|m| m.common);
         // A pickup is written with the following meter's signature, its
         // beats counted back from that bar's end.
         if let Some(pm) = m.filter(|m| m.pickup) {
@@ -113,6 +115,7 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
                 (num, den) = (next.num.max(1), next.den.max(1));
                 beams = next.beams;
                 hidden = next.hidden;
+                common = next.common;
                 let full = Frac::new(num, den);
                 phase = if full > len { full - len } else { Frac::ZERO };
             }
@@ -124,8 +127,8 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
             len = s.length - at;
         }
         let prev = out.last();
-        let show_time = !hidden && shown != Some((num, den));
-        shown = if hidden { None } else { Some((num, den)) };
+        let show_time = !hidden && shown != Some((num, den, common));
+        shown = if hidden { None } else { Some((num, den, common)) };
         let meter = m.and_then(|m| s.meter.iter().position(|x| x.at == m.at));
         let hidden_time = hidden && m.is_some_and(|m| m.at == at);
         let key = keys.iter().rev().find(|k| k.at <= at).copied();
@@ -138,7 +141,7 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
             _ if shift_changes => Some(key.unwrap_or(Key { at: Frac::ZERO, fifths: 0, minor: false })),
             _ => None,
         };
-        out.push(Measure { start: at, len, num, den, show_time, meter, hidden_time, key: key_changed, x0: 0.0, x1: 0.0, last: false, shortest: BASE_SHORTEST, stretch: 0.0, squeeze: 0.0, phase, number: 0, multi: 1, beams });
+        out.push(Measure { start: at, len, num, den, show_time, meter, hidden_time, common, key: key_changed, x0: 0.0, x1: 0.0, last: false, shortest: BASE_SHORTEST, stretch: 0.0, squeeze: 0.0, phase, number: 0, multi: 1, beams });
         at = at + len;
     }
     if let Some(m) = out.last_mut() {

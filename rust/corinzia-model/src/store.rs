@@ -414,7 +414,7 @@ fn load_movements(db: &Connection, p: &mut Project) -> Result<()> {
                 *d = v.as_u64().unwrap_or(0).min(64) as u8;
             }
             let (num, den) = bounded_meter(t["num"].as_i64().unwrap_or(4), t["den"].as_i64().unwrap_or(4));
-            m.meter.push(Meter { at: frac(&t["at"]), num, den, pickup: t["pickup"].as_bool().unwrap_or(false), beams, hidden: t["hidden"].as_bool().unwrap_or(false) });
+            m.meter.push(Meter { at: frac(&t["at"]), num, den, pickup: t["pickup"].as_bool().unwrap_or(false), beams, hidden: t["hidden"].as_bool().unwrap_or(false), common: t["common"].as_bool().unwrap_or(false) });
         }
         for t in serde_json::from_str::<Vec<Value>>(&keys)? {
             m.keys.push(Key { at: frac(&t["at"]), fifths: t["fifths"].as_i64().unwrap_or(0).clamp(-7, 7) as i32, minor: t["minor"].as_bool().unwrap_or(false) });
@@ -706,6 +706,7 @@ fn layout_from(v: &Value, d: Layout) -> Layout {
         bars_per_system: v["bars_per_system"].as_u64().unwrap_or(d.bars_per_system as u64) as u32,
         page_numbers: v["page_numbers"].as_bool().unwrap_or(d.page_numbers),
         condense: v["condense"].as_bool().unwrap_or(d.condense),
+        hide_empty: v["hide_empty"].as_bool().unwrap_or(d.hide_empty),
     }
 }
 
@@ -714,7 +715,7 @@ fn layout_json(l: &Layout) -> Value {
         "page_width_mm": l.page_width_mm, "page_height_mm": l.page_height_mm, "landscape": l.landscape,
         "staff_mm": l.staff_mm, "margin_y_mm": l.margin_y_mm, "margin_x_mm": l.margin_x_mm,
         "spacing": l.spacing, "staff_distance": l.staff_distance, "system_gap": l.system_gap,
-        "bars_per_system": l.bars_per_system, "page_numbers": l.page_numbers, "condense": l.condense,
+        "bars_per_system": l.bars_per_system, "page_numbers": l.page_numbers, "condense": l.condense, "hide_empty": l.hide_empty,
     })
 }
 
@@ -940,6 +941,9 @@ fn save_movement(tx: &rusqlite::Transaction, m: &Movement) -> Result<()> {
             }
             if t.hidden {
                 j["hidden"] = json!(true);
+            }
+            if t.common {
+                j["common"] = json!(true);
             }
             j
         })

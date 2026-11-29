@@ -15,6 +15,7 @@ static METADATA: &str = include_str!("../../../assets/fonts/bravura/bravura_meta
 pub enum Glyph {
     NoteheadBlack, NoteheadHalf, NoteheadWhole,
     GClef, FClef, CClef, GClef8vb, FClef8vb, PercussionClef, TabClef6, TabClef4,
+    GClef8va, GClef15ma, GClef15mb, FClef8va, FClef15mb,
     Flat, Natural, Sharp, DoubleSharp, DoubleFlat,
     RestWhole, RestHalf, RestQuarter, Rest8th, Rest16th, Rest32nd, Rest64th,
     Flag8thUp, Flag8thDown, Flag16thUp, Flag16thDown, Flag32ndUp, Flag32ndDown, Flag64thUp, Flag64thDown,
@@ -45,6 +46,11 @@ impl Glyph {
             CClef => ("cClef", 0xE05C),
             GClef8vb => ("gClef8vb", 0xE052),
             FClef8vb => ("fClef8vb", 0xE064),
+            GClef8va => ("gClef8va", 0xE053),
+            GClef15ma => ("gClef15ma", 0xE054),
+            GClef15mb => ("gClef15mb", 0xE051),
+            FClef8va => ("fClef8va", 0xE065),
+            FClef15mb => ("fClef15mb", 0xE063),
             PercussionClef => ("unpitchedPercussionClef1", 0xE069),
             TabClef6 => ("6stringTabClef", 0xE06D),
             TabClef4 => ("4stringTabClef", 0xE06E),
@@ -151,7 +157,7 @@ impl Glyph {
     pub fn all() -> Vec<Glyph> {
         use Glyph::*;
         let mut v = vec![
-            NoteheadBlack, NoteheadHalf, NoteheadWhole, GClef, FClef, CClef, GClef8vb, FClef8vb, PercussionClef, TabClef6, TabClef4, Flat, Natural,
+            NoteheadBlack, NoteheadHalf, NoteheadWhole, GClef, FClef, CClef, GClef8vb, FClef8vb, GClef8va, GClef15ma, GClef15mb, FClef8va, FClef15mb, PercussionClef, TabClef6, TabClef4, Flat, Natural,
             Sharp, DoubleSharp, DoubleFlat, RestWhole, RestHalf, RestQuarter, Rest8th, Rest16th, Rest32nd, Rest64th, Flag8thUp,
             Flag8thDown, Flag16thUp, Flag16thDown, Flag32ndUp, Flag32ndDown, Flag64thUp, Flag64thDown, Dot, TimeSigCommon,
             TimeSigCut, AccentAbove, AccentBelow, StaccatoAbove, StaccatoBelow, TenutoAbove, TenutoBelow, StaccatissimoAbove,

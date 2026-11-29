@@ -344,10 +344,11 @@ impl Editor {
             }
             PopoverKind::Time => {
                 let (n, d, beams) = edit::parse_time_grouped(&text).ok_or("Time signature not understood: try 3/4, 6/8, C, C|, \"7/8 2+2+3\" or \"pickup 1/4\"")?;
+                let symbol = edit::time_is_symbol(&text);
                 at = bar;
                 label = "Time signature".into();
                 Box::new(move |m, _| {
-                    edit::set_meter_grouped(m, bar, n, d, beams);
+                    edit::set_meter_grouped(m, bar, n, d, beams, symbol);
                     // Keep the movement a whole number of bars in the new meter.
                     let last = edit::bar_start_at_or_before(m, m.length);
                     if last != m.length {

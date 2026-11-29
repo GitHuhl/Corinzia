@@ -25,10 +25,11 @@ publication quality for the notation it has, and its playback, mixing,
 scripting and the play-along go beyond the others. What keeps it from
 publishing is breadth: a number of everyday elements are missing
 (glissandi, trill lines, measure repeats, slash notation, two-note
-tremolos, courtesy accidentals and signatures, hidden empty staves,
-frames and running headers, more bar-number options, figured bass) and
+tremolos, frames and running headers, more bar-number options, figured
+bass) and
 the house-style controls are few (one music font, fixed text styles, one
-staff size per layout). The priority list is at the end.
+staff size per layout). (Hidden empty staves, courtesy signatures and
+accidentals, common and cut time and the full set of clefs are now in.) The priority list is at the end.
 
 ## Score setup and instruments
 
@@ -69,10 +70,10 @@ staff size per layout). The priority list is at the end.
 
 | Feature | Professional editors | MuseScore 4 | Corinzia | Status | Notes |
 |---|---|---|---|---|---|
-| Clefs: treble, bass, alto, tenor, octave clefs, percussion, tab | yes | yes | those, treble 8vb, bass 8vb | partly | No treble 8va/15ma, baritone, soprano or French clefs |
+| Clefs: treble, bass, alto, tenor, octave clefs, percussion, tab | yes | yes | treble, bass, alto, tenor, soprano, mezzo-soprano, baritone (C and F), sub-bass, French violin, octave clefs (8 and 15, up and down), percussion, tab | yes | One table drives the engraver, note input and MusicXML |
 | Key signatures, changes, cancellations | yes | yes | yes | yes | Open/atonal (no key) and custom signatures missing |
 | Time signatures: simple, compound, grouped (2+2+3), pickups | yes | yes | yes | yes | |
-| Common / cut time symbols | yes | yes | — | no | The glyphs are there, unused |
+| Common / cut time symbols | yes | yes | "C", "C|" in the time popover | yes | MusicXML `symbol="common"`/`"cut"` both ways |
 | Hidden time signatures | yes | yes | right-click → Hide | yes | |
 | Irregular / interchangeable / aggregate meters ("3/4 6/8") | yes | partly | — | no | |
 | Barlines: double, final, repeats | yes | yes | yes | partly | No dashed, dotted, tick or short barlines |
@@ -120,8 +121,8 @@ staff size per layout). The priority list is at the end.
 | Feathered beams | yes | yes | — | no | |
 | Beam grouping by meter, by hand | yes | yes | yes | yes | |
 | Accidental stacking, chord seconds | yes | yes | yes | yes | |
-| Courtesy (cautionary) accidentals | yes | partly | — | no | |
-| Courtesy key and time signatures at system ends | yes | yes | — | no | |
+| Courtesy (cautionary) accidentals | yes | partly | after the barline; restated after a tie | partly | Not between octaves, not in parentheses, not by hand |
+| Courtesy key and time signatures at system ends | yes | yes | yes | yes | After the last barline, the staff running on |
 | Rest collisions between voices | yes | yes | yes | yes | |
 | Articulation and script placement | yes | yes | LilyPond's | yes | |
 | Tuplet brackets and numbers | yes | yes | yes | yes | |
@@ -139,7 +140,7 @@ staff size per layout). The priority list is at the end.
 | Separate layouts for score and parts | yes | yes | yes | yes | |
 | Different staff sizes per staff (small staves) | yes | yes | — | no | |
 | System and page breaks by hand | yes | yes | yes | yes | |
-| Hide empty staves (French score) | yes | yes | — | no | Essential for orchestral scores |
+| Hide empty staves (French score) | yes | yes | Layout → Hide empty staves | yes | From the second system; grand staves and cross-staff pairs hide together |
 | Frames: title page, text, picture, blank pages | yes | yes | — | no | |
 | Running headers and footers (title, page, part name) | yes | yes | page numbers, part name | partly | No editable headers/footers |
 | Bar numbers: every system, every n bars, every bar, boxed, under the staff | yes | yes | every system | partly | |
@@ -195,22 +196,23 @@ staff size per layout). The priority list is at the end.
 
 ## The gaps, in order of what blocks publication
 
-1. **Hide empty staves** and **courtesy key/time signatures at system
-   ends**: every orchestral score needs both.
-2. **Courtesy accidentals** (after a barline, between octaves).
-3. **Common and cut time**, and the missing clefs (treble 8va, baritone,
-   soprano).
-4. **Trill lines, glissandi, two-note tremolos, laissez vibrer, dashed
+Done: hidden empty staves, courtesy key and time signatures at system
+ends, courtesy accidentals after the barline (and restated after ties),
+common and cut time, and the missing clefs. Next:
+
+1. **Courtesy accidentals' finer points**: between octaves, in
+   parentheses, by hand.
+2. **Trill lines, glissandi, two-note tremolos, laissez vibrer, dashed
    cresc./dim. and rit./accel. lines.**
-5. **Measure repeats and slash notation** (orchestral, commercial and
+3. **Measure repeats and slash notation** (orchestral, commercial and
    band parts).
-6. **Frames and headers/footers**: a title page, running headers, the
+4. **Frames and headers/footers**: a title page, running headers, the
    part name on every page.
-7. **Bar-number options** (every bar in parts, boxed, under the staff).
-8. **Manual offsets** for any element, saved with the score.
-9. **House style**: text styles, a second music font, saved styles; small
+5. **Bar-number options** (every bar in parts, boxed, under the staff).
+6. **Manual offsets** for any element, saved with the score.
+7. **House style**: text styles, a second music font, saved styles; small
    staves and ossias.
-10. **Figured bass, Roman numerals (engraved), fretboard and harp
+8. **Figured bass, Roman numerals (engraved), fretboard and harp
     diagrams**; **SVG/PNG export**; **MIDI import**.
 
 (The play-along's analysis already names chords and numerals; engraving

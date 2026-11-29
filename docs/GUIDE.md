@@ -22,7 +22,12 @@ note input types grace notes (slashed; `?` plain) before the next note.
 Popovers: Shift+K key ("Eb", "f#" minor), Shift+M time ("6/8"), Shift+T
 tempo ("Allegro 132"), Shift+B barline (":|"), Shift+C clef, Shift+X /
 Shift+P expression or technique text, Shift+O ornaments, Shift+R endings,
-Shift+A rehearsal mark; Ctrl+B inserts a bar. The full key map is in
+Shift+A rehearsal mark; Ctrl+B inserts a bar. The time popover takes
+"C" and "C|" (or "cut") for common and cut time, written as the symbols;
+the clef popover takes treble, bass, alto and tenor, and also soprano,
+mezzo-soprano, baritone (C or F), sub-bass, French violin and the octave
+clefs ("treble 8vb", "treble 8va", "treble 15ma", "treble 15mb", "bass
+8vb", "bass 8va", "bass 15mb"). The full key map is in
 `rust/corinzia-app/src/keys.rs`.
 
 **Parts:** the toolbar's picker shows one player's part, as written, with
@@ -301,7 +306,14 @@ the output), automation playback and saving plugin settings.
   follow them. Enter puts a system break before the selected bar,
   Ctrl+Enter a page break (again removes it); shown a part, the break is
   that part's alone. Later systems name staves by their short names, set
-  in Players as "Violin I / Vln. I".
+  in Players as "Violin I / Vln. I". "Hide empty staves" (the score only)
+  leaves out, from the second system on, the staves with nothing to play
+  there (a grand staff goes only when both its staves are empty). A key
+  or time change at the start of a system is shown at the end of the one
+  before too, after its last barline. A note altered in the bar before
+  gets its accidental again the first time it comes back (a courtesy
+  accidental), and a note tied over a barline keeps its accidental for
+  itself: a later one in the bar restates it.
 * **Lyrics and chord symbols:** Ctrl+L types lyrics syllable by syllable
   (Space moves to the next note, `-` hyphenates, `_` draws an extender;
   Ctrl+Shift+L for verse 2). Ctrl+K types chord symbols ("F#m7b5/E" is

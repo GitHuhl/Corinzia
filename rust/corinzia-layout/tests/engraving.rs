@@ -434,8 +434,8 @@ fn pickup_bar_counts_its_beats_from_the_end() {
     // stands alone, the other four share the bar's second half.
     let mut s = score(&[("treble", &["c''8 d'' e'' f'' g'' a''1"])], (4, 4), 0);
     s.meter = vec![
-        corinzia_score::score::Meter { at: corinzia_score::Frac::ZERO, num: 5, den: 8, pickup: true, beams: [0; 8], hidden: false },
-        corinzia_score::score::Meter { at: corinzia_score::Frac::new(5, 8), num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false },
+        corinzia_score::score::Meter { at: corinzia_score::Frac::ZERO, num: 5, den: 8, pickup: true, beams: [0; 8], hidden: false, common: false },
+        corinzia_score::score::Meter { at: corinzia_score::Frac::new(5, 8), num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false },
     ];
     s.length = corinzia_score::Frac::new(13, 8);
     let l = layout_line(&s, &Options::default());
@@ -1265,4 +1265,148 @@ fn tremolo_slashes_cross_the_stem() {
         assert!(heads.iter().all(|h| r[3] <= h[1] + 0.05 || r[1] >= h[3] - 0.05 || r[2] <= h[0] || r[0] >= h[2]), "clear of the heads: {r:?}");
     }
     preview("tremolo", &l);
+}
+
+#[test]
+fn empty_staves_leave_later_systems() {
+    use corinzia_layout::{layout_pages, PageSpec};
+    // Three staves; the middle one rests from bar 5 on.
+    let busy = std::iter::repeat_n("c''4 d'' e'' f''", 12).collect::<Vec<_>>().join(" ");
+    let resting = format!("{} {}", std::iter::repeat_n("g'1", 4).collect::<Vec<_>>().join(" "), std::iter::repeat_n("r1", 8).collect::<Vec<_>>().join(" "));
+    let s = score(&[("treble", &[busy.as_str()]), ("treble", &[resting.as_str()]), ("bass", &[busy.replace("''", "").as_str()])], (4, 4), 0);
+    let spec = PageSpec { bars_per_system: 4, ..PageSpec::default() };
+    let staves_per_system = |opt: &Options| -> Vec<Vec<usize>> {
+        let pages = layout_pages(&s, opt, &spec);
+        let mut out: Vec<Vec<usize>> = Vec::new();
+        for p in &pages {
+            let mut systems: Vec<u32> = p.staves.iter().map(|st| st.system).collect();
+            systems.dedup();
+            for sys in systems {
+                out.push(p.staves.iter().filter(|st| st.system == sys).map(|st| st.part).collect());
+            }
+        }
+        out
+    };
+    assert!(staves_per_system(&Options::default()).iter().all(|s| s == &[0, 1, 2]), "all shown by default");
+    let hidden = staves_per_system(&Options { hide_empty: true, ..Options::default() });
+    assert_eq!(hidden.len(), 3);
+    assert_eq!(hidden[0], [0, 1, 2], "the first system shows every staff");
+    assert_eq!(hidden[1], [0, 2], "later ones only those that play (by their score numbers)");
+    assert_eq!(hidden[2], [0, 2]);
+}
+
+#[test]
+fn a_change_at_the_next_system_is_shown_at_the_end_of_this_one() {
+    use corinzia_layout::{layout_pages, PageSpec};
+    use corinzia_score::score::{Key, Meter};
+    use corinzia_score::Frac;
+    let music = std::iter::repeat_n("c''4 d'' e'' f''", 4).chain(std::iter::repeat_n("d''4 e'' fis''", 4)).collect::<Vec<_>>().join(" ");
+    let mut s = score(&[("treble", &[music.as_str()])], (4, 4), 0);
+    // D major and 3/4 from bar 5, the second system's first bar.
+    s.keys.push(Key { at: Frac::int(4), fifths: 2, minor: false });
+    s.meter.push(Meter { at: Frac::int(4), num: 3, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false });
+    let pages = layout_pages(&s, &Options::default(), &PageSpec { bars_per_system: 4, ..PageSpec::default() });
+    let p = &pages[0];
+    let first = p.staves.iter().find(|st| st.system == 0).unwrap();
+    let second_top = p.staves.iter().find(|st| st.system == 1).unwrap().top;
+    let in_first = |y: f32| y < first.top + 6.0 && y > first.top - 2.0;
+    let sharps: Vec<f32> = glyphs(p, Glyph::Sharp).into_iter().filter(|g| in_first(g.1)).map(|g| g.0).collect();
+    let threes: Vec<f32> = glyphs(p, Glyph::TimeSigDigit(3)).into_iter().filter(|g| in_first(g.1)).map(|g| g.0).collect();
+    let last_note = glyphs(p, Glyph::NoteheadBlack).into_iter().filter(|g| in_first(g.1)).map(|g| g.0).fold(0.0f32, f32::max);
+    assert_eq!(sharps.len(), 2, "D major's two sharps at the end of the first system");
+    assert!(sharps.iter().all(|x| *x > last_note), "after its music");
+    assert_eq!(threes.len(), 1, "and the 3/4");
+    assert!(threes[0] > sharps[0]);
+    assert!(first.right <= p.width, "within the page");
+    // The second system still opens with them.
+    assert_eq!(glyphs(p, Glyph::Sharp).into_iter().filter(|g| g.1 > second_top - 2.0 && g.1 < second_top + 6.0).count(), 2);
+    preview("courtesy", p);
+}
+
+#[test]
+fn courtesy_accidentals_after_the_barline_and_ties() {
+    // C major: F# in bar 1, then F in bar 2 takes a courtesy natural (its
+    // first time only; G is untouched).
+    let s = score(&[("treble", &["fis''4 g'' a'' b'' f''4 g'' f'' g''"])], (4, 4), 0);
+    let l = layout_line(&s, &Options::default());
+    assert_eq!(glyphs(&l, Glyph::Natural).len(), 1, "one courtesy natural");
+    // Another octave is another note: no courtesy.
+    let s = score(&[("treble", &["fis''4 g'' a'' b'' f'4 g' a' b'"])], (4, 4), 0);
+    assert_eq!(glyphs(&layout_line(&s, &Options::default()), Glyph::Natural).len(), 0);
+    // A key signature's change needs none: G major then C major.
+    let mut s = score(&[("treble", &["fis''4 g'' a'' b'' f''4 g'' a'' b''"])], (4, 4), 1);
+    s.keys.push(corinzia_score::score::Key { at: corinzia_score::Frac::int(1), fifths: 0, minor: false });
+    let l = layout_line(&s, &Options::default());
+    let naturals = glyphs(&l, Glyph::Natural).len();
+    assert_eq!(naturals, 1, "the key's cancellation only");
+    // Tied over the barline: the F# after the tie restates its sharp.
+    let s = score(&[("treble", &["c''2. fis''4~ fis''4 fis'' f''2"])], (4, 4), 0);
+    let l = layout_line(&s, &Options::default());
+    assert_eq!(glyphs(&l, Glyph::Sharp).len(), 2, "bar 1's, and restated after the tie");
+    assert_eq!(glyphs(&l, Glyph::Natural).len(), 1);
+    preview("courtesy-accidentals", &l);
+}
+
+#[test]
+fn common_and_cut_time_are_written_as_symbols() {
+    use corinzia_score::Frac;
+    let mut s = score(&[("treble", &["c''1 c''1 c''2 c'' c''1"])], (4, 4), 0);
+    s.meter[0].common = true;
+    s.meter.push(corinzia_score::score::Meter { at: Frac::int(2), num: 2, den: 2, pickup: false, beams: [0; 8], hidden: false, common: true });
+    // Back to 4/4 written out: the digits again (the same meter, another sign).
+    s.meter.push(corinzia_score::score::Meter { at: Frac::int(3), num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false });
+    let l = layout_line(&s, &Options::default());
+    assert_eq!(glyphs(&l, Glyph::TimeSigCommon).len(), 1);
+    assert_eq!(glyphs(&l, Glyph::TimeSigCut).len(), 1);
+    assert_eq!(glyphs(&l, Glyph::TimeSigDigit(4)).len(), 2, "4/4 written out where it changes back");
+    // On the middle line.
+    let top = l.staves[0].top;
+    assert!(glyphs(&l, Glyph::TimeSigCommon).iter().all(|g| (g.1 - (top + 2.0)).abs() < 1e-3));
+    preview("common-time", &l);
+}
+
+#[test]
+fn every_clef_reads_its_lines_rightly() {
+    use corinzia_layout::layout::clef_middle;
+    use corinzia_score::score::clef::CLEFS;
+    // The middle line's note (C4 = 28), as each clef has it.
+    let expected = [
+        ("treble", 34),       // B4
+        ("treble_8", 27),     // B3
+        ("treble^8", 41),     // B5
+        ("treble_15", 20),    // B2
+        ("treble^15", 48),    // B6
+        ("french", 36),       // D5
+        ("soprano", 32),      // G4
+        ("mezzosoprano", 30), // E4
+        ("alto", 28),         // C4
+        ("tenor", 26),        // A3
+        ("baritone", 24),     // F3
+        ("varbaritone", 24),  // F3
+        ("bass", 22),         // D3
+        ("bass_8", 15),       // D2
+        ("bass^8", 29),       // D4
+        ("bass_15", 8),       // D1
+        ("subbass", 20),      // B2
+        ("percussion", 34),
+    ];
+    assert_eq!(expected.len(), CLEFS.len());
+    for (clef, middle) in expected {
+        assert_eq!(clef_middle(clef), middle, "{clef}");
+    }
+    // A soprano clef's C sits on the bottom line; middle C there is on it.
+    let s = score(&[("soprano", &["c'1"])], (4, 4), 0);
+    let l = layout_line(&s, &Options::default());
+    let top = l.staves[0].top;
+    assert!((glyphs(&l, Glyph::CClef)[0].1 - (top + 4.0)).abs() < 1e-3, "on the bottom line");
+    assert!((glyphs(&l, Glyph::NoteheadWhole)[0].1 - (top + 4.0)).abs() < 1e-3, "middle C on the bottom line");
+    // A French violin clef's G on the bottom line.
+    let s = score(&[("french", &["g'1"])], (4, 4), 0);
+    let l = layout_line(&s, &Options::default());
+    assert!((glyphs(&l, Glyph::GClef)[0].1 - (l.staves[0].top + 4.0)).abs() < 1e-3);
+    // Octave clefs carry their 8 or 15.
+    for (clef, g) in [("treble^8", Glyph::GClef8va), ("treble^15", Glyph::GClef15ma), ("treble_15", Glyph::GClef15mb), ("bass^8", Glyph::FClef8va), ("bass_15", Glyph::FClef15mb)] {
+        let s = score(&[(clef, &["c'1"])], (4, 4), 0);
+        assert_eq!(glyphs(&layout_line(&s, &Options::default()), g).len(), 1, "{clef}");
+    }
 }

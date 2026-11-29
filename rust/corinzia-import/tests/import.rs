@@ -504,3 +504,24 @@ fn hidden_time_signatures_import_and_survive_a_round_trip() {
     assert!(out.contains(r#"<time print-object="no">"#));
     check(&musicxml(out.as_bytes()).unwrap());
 }
+
+/// The clefs and C / ¢ survive MusicXML both ways.
+#[test]
+fn clefs_and_time_symbols_survive_a_round_trip() {
+    for (sign, line, octave, name) in [("G", 1, 0, "french"), ("C", 1, 0, "soprano"), ("C", 2, 0, "mezzosoprano"), ("C", 5, 0, "baritone"), ("F", 3, 0, "varbaritone"), ("F", 5, 0, "subbass"), ("G", 2, 1, "treble^8"), ("G", 2, -2, "treble_15"), ("F", 4, 1, "bass^8"), ("F", 4, -2, "bass_15")] {
+        let oct = if octave != 0 { format!("<clef-octave-change>{octave}</clef-octave-change>") } else { String::new() };
+        let xml = format!(
+            r#"<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>X</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time symbol="cut"><beats>2</beats><beat-type>2</beat-type></time><clef><sign>{sign}</sign><line>{line}</line>{oct}</clef></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure></part></score-partwise>"#
+        );
+        let check = |p: &Project| {
+            assert_eq!(p.instruments[0].clef, name, "{sign} {line} {octave}");
+            let m = &p.movements[0].meter[0];
+            assert!(m.common && (m.num, m.den) == (2, 2), "cut time");
+        };
+        let p = musicxml(xml.as_bytes()).unwrap();
+        check(&p);
+        let out = corinzia_perform::musicxml(&p, &p.movements[0]).unwrap();
+        assert!(out.contains(r#"symbol="cut""#));
+        check(&musicxml(out.as_bytes()).unwrap());
+    }
+}

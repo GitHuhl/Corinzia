@@ -293,6 +293,8 @@ pub struct Meter {
     /// Not shown: it counts the bars but its signature is not engraved
     /// and takes no room (unmetered music, written in bars of a meter).
     pub hidden: bool,
+    /// Written as a symbol: common time (C) for 4/4, cut time (¢) for 2/2.
+    pub common: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Key {
@@ -494,12 +496,15 @@ pub struct Layout {
     /// The score (not the parts) puts pairs of players of one instrument
     /// on one staff.
     pub condense: bool,
+    /// The score (not the parts) leaves out, from its second system on,
+    /// the staves with nothing to play there.
+    pub hide_empty: bool,
 }
 
 impl Default for Layout {
     /// A4 with an 18 pt staff, as LilyPond's default.
     fn default() -> Self {
-        Layout { page_width_mm: 210.0, page_height_mm: 297.0, landscape: false, staff_mm: 6.35, margin_y_mm: 12.7, margin_x_mm: 12.7, spacing: 1.0, staff_distance: 9.0, system_gap: 1.0, bars_per_system: 0, page_numbers: true, condense: false }
+        Layout { page_width_mm: 210.0, page_height_mm: 297.0, landscape: false, staff_mm: 6.35, margin_y_mm: 12.7, margin_x_mm: 12.7, spacing: 1.0, staff_distance: 9.0, system_gap: 1.0, bars_per_system: 0, page_numbers: true, condense: false, hide_empty: false }
     }
 }
 

@@ -31,6 +31,7 @@ use staff::*;
 use notes::*;
 use text::*;
 use pages::*;
+pub use music::clef_middle;
 pub use pages::{layout_pages, PageSpec};
 
 use crate::display::{pt, text_width, Column, DisplayList, Item, StaffGeom};
@@ -53,10 +54,13 @@ pub struct Options {
     pub multirest: bool,
     /// Note spacing, 1.0 as LilyPond's.
     pub spacing: f32,
+    /// Staves with nothing to play in a system left out of it (from the
+    /// second system on: a "French" score).
+    pub hide_empty: bool,
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { staff_distance: 9.0, margin: 1.0, names: true, multirest: false, spacing: 1.0 }
+        Options { staff_distance: 9.0, margin: 1.0, names: true, multirest: false, spacing: 1.0, hide_empty: false }
     }
 }
 
@@ -94,6 +98,8 @@ struct Measure {
     /// on-screen sign stands for it).
     meter: Option<usize>,
     hidden_time: bool,
+    /// The signature written as C or ¢ (4/4, 2/2).
+    common: bool,
     key: Option<Key>, // key signature shown at this barline
     x0: f32,          // after the opening barline
     x1: f32,          // closing barline
@@ -199,6 +205,12 @@ struct Engraver<'a> {
     range: (Frac, Frac),                     // written span of this system
     tops: Vec<f32>,                          // y of each staff's top line
     beam_of: Vec<usize>,                     // per note: its beam group + 1 (0: none)
+    /// The next system's first bar, when it changes the key or the time:
+    /// its signature is shown after this system's last barline.
+    courtesy: Option<Measure>,
+    /// Each staff's index in the full score (staves left out of this
+    /// system: see `Options::hide_empty`); empty: the same.
+    orig: Vec<usize>,
 }
 
 const HEAD_W: f32 = 1.18;
@@ -277,6 +289,8 @@ impl<'a> Engraver<'a> {
             range,
             tops: (0..score.parts.len()).map(|p| p as f32 * opt.staff_distance).collect(),
             beam_of: vec![],
+            courtesy: None,
+            orig: vec![],
         }
     }
 
@@ -293,6 +307,7 @@ impl<'a> Engraver<'a> {
         self.space();
         self.draw_staves();
         self.draw_measure_furniture();
+        self.draw_courtesy();
         self.draw_clef_changes();
         self.draw_notes();
         self.draw_graces();
@@ -315,6 +330,12 @@ impl<'a> Engraver<'a> {
         self.draw_tempo_marks_endings();
         let staves = self.score.parts.len().max(1);
         self.out.height = self.top(staves - 1) + 4.0;
+        // Staves left out of this system: each named by its score number.
+        if !self.orig.is_empty() {
+            for st in self.out.staves.iter_mut() {
+                st.part = self.orig.get(st.part).copied().unwrap_or(st.part);
+            }
+        }
         (self.out, self.sky)
     }
 
@@ -350,7 +371,12 @@ impl<'a> Engraver<'a> {
             };
         }
         // Accidentals: per part and bar, against the key and earlier notes.
+        // A note tied over the barline keeps its accidental for itself alone
+        // (a later one in the bar restates it); a note altered in the bar
+        // before gets its accidental back, as a courtesy, the first time its
+        // step and octave come again (not after a key signature's change).
         let mut state: std::collections::HashMap<(usize, usize, i32), i8> = Default::default();
+        let mut altered: std::collections::HashSet<(usize, usize, i32)> = Default::default();
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|&a, &b| (self.notes[a].part, self.notes[a].start).cmp(&(self.notes[b].part, self.notes[b].start)));
         let mut tied_into: std::collections::HashSet<(usize, u8, i32, i8)> = Default::default();
@@ -379,11 +405,23 @@ impl<'a> Engraver<'a> {
             }
             for h in self.notes[i].heads.iter_mut() {
                 let key = (part, measure, h.dia);
+                let first_here = !state.contains_key(&key);
                 let current = *state.get(&key).unwrap_or(&key_alter(fifths, h.step));
                 let tied = tied_into.remove(&(part, voice, h.dia, h.alter));
                 h.tied_in = tied;
-                if h.alter != current && !tied {
+                if tied {
+                    // Its accidental is the tie's, not the bar's.
+                    if h.tie_out {
+                        next_tied.push((part, voice, h.dia, h.alter));
+                    }
+                    continue;
+                }
+                let courtesy = first_here && measure > 0 && altered.contains(&(part, measure - 1, h.dia)) && state.get(&(part, measure - 1, h.dia)).is_some_and(|&a| a != h.alter);
+                if h.alter != current || courtesy {
                     h.accidental = Some(accidental_glyph(h.alter));
+                }
+                if h.alter != key_alter(fifths, h.step) {
+                    altered.insert(key);
                 }
                 state.insert(key, h.alter);
                 if h.tie_out {

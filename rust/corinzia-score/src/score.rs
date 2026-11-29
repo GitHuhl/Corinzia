@@ -60,7 +60,7 @@ pub mod ids {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Score {
     /// The movement's title.
     pub title: String,
@@ -193,6 +193,8 @@ pub struct Meter {
     pub beams: [u8; 8],
     /// Its signature not engraved (and taking no room).
     pub hidden: bool,
+    /// Written as C (4/4) or ¢ (2/2).
+    pub common: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -436,6 +438,51 @@ pub mod art {
     /// A cue: written small, not played.
     pub const CUE: u16 = 1 << 15;
 }
+/// The clefs by name.
+pub mod clef {
+    /// The clefs: name (LilyPond's), sign, the line it sits on (1 the
+    /// bottom), octaves up or down. Percussion and tablature read as treble.
+    pub const CLEFS: [(&str, char, i32, i32); 18] = [
+        ("treble", 'G', 2, 0),
+        ("treble_8", 'G', 2, -1),
+        ("treble^8", 'G', 2, 1),
+        ("treble_15", 'G', 2, -2),
+        ("treble^15", 'G', 2, 2),
+        ("french", 'G', 1, 0),
+        ("soprano", 'C', 1, 0),
+        ("mezzosoprano", 'C', 2, 0),
+        ("alto", 'C', 3, 0),
+        ("tenor", 'C', 4, 0),
+        ("baritone", 'C', 5, 0),
+        ("varbaritone", 'F', 3, 0),
+        ("bass", 'F', 4, 0),
+        ("bass_8", 'F', 4, -1),
+        ("bass^8", 'F', 4, 1),
+        ("bass_15", 'F', 4, -2),
+        ("subbass", 'F', 5, 0),
+        ("percussion", 'P', 3, 0),
+    ];
+
+    /// A clef's sign, line and octave (treble for an unknown name).
+    pub fn spec(clef: &str) -> (char, i32, i32) {
+        CLEFS.iter().find(|c| c.0 == clef).map_or(('G', 2, 0), |c| (c.1, c.2, c.3))
+    }
+
+    /// Diatonic step (step + 7 * octave; C4 = 28) on the clef's middle
+    /// line: the sign's note (G4, F3, C4) on its line, an octave clef's
+    /// octaves away. Percussion reads as treble (as in MusicXML).
+    pub fn middle(clef: &str) -> i32 {
+        let (sign, line, octave) = spec(clef);
+        let note = match sign {
+            'F' => 3 + 7 * 3,
+            'C' => 7 * 4,
+            'P' => return 6 + 7 * 4,
+            _ => 4 + 7 * 4,
+        };
+        note - 2 * (line - 3) + 7 * octave
+    }
+}
+
 pub mod span {
     pub const CRESC_START: u8 = 1 << 2;
     pub const DIM_START: u8 = 1 << 3;

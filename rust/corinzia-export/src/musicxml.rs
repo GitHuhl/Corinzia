@@ -23,14 +23,11 @@ fn esc(s: &str) -> String {
 }
 
 fn clef_xml(clef: &str) -> String {
-    let (sign, line, oct) = match clef {
-        "bass" => ("F", 4, 0),
-        "bass_8" => ("F", 4, -1),
-        "alto" => ("C", 3, 0),
-        "tenor" => ("C", 4, 0),
-        "treble_8" => ("G", 2, -1),
-        "percussion" => ("percussion", 0, 0),
-        _ => ("G", 2, 0),
+    let (sign, line, oct) = match corinzia_score::score::clef::spec(clef) {
+        ('P', ..) => ("percussion", 0, 0),
+        ('F', l, o) => ("F", l, o),
+        ('C', l, o) => ("C", l, o),
+        (_, l, o) => ("G", l, o),
     };
     let mut s = format!("<clef><sign>{sign}</sign>");
     if sign != "percussion" {
@@ -89,13 +86,15 @@ struct Measure {
     beams: [u8; 8],
     /// Its signature not shown.
     hidden: bool,
+    /// Written as C or ¢.
+    common: bool,
 }
 
 fn measures(s: &Score) -> Vec<Measure> {
     let mut meters = s.meter.clone();
     meters.sort_by_key(|a| a.at);
     if meters.is_empty() || meters[0].at > Frac::ZERO {
-        meters.insert(0, crate::doc::Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false });
+        meters.insert(0, crate::doc::Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false });
     }
     let mut out = Vec::new();
     let mut at = Frac::ZERO;
@@ -110,11 +109,11 @@ fn measures(s: &Score) -> Vec<Measure> {
             len = s.length - at;
         }
         // A pickup is written in the following meter, as an implicit bar.
-        let (num, den, beams, hidden) = match meters.iter().find(|x| m.pickup && x.at > m.at && !x.pickup) {
-            Some(next) => (next.num, next.den, next.beams, next.hidden),
-            None => (m.num, m.den, m.beams, m.hidden),
+        let (num, den, beams, hidden, common) = match meters.iter().find(|x| m.pickup && x.at > m.at && !x.pickup) {
+            Some(next) => (next.num, next.den, next.beams, next.hidden, next.common),
+            None => (m.num, m.den, m.beams, m.hidden, m.common),
         };
-        out.push(Measure { start: at, len, num, den, implicit: m.pickup, beams, hidden });
+        out.push(Measure { start: at, len, num, den, implicit: m.pickup, beams, hidden, common });
         at = at + len;
     }
     out
@@ -267,7 +266,11 @@ impl<'a> Writer<'a> {
         if meter_changed {
             let groups: Vec<String> = m.beams.iter().take_while(|b| **b > 0).map(|b| b.to_string()).collect();
             let beats = if groups.len() > 1 { groups.join("+") } else { m.num.to_string() };
-            let hidden = if m.hidden { " print-object=\"no\"" } else { "" };
+            let hidden = format!("{}{}", if m.hidden { " print-object=\"no\"" } else { "" }, match (m.common, m.num) {
+                (true, 2) => " symbol=\"cut\"",
+                (true, _) => " symbol=\"common\"",
+                _ => "",
+            });
             let _ = writeln!(self.out, "        <time{hidden}><beats>{beats}</beats><beat-type>{}</beat-type></time>", m.den);
             *prev_meter = (m.num, m.den);
         }

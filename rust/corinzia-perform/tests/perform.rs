@@ -24,7 +24,7 @@ fn movement(length: F, events: Vec<Event>) -> Movement {
         length,
         revision: 0,
         tempo: vec![Tempo { at: F::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false }],
-        meter: vec![Meter { at: F::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false }],
+        meter: vec![Meter { at: F::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false }],
         keys: vec![Key { at: F::ZERO, fifths: 0, minor: false }],
         barlines: vec![],
         rehearsal: vec![],
@@ -530,7 +530,7 @@ fn a_recording_that_starts_on_the_downbeat_moves_there() {
     assert!((r.bpm - 120.0).abs() < 1e-6);
     // The beat of 6/8 is a dotted crotchet; of 2/2, a minim.
     let mut c = m.clone();
-    c.meter[0] = Meter { at: F::ZERO, num: 6, den: 8, pickup: false, beams: [0; 8], hidden: false };
+    c.meter[0] = Meter { at: F::ZERO, num: 6, den: 8, pickup: false, beams: [0; 8], hidden: false, common: false };
     assert_eq!(beat_unit(&c, 0.0), 1.5);
     c.meter[0].num = 2;
     c.meter[0].den = 2;
