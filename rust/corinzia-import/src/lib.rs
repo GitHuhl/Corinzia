@@ -184,7 +184,7 @@ struct StaffMusic {
     graces: BTreeMap<String, Vec<Grace>>,
     /// Dynamics and hairpins waiting for the next event at or after a time.
     dynamics: Vec<(Frac, u8)>,
-    wedges: Vec<(Frac, u8)>,
+    wedges: Vec<(Frac, u16)>,
     /// Beams as written: (voice, bar, position in the bar, beams of the
     /// note's value, its first `<beam>`, event).
     beam_marks: Vec<BeamMark>,
@@ -805,7 +805,7 @@ fn hand_beams(st: &mut StaffMusic, bars: &[Frac], meters: &[Meter], pickup: bool
     let mut keys: Vec<(String, usize)> = st.beam_marks.iter().map(|m| (m.0.clone(), m.1)).collect();
     keys.sort();
     keys.dedup();
-    let mut set: Vec<(Id, u8)> = Vec::new();
+    let mut set: Vec<(Id, u16)> = Vec::new();
     for (voice, bar) in keys {
         if bar == 0 && pickup {
             continue;
@@ -1107,7 +1107,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
     let mut arts = if child(e, "cue").is_some() { art::CUE } else { 0u16 };
     let mut finger: Option<u8> = None;
     let mut slur_marks: Vec<(bool, u8, i8)> = Vec::new();
-    let mut spans = 0u8;
+    let mut spans = 0u16;
     // Every <notations> of the note (some files split them).
     for nt in children(e, "notations") {
         for c in nt.children().filter(|c| c.is_element()) {

@@ -63,7 +63,7 @@ pub fn reduce(voices: &[&[Event]], from: Frac, to: Frac) -> Vec<Event> {
     for w in cuts.windows(2) {
         let (a, b) = (w[0], w[1]);
         let mut heads: Vec<Head> = Vec::new();
-        let (mut art, mut dynamic, mut spans) = (0u16, None, 0u8);
+        let (mut art, mut dynamic, mut spans) = (0u16, None, 0u16);
         for e in clips.iter().flatten().filter(|e| e.start <= a && a < e.end() && !e.is_rest()) {
             if e.start == a {
                 art |= e.articulations;

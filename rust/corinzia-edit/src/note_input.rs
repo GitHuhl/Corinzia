@@ -591,7 +591,7 @@ pub fn transpose_range(list: &[Event], from: Frac, to: Frac, steps: i32) -> Opti
 
 /// Marks a spanner from the first to the last *note* starting in the range
 /// (two different notes needed), replacing any spanner of the same family.
-pub fn mark_span(list: &[Event], from: Frac, to: Frac, start_mark: u8, end_mark: u8) -> Option<EditResult> {
+pub fn mark_span(list: &[Event], from: Frac, to: Frac, start_mark: u16, end_mark: u16) -> Option<EditResult> {
     let hairpin = span::CRESC_START | span::DIM_START;
     let family = start_mark | end_mark | if start_mark & hairpin != 0 { hairpin } else { 0 };
     let mut out = list.to_vec();

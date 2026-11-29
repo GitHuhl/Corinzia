@@ -493,7 +493,9 @@ claude mcp add corinzia -- corinzia --mcp /path/to/score.project
 
 ## Project files
 
-The `.project` format is still changing. Each file records its format
-version, and a version of Corinzia opens only its own: a file from an
-earlier or later version is refused (never misread or overwritten), so keep
-MusicXML exports of anything you need to carry across versions.
+The `.project` format keeps growing, and each file records its format
+version. A newer Corinzia opens files from earlier versions (format 2
+onwards): it reads them through an upgraded copy, so opening a file never
+changes it, and saving writes the current format. A file from a newer
+Corinzia than the one opening it is refused, never misread or
+overwritten. MusicXML exports are a good extra copy of anything precious.

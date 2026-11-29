@@ -396,7 +396,7 @@ pub struct Event {
     pub pitches: Vec<Pitch>, // empty = rest
     pub art: u16,
     pub dynamic: Option<String>, // "pp" .. "fff"
-    pub spans: u8,
+    pub spans: u16,
     pub lyrics: Vec<Lyric>,
     /// Grace notes before it.
     pub graces: Vec<Grace>,
@@ -500,18 +500,18 @@ pub mod clef {
 
 pub mod span {
     /// A glissando from this note to the next of its voice.
-    pub const GLISS: u8 = 1 << 0;
+    pub const GLISS: u16 = 1 << 0;
     /// This note and the next of its voice are a tremolo between them,
     /// written each at their combined value with strokes between.
-    pub const TREM_PAIR: u8 = 1 << 1;
-    pub const CRESC_START: u8 = 1 << 2;
-    pub const DIM_START: u8 = 1 << 3;
-    pub const HAIRPIN_END: u8 = 1 << 4;
+    pub const TREM_PAIR: u16 = 1 << 1;
+    pub const CRESC_START: u16 = 1 << 2;
+    pub const DIM_START: u16 = 1 << 3;
+    pub const HAIRPIN_END: u16 = 1 << 4;
     /// Beams by hand: a new beam starts at this note; the beam goes on
     /// from the previous note into this one; no beam (a flag).
-    pub const BEAM_BREAK: u8 = 1 << 5;
-    pub const BEAM_JOIN: u8 = 1 << 6;
-    pub const NO_BEAM: u8 = 1 << 7;
-    pub const BEAMS: u8 = BEAM_BREAK | BEAM_JOIN | NO_BEAM;
+    pub const BEAM_BREAK: u16 = 1 << 5;
+    pub const BEAM_JOIN: u16 = 1 << 6;
+    pub const NO_BEAM: u16 = 1 << 7;
+    pub const BEAMS: u16 = BEAM_BREAK | BEAM_JOIN | NO_BEAM;
 }
 

@@ -115,7 +115,7 @@ pub struct Event {
     pub heads: Vec<Head>,
     pub articulations: u16, // corinzia_score::score::art bits
     pub dynamic: Option<u8>, // an index into DYNAMICS
-    pub spans: u8,           // corinzia_score::score::span bits
+    pub spans: u16,          // corinzia_score::score::span bits
     pub lyrics: Vec<Lyric>,  // one syllable per verse
     /// Grace notes before it, in order; they take no time of their own.
     pub graces: Vec<Grace>,

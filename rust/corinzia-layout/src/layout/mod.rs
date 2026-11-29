@@ -157,7 +157,7 @@ struct Note {
     lyrics: Vec<corinzia_score::score::Lyric>, // on the first piece only
     tuplets: Vec<usize>, // the explicit tuplets around it (`tuplet_list`), outermost first
     graces: Vec<GraceGeom>, // grace notes before it (first piece only)
-    beam: u8,               // `span::BEAMS` bits set by hand (first piece only)
+    beam: u16,              // `span::BEAMS` bits set by hand (first piece only)
     gliss: bool,            // a glissando from here to the next note (its last piece)
     trem: u8,               // a tremolo between two notes: 1 the first, 2 the second
     // layout

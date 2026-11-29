@@ -382,7 +382,7 @@ impl Editor {
     /// (`span::TREM_PAIR`) from the selected notes to the next, on or off.
     /// A passage: a glissando from each note but the last; tremolos
     /// pairing its notes two by two.
-    pub fn toggle_link(&mut self, flag: u8) {
+    pub fn toggle_link(&mut self, flag: u16) {
         let label = if flag == span::GLISS { "Glissando" } else { "Tremolo between notes" };
         if let Some(r) = self.range {
             self.edit_range_voices(label, |evs, _, _| {
@@ -408,7 +408,7 @@ impl Editor {
     /// Beams by hand on the selected notes: `span::BEAM_BREAK` (a new beam
     /// starts here), `BEAM_JOIN` (the beam goes on into it), `NO_BEAM`, or
     /// 0 (automatic).
-    pub fn set_beam(&mut self, mode: u8) {
+    pub fn set_beam(&mut self, mode: u16) {
         let set = |e: &mut Event| {
             if !e.is_rest() {
                 e.spans = (e.spans & !span::BEAMS) | mode;

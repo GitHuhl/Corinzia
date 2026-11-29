@@ -372,7 +372,7 @@ pub fn parse_ornament(text: &str) -> Option<u16> {
 
 /// A mark joining a note to the next, typed into the ornament popover:
 /// "gliss" (`span::GLISS`), "trem2" or "tremolo between" (`span::TREM_PAIR`).
-pub fn parse_note_link(text: &str) -> Option<u8> {
+pub fn parse_note_link(text: &str) -> Option<u16> {
     Some(match text.trim().to_lowercase().as_str() {
         "gliss" | "gliss." | "glissando" | "port." | "portamento" | "slide" => corinzia_score::score::span::GLISS,
         "trem2" | "tremolo between" | "tremolo pair" | "two-note tremolo" | "trem between" => corinzia_score::score::span::TREM_PAIR,

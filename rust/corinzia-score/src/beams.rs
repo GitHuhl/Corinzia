@@ -75,7 +75,7 @@ pub struct BeamNote {
     pub beams: u32,
     pub rest: bool,
     /// `span::BEAMS` bits set by hand.
-    pub hand: u8,
+    pub hand: u16,
     /// The innermost tuplet it is in, if any (beams stay inside one).
     pub tuplet: Option<usize>,
 }
