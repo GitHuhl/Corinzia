@@ -53,8 +53,13 @@ the output), automation playback and saving plugin settings.
   time (with pickups), clef, tempo, barlines, repeat endings, rehearsal
   marks and text through popovers and the Structure panel; popovers open
   beside what they act on. Double-click a title, tempo mark, text, chord
-  symbol, dynamic or lyric to retype it; right-click a clef, key or time
-  signature or barline to change it (a right-drag pans).
+  symbol, dynamic or lyric to retype it; right-click a clef, key or
+  barline to change it (a right-drag pans). A click selects a time
+  signature; right-click it for its menu: change it, or hide it. A hidden
+  signature still counts the bars (for unmetered music such as chant,
+  written in bars of whatever meter fits) but is not engraved and takes
+  no room; a faint sign above the staff, on screen only, marks it, and
+  its menu shows it again. MusicXML keeps it hidden (`print-object="no"`).
   Escape or a click on blank paper deselects. Every action is one undo
   step.
 * **Byzantine chant** (Structure → Byzantine chants): chants in
@@ -392,9 +397,18 @@ the output), automation playback and saving plugin settings.
   it). The bank is saved with the project; adding, editing and deleting
   are undoable. From scripts: `motif add "Opening call" as melody,call
   tags lyrical` (the selection), `motif delete 2`, `get motifs`.
-* **Explore tab** (Ctrl+3): the motif bank, grouped by role, as the
-  material for accompaniment and composition played from a performer's
-  MIDI keyboard (coming next).
+* **Explore tab** (Ctrl+3): play along. Choose a MIDI keyboard in
+  Preferences, add up to three parts (each a motif from the bank on an
+  instrument, an octave up or down, and as a bass if it should take an
+  inversion's bass note), set the tempo (it starts from the score's) and
+  press "Play along": the first chord you play starts them. Every note of
+  each part is fitted to the chord you are playing: an arpeggio follows
+  the chord, a run moves in the chord's scale, a bass line moves to the
+  new root, all in the motif's register. The panel shows the chord heard,
+  its Roman numeral and the key (from the score's, until your playing
+  moves it), and the keys held. Below it, the motif bank grouped by role.
+  From scripts: `along part 2 on Cellos`, `along on`, `hear 50 62 66 69`
+  (keys as if played), `get heard`.
 * **Files:** New (a template or an instrument list, e.g. "Flute, 2 Violin,
   Cello", with title, key, time and pickup, tempo and length),
   Open, Save and autosave to a single SQLite `.project` file. Import (or

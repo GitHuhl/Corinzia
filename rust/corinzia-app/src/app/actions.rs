@@ -11,6 +11,25 @@ pub(crate) enum PopoverMsg {
 }
 
 impl App {
+    /// A choice in a time signature's right-click menu.
+    pub(crate) fn menu(&mut self, msg: MenuMsg) -> Task<Message> {
+        let Some(menu) = self.score.menu.take() else { return Task::none() };
+        match msg {
+            MenuMsg::Hide(hidden) => {
+                self.editor.set_meter_hidden(menu.meter, hidden);
+                self.editor.select(Some(corinzia_score::score::ids::meter(menu.meter)));
+                self.sync();
+            }
+            MenuMsg::Change => {
+                self.editor.target_mark(menu.lane, menu.at, PopoverKind::Time);
+                self.sync();
+                self.score.popover = Some(Popover { kind: PopoverKind::Time, input: String::new(), error: None, target: None, anchor: Some(menu.screen) });
+                return iced::widget::operation::focus(POPOVER_INPUT);
+            }
+        }
+        Task::none()
+    }
+
     pub(crate) fn act(&mut self, a: Action) -> Task<Message> {
         if self.slur_action(&a) {
             self.sync();
@@ -143,7 +162,7 @@ impl App {
                 if self.dialogs.help || self.dialogs.export_menu {
                     self.dialogs.help = false;
                     self.dialogs.export_menu = false;
-                } else if self.score.popover.take().is_some() {
+                } else if self.score.menu.take().is_some() || self.score.popover.take().is_some() {
                 } else if ed.input_mode {
                     ed.set_input_mode(false)
                 } else {

@@ -481,3 +481,26 @@ fn damaged_values_stay_within_bounds() {
         assert!(octaves.into_iter().all(|o| (-1..=9).contains(&o)), "{note}");
     }
 }
+
+/// A hidden time signature (`print-object="no"`): it counts the bars but
+/// is not shown, both ways.
+#[test]
+fn hidden_time_signatures_import_and_survive_a_round_trip() {
+    let bar = |n: usize, time: &str| {
+        format!("<measure number=\"{n}\"><attributes>{}{time}</attributes><note><pitch><step>C</step><octave>5</octave></pitch><duration>6</duration><voice>1</voice><type>whole</type><dot/></note></measure>", if n == 1 { "<divisions>1</divisions><clef><sign>G</sign><line>2</line></clef>" } else { "" })
+    };
+    let xml = format!(
+        r#"<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list><part id="P1">{}{}</part></score-partwise>"#,
+        bar(1, r#"<time print-object="no"><beats>6</beats><beat-type>4</beat-type></time>"#),
+        bar(2, ""),
+    );
+    let check = |p: &Project| {
+        let m: Vec<(i64, i64, bool)> = p.movements[0].meter.iter().map(|m| (m.num, m.den, m.hidden)).collect();
+        assert_eq!(m, [(6, 4, true)]);
+    };
+    let p = musicxml(xml.as_bytes()).unwrap();
+    check(&p);
+    let out = corinzia_perform::musicxml(&p, &p.movements[0]).unwrap();
+    assert!(out.contains(r#"<time print-object="no">"#));
+    check(&musicxml(out.as_bytes()).unwrap());
+}

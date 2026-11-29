@@ -296,6 +296,37 @@ impl Playback {
         self.is_playing().then(|| self.timeline.locate(self.handle.position())).flatten()
     }
 
+    /// The engine's own clock (samples rendered, playing or not).
+    pub fn engine_clock(&self) -> u64 {
+        self.handle.clock()
+    }
+
+    /// How far ahead of the clock live notes are sent (samples): two
+    /// blocks (the clock is read a block late, and the next is being
+    /// rendered) and a little.
+    pub fn live_ahead(&self) -> u64 {
+        2 * self.pool.max_frames as u64 + (self.sample_rate * 0.01) as u64
+    }
+
+    /// A note on a track's instrument at a moment of the engine's clock
+    /// (velocity 0..1; negative: its end). False if the track has no
+    /// instrument in the plan.
+    pub fn live(&mut self, track: Id, channel: i16, key: u8, velocity: f32, at: u64) -> bool {
+        let Some(node) = self.node_tracks.iter().position(|t| *t == track) else { return false };
+        self.handle.send(Command::Live { node: node as u32, key: key as i16, channel, velocity, at }).is_ok()
+    }
+
+    /// Live notes still waiting dropped, and these (track, channel, key)
+    /// ended now.
+    pub fn stop_live(&mut self, sounding: &[(Id, i16, u8)]) {
+        let _ = self.handle.send(Command::ClearLive);
+        for &(track, channel, key) in sounding {
+            if let Some(node) = self.node_tracks.iter().position(|t| *t == track) {
+                let _ = self.handle.send(Command::Preview { node: node as u32, key: key as i16, channel, velocity: -1.0 });
+            }
+        }
+    }
+
     /// Auditions keys on a track's instrument for a moment.
     pub fn preview(&mut self, track: Id, channel: i16, keys: &[i32]) {
         let Some(node) = self.node_tracks.iter().position(|t| *t == track) else { return };

@@ -290,6 +290,9 @@ pub struct Meter {
     /// Beam groups in units of 1/den ("2+2+3" in 7/8), zeros after; all
     /// zero: the meter's default.
     pub beams: [u8; 8],
+    /// Not shown: it counts the bars but its signature is not engraved
+    /// and takes no room (unmetered music, written in bars of a meter).
+    pub hidden: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Key {

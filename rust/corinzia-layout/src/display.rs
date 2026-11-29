@@ -85,6 +85,9 @@ pub struct DisplayList {
     pub items: Vec<Item>,
     pub staves: Vec<StaffGeom>,
     pub columns: Vec<Column>,
+    /// Marks shown on screen only, never printed: where a hidden time
+    /// signature stands (to find it again).
+    pub signposts: Vec<Item>,
 }
 
 static TEXT_FONT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();

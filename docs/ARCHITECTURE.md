@@ -128,8 +128,8 @@ roles: the user chooses the passage and says what it is. In the app,
 `corinzia-editor`'s `motifs.rs` takes a motif from the selection and keeps the bank
 (undoable), the Motif card (`dialogs/motif.rs`) names and tags it, and
 `motif_view.rs` draws the bank (the Motifs side-panel page and the
-Explore tab). The Explore tab is where accompaniment and composition from
-the bank, played from a performer's MIDI input, will live.
+Explore tab). The Explore tab plays along with a performer from the bank
+(see "Playing along" in section 5).
 
 ## 3. Editing (`corinzia-edit`, `corinzia-editor`)
 
@@ -481,6 +481,43 @@ Every example score in the W3C MusicXML repository imports and engraves
 * `document` builds the export document: the notation plus one MIDI track
   per sounding DAW track, with gate and roll applied in time as in
   playback.
+* **Harmony heard as it is played** (`harmony`):
+  * chords by template matching (Pardo and Birmingham's scoring): each
+    root and quality (15: triads, sus, sevenths, sixths, add9) scored by
+    the share of weight on its tones, less the share off them, less a
+    little for each tone missing (the fifth least; a seventh, sixth or
+    ninth missing unless clearly there, and then explaining nothing),
+    less its rarity; the root in the bass counts for it, and names the
+    inversion;
+  * the `Listener` weighs held notes by velocity, a note just struck
+    fully only after 0.2 s (a passing note weighs little), notes let go
+    fading over 0.35 s (a broken chord is one), little once a full chord
+    is held; a new root takes over only when clearly better (a margin),
+    another quality on the same root at once; silence keeps the chord;
+  * keys by correlating a fading pitch-class histogram (8 s half-life,
+    the bass a little more) with the Krumhansl–Kessler profiles over the
+    24 keys, from the score's key, named on a few notes and changed only
+    on about six notes' worth heard lately, and a margin;
+  * a chord's Roman numeral in the key, and its scale (the key's, the
+    chord's tones in place of their neighbours).
+* **Accompaniment from the bank** (`accompany`): a motif read against its
+  own harmony (the chord its notes make in its key): each note a tone of
+  the triad or seventh, or scale steps above one, an octave above the
+  root's placement. Over another chord: the same tone, or the same steps
+  of the new chord's scale; the whole pattern at the nearest placement of
+  the new root (a tritone at most); a tone the chord lacks becomes its
+  root an octave up; a bass part takes an inversion's bass. The
+  `Accompanist` loops each part and hands out the notes due up to a
+  moment, each realised on the chord heard then.
+* **Playing along** (the app's `along.rs`): MIDI keys are heard (and
+  sound on the caret staff's instrument as before); "Play along" arms the
+  parts (up to three: a motif, a track, octaves, bass), started by the
+  first chord. Every 8 ms the notes due a little ahead (two blocks and
+  10 ms) are sent timed on the engine's own clock (`Command::Live`), so
+  they fall on the sample; stopping drops those waiting
+  (`Command::ClearLive`) and ends those sounding. Listening runs on the
+  engine clock too. Scriptable: `along part|on|off|tempo`, `hear`, `get
+  heard`.
 
 ## 6. Audio (`corinzia-audio`)
 
@@ -535,7 +572,9 @@ Every example score in the W3C MusicXML repository imports and engraves
 * **`engine`** is the realtime core.
   * The UI's `EngineHandle` sends commands through wait-free SPSC queues
     (`rtrb`): swap plan, play, stop, seek, live mixer values, preview
-    notes.
+    notes, and live notes timed on the engine's own clock (samples
+    rendered, playing or not: `EngineHandle::clock`), sent ahead and
+    played to the sample.
   * Retired plans come back through a second queue and are dropped on the
     UI thread. Plugins that leave a plan stop processing on the audio
     thread first, and are deactivated and destroyed only when the last

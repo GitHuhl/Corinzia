@@ -164,6 +164,19 @@ impl Editor {
         self.caret = at;
     }
 
+    /// Hides or shows the time signature of meter `index`: hidden, it still
+    /// counts the bars, but is not engraved and takes no room.
+    pub fn set_meter_hidden(&mut self, index: usize, hidden: bool) -> bool {
+        let label = if hidden { "Hide time signature" } else { "Show time signature" };
+        self.transact(label, |m, _| match m.meter.get_mut(index) {
+            Some(x) if x.hidden != hidden => {
+                x.hidden = hidden;
+                true
+            }
+            _ => false,
+        })
+    }
+
     /// "Bar 5" for the popover title.
     pub fn popover_position(&self) -> String {
         match (self.structure_target(), self.movement()) {

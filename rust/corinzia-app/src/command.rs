@@ -23,7 +23,7 @@ pub(crate) const HELP: &[(&str, &str)] = &[
     ("help [actions|popovers]", "This list, the actions `act` takes, or the popover kinds"),
     ("act <action as JSON>", "Any keyboard or menu action: act \"Undo\", act {\"Duration\":2}"),
     ("popover <kind> <text>", "Type into a popover: popover Tempo \"Allegro 132\""),
-    ("get project|selection|notes [bar A[-B]] [staff S]|chant|motifs|status", "Queries, answered with JSON"),
+    ("get project|selection|notes [bar A[-B]] [staff S]|chant|motifs|heard|status", "Queries, answered with JSON (heard: the chord, numeral and key heard for playing along)"),
     ("open <file> | save [file] | export <file.pdf|mid|musicxml|wav>", "Files"),
     ("undo | redo", "Undo or redo the last edit"),
     ("goto <bar>|<mark>", "Go to a bar (goto 25) or a rehearsal mark (goto B): the bar selected on the caret's staff"),
@@ -38,6 +38,8 @@ pub(crate) const HELP: &[(&str, &str)] = &[
     ("title|composer <text>", "The score's title or composer"),
     ("motif add \"<name>\" [as <role>,<role>…] [tags <tag>,<tag>…] | motif delete <n>", "The passage selected on one staff into the motif bank, named and tagged (roles: melody, countermelody, bass, inner voice, pad, accompaniment, arpeggio, ostinato, riff, hook, call, response, fill, groove, pedal, intro, cadence, transition); or remove motif n (from 1). get motifs lists the bank"),
     ("panel notes|structure|motifs | tab score|mix|explore", "The side panel's page, or the tab shown"),
+    ("along part <n> [on <track>] | along on|off | along tempo <bpm>", "Playing along (the Explore tab): a part playing motif n (from 1), on a track (by name); start (on the first chord heard) or stop; the tempo"),
+    ("hear <key> [<key>…] | hear off", "Keys pressed as if played on the MIDI keyboard (MIDI numbers: 60 is middle C), heard for playing along; off lets them all go"),
     ("neume <name> | mode <text> | syllables <text>", "In a chant: a neume at the caret (neume Oligon), the mode (mode \"πλ. β΄\"), syllables from the caret"),
 ];
 
@@ -175,6 +177,54 @@ impl App {
                     "motifs" => crate::panels::Panel::Motifs,
                     _ => return Err("panel notes|structure|motifs".into()),
                 };
+                Value::Null
+            }
+            "along" => {
+                use crate::app::along::AlongMsg;
+                match arg(0) {
+                    "part" => {
+                        let n = span(arg(1))?.0;
+                        let m = self.editor.project.motifs.get(n.wrapping_sub(1)).ok_or("No such motif")?.name.clone();
+                        let before = self.along.parts.len();
+                        let _ = self.update(crate::Message::Along(AlongMsg::AddPart));
+                        if self.along.parts.len() == before {
+                            return Err("No more parts (three at most)".into());
+                        }
+                        let i = self.along.parts.len() - 1;
+                        let _ = self.update(crate::Message::Along(AlongMsg::Motif(i, m)));
+                        if arg(2) == "on" {
+                            let t = args[3..].join(" ");
+                            if !self.editor.project.tracks.iter().any(|x| x.name == t) {
+                                return Err(format!("No track named {t:?}"));
+                            }
+                            let _ = self.update(crate::Message::Along(AlongMsg::Track(i, t)));
+                        }
+                    }
+                    "on" | "off" => {
+                        if (arg(0) == "on") != self.along.on {
+                            let _ = self.update(crate::Message::Along(AlongMsg::Toggle));
+                        }
+                    }
+                    "tempo" => {
+                        let bpm: f64 = arg(1).parse().map_err(|_| "along tempo <bpm>")?;
+                        let _ = self.update(crate::Message::Along(AlongMsg::Tempo(bpm)));
+                    }
+                    _ => return Err("along part <n> [on <track>] | along on|off | along tempo <bpm>".into()),
+                }
+                Value::Null
+            }
+            "hear" => {
+                if arg(0) == "off" {
+                    let held: Vec<u8> = self.along.listener.held().collect();
+                    for k in held {
+                        self.along_key(k, None);
+                    }
+                } else {
+                    for a in &args {
+                        let k: u8 = a.parse().ok().filter(|k| *k < 128).ok_or("hear <key> [<key>…] (MIDI numbers) | hear off")?;
+                        self.along_key(k, Some(90));
+                    }
+                }
                 Value::Null
             }
             "tab" => match arg(0) {
@@ -348,6 +398,11 @@ impl App {
                 "phrasing": p.phrasing,
                 "modified": ed.modified,
             }),
+            "heard" => {
+                let a = &self.along;
+                let (chord, numeral) = a.chord_label().map_or((None, None), |(c, n)| (Some(c), n));
+                json!({"chord": chord, "numeral": numeral, "key": a.listener.key().map(|k| k.name()), "held": a.listener.held().collect::<Vec<_>>(), "playing_along": a.on})
+            }
             "status" => json!({"status": ed.status, "at": ed.caret_label(), "input": ed.input_mode, "audio": {"late_blocks": self.playback.late_blocks(), "peak_load": self.playback.peak_load, "buffer": self.playback.max_frames()}}),
             "selection" => {
                 let range = ed.range.and_then(|r| {

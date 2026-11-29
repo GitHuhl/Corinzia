@@ -434,8 +434,8 @@ fn pickup_bar_counts_its_beats_from_the_end() {
     // stands alone, the other four share the bar's second half.
     let mut s = score(&[("treble", &["c''8 d'' e'' f'' g'' a''1"])], (4, 4), 0);
     s.meter = vec![
-        corinzia_score::score::Meter { at: corinzia_score::Frac::ZERO, num: 5, den: 8, pickup: true, beams: [0; 8] },
-        corinzia_score::score::Meter { at: corinzia_score::Frac::new(5, 8), num: 4, den: 4, pickup: false, beams: [0; 8] },
+        corinzia_score::score::Meter { at: corinzia_score::Frac::ZERO, num: 5, den: 8, pickup: true, beams: [0; 8], hidden: false },
+        corinzia_score::score::Meter { at: corinzia_score::Frac::new(5, 8), num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false },
     ];
     s.length = corinzia_score::Frac::new(13, 8);
     let l = layout_line(&s, &Options::default());

@@ -147,7 +147,9 @@ impl App {
                 row![self.side_panel(), vline, self.desk()].height(Length::Fill).into()
             }
             Tab::Explore => {
-                let mut layers = stack![crate::motif_view::explore(ed).map(Message::Act)];
+                let panel = container(container(self.along_panel()).max_width(1100)).padding(iced::Padding { top: 16.0, left: 20.0, right: 20.0, bottom: 0.0 }).width(Length::Fill).align_x(iced::Alignment::Center);
+                let explore = column![panel, crate::motif_view::explore(ed).map(Message::Act)];
+                let mut layers = stack![container(explore).width(Length::Fill).align_x(iced::Alignment::Center)];
                 if let Some(d) = &self.dialogs.motif {
                     layers = layers.push(card_top(motif_card(d)));
                 }
@@ -251,6 +253,9 @@ impl App {
         if let Some(p) = &self.score.popover {
             desk = desk.push(self.popover_card(p));
         }
+        if let Some(m) = self.score.menu {
+            desk = desk.push(self.time_menu(m));
+        }
         if let Some(n) = &self.dialogs.new_score {
             desk = desk.push(container(iced::widget::opaque(container(new_score_card(n)).padding(20).style(theme::card))).center(Length::Fill));
         }
@@ -280,6 +285,23 @@ impl App {
             desk = desk.push(container(iced::widget::opaque(export_menu(self.editor.transposed))).padding([6, 10]).width(Length::Fill).align_x(iced::Alignment::End));
         }
         desk.into()
+    }
+
+    /// A time signature's right-click menu, by the click.
+    fn time_menu(&self, m: TimeMenu) -> Element<'_, Message> {
+        let item = |label: &'static str, hint: &'static str, msg: MenuMsg| {
+            button(column![text(label).size(13), text(hint).size(11).style(theme::dim)].spacing(1)).width(Length::Fill).padding([6, 10]).style(theme::flat(false)).on_press(Message::Menu(msg))
+        };
+        let hide = if m.hidden {
+            item("Show time signature", "engraved again, with its room", MenuMsg::Hide(false))
+        } else {
+            item("Hide time signature", "still counts the bars; not engraved, no room taken", MenuMsg::Hide(true))
+        };
+        let card = iced::widget::opaque(container(column![item("Change time signature…", "type another", MenuMsg::Change), hide].spacing(2).width(280)).padding(6).style(theme::card));
+        let (w, h) = (292.0, 110.0);
+        let x = (m.screen.x + 4.0).clamp(8.0, (self.window.width - w - 8.0).max(8.0));
+        let y = (m.screen.y + 4.0).min((self.window.height - h - 60.0).max(8.0));
+        container(card).padding(iced::Padding { top: y.max(8.0), left: x, right: 0.0, bottom: 0.0 }).width(Length::Fill).height(Length::Fill).into()
     }
 
     /// The popover: what it types, by what it is about (just below it, or

@@ -33,21 +33,26 @@ impl App {
     /// Keys from the MIDI keyboard: in note input they are entered (keys
     /// held together make a chord); they always sound on the staff's track.
     pub(crate) fn midi_poll(&mut self) {
-        let Some(input) = &self.midi.input else { return };
-        let msgs: Vec<midi_in::MidiMsg> = input.rx.try_iter().collect();
+        let msgs: Vec<midi_in::MidiMsg> = self.midi.input.as_ref().map(|i| i.rx.try_iter().collect()).unwrap_or_default();
         for m in msgs {
             match m {
-                midi_in::MidiMsg::On { key, .. } => {
+                midi_in::MidiMsg::On { key, velocity } => {
                     if self.editor.input_mode && self.tab == Tab::Score {
                         let chord = !self.midi.held.is_empty();
                         self.editor.enter_midi_key(key, chord);
                     }
                     self.midi.held.push(key);
                     self.sound_key(key);
+                    // Heard for playing along (the chord and key, as they go).
+                    self.along_key(key, Some(velocity));
                 }
-                midi_in::MidiMsg::Off { key } => self.midi.held.retain(|k| *k != key),
+                midi_in::MidiMsg::Off { key } => {
+                    self.midi.held.retain(|k| *k != key);
+                    self.along_key(key, None);
+                }
             }
         }
+        self.along_tick();
     }
 
     /// Plays a key on the instrument of the caret's staff.

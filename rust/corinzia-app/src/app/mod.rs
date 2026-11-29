@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 mod actions;
+pub(crate) mod along;
 mod chant;
 mod document;
 mod midi_keys;
@@ -76,6 +77,25 @@ pub(crate) enum Tab {
     Explore,
 }
 
+/// A time signature's right-click menu: the meter, whether it is hidden,
+/// where it was clicked (the staff's lane and the time, to change it) and
+/// the click on screen.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TimeMenu {
+    pub(crate) meter: usize,
+    pub(crate) hidden: bool,
+    pub(crate) lane: usize,
+    pub(crate) at: Frac,
+    pub(crate) screen: iced::Point,
+}
+
+/// The menu's choices.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum MenuMsg {
+    Change,
+    Hide(bool),
+}
+
 /// The score on screen: the engraved pages, how they are shown, and the
 /// side panel and popover over them.
 pub(crate) struct ScoreState {
@@ -89,6 +109,8 @@ pub(crate) struct ScoreState {
     pub(crate) cache: canvas::Cache,
     pub(crate) panel: Panel,
     pub(crate) popover: Option<Popover>,
+    /// The right-click menu of a time signature, open by the click.
+    pub(crate) menu: Option<TimeMenu>,
     /// The part shown (a player), or the full score.
     pub(crate) part: Option<corinzia_model::Id>,
     /// The lane each engraved staff shows.
@@ -183,6 +205,8 @@ pub(crate) struct MidiKeys {
 
 pub(crate) struct App {
     pub(crate) editor: Editor,
+    /// Playing along in the Explore tab.
+    pub(crate) along: along::Along,
     pub(crate) playback: playback::Playback,
     /// The preferences in use (the card that edits them is in `dialogs`).
     pub(crate) prefs: prefs::Prefs,
@@ -204,6 +228,10 @@ pub(crate) struct App {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
+    /// The Explore tab's Play along panel.
+    Along(along::AlongMsg),
+    /// The time signature's right-click menu.
+    Menu(MenuMsg),
     SetView(View),
     SetPanel(Panel),
     Mix(mix::MixMsg),
@@ -272,7 +300,17 @@ pub(crate) fn quarters(f: Frac) -> f64 {
 
 impl App {
     pub(crate) fn boot() -> (App, Task<Message>) {
-        (App::from_args(args()), native_window())
+        let a = args();
+        let mut app = App::from_args(a.clone());
+        // A screenshot of a scripted state: the commands first (`--do`, then
+        // `--script`), in the window.
+        if a.screenshot.is_some() {
+            app.run_commands(a.commands.clone(), true);
+            if let Some(text) = a.script.as_ref().and_then(|p| std::fs::read_to_string(p).ok()) {
+                app.run_commands(text.lines().map(String::from), true);
+            }
+        }
+        (app, native_window())
     }
 
     /// The app as the command line asks for it (file, view, scripted keys);
@@ -336,6 +374,7 @@ impl App {
         editor.status = status; // an audio problem shows on the right of the status bar
         let mut app = App {
             editor,
+            along: along::Along::default(),
             playback,
             prefs: prefs::Prefs::default(),
             tab: Tab::Score,
@@ -350,6 +389,7 @@ impl App {
                 cache: canvas::Cache::new(),
                 panel: Panel::Notes,
                 popover: None,
+                menu: None,
                 part: None,
                 staff_lanes: Vec::new(),
                 all_movements: false,
@@ -476,6 +516,7 @@ impl App {
                     width: l.width,
                     height: l.height + 2.0 * pad,
                     items: l.items.into_iter().map(|i| i.translated(0.0, pad)).collect(),
+                    signposts: l.signposts.into_iter().map(|i| i.translated(0.0, pad)).collect(),
                     staves: l
                         .staves
                         .into_iter()
@@ -645,7 +686,8 @@ impl App {
         });
         let keys = Subscription::batch([iced::keyboard::listen().map(Message::Key), window, Subscription::run(dnd_events)]);
         let keys = if self.playback.editors_busy() { Subscription::batch([keys, Subscription::run(plugin_clock)]) } else { keys };
-        let keys = if self.midi.input.is_some() { Subscription::batch([keys, Subscription::run(midi_clock)]) } else { keys };
+        // (Playing along is timed by these ticks too.)
+        let keys = if self.midi.input.is_some() || self.along.on { Subscription::batch([keys, Subscription::run(midi_clock)]) } else { keys };
         if self.screenshot.is_some() || self.playback.busy() || self.doc.autosave_at.is_some() || self.exports.bounce.is_some() {
             Subscription::batch([keys, iced::window::frames().map(|_| Message::Frame)])
         } else {

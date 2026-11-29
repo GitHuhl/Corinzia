@@ -96,18 +96,23 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
     keys.sort_by_key(|a| a.at);
     let mut out: Vec<Measure> = Vec::new();
     let mut at = Frac::ZERO;
+    // The signature last shown (none after a hidden one: the next shown
+    // meter is written even if it is the same).
+    let mut shown: Option<(i64, i64)> = None;
     while at < s.length && out.len() < 100_000 {
         let m = meters.iter().rev().find(|m| m.at <= at).copied();
         let (mut num, mut den) = m.map(|m| (m.num.max(1), m.den.max(1))).unwrap_or((4, 4));
         let mut len = Frac::new(num, den);
         let mut phase = Frac::ZERO;
         let mut beams = m.map(|m| m.beams).unwrap_or([0; 8]);
+        let mut hidden = m.is_some_and(|m| m.hidden);
         // A pickup is written with the following meter's signature, its
         // beats counted back from that bar's end.
         if let Some(pm) = m.filter(|m| m.pickup) {
             if let Some(next) = meters.iter().find(|x| x.at > pm.at && !x.pickup) {
                 (num, den) = (next.num.max(1), next.den.max(1));
                 beams = next.beams;
+                hidden = next.hidden;
                 let full = Frac::new(num, den);
                 phase = if full > len { full - len } else { Frac::ZERO };
             }
@@ -119,7 +124,10 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
             len = s.length - at;
         }
         let prev = out.last();
-        let show_time = prev.is_none_or(|p| (p.num, p.den) != (num, den));
+        let show_time = !hidden && shown != Some((num, den));
+        shown = if hidden { None } else { Some((num, den)) };
+        let meter = m.and_then(|m| s.meter.iter().position(|x| x.at == m.at));
+        let hidden_time = hidden && m.is_some_and(|m| m.at == at);
         let key = keys.iter().rev().find(|k| k.at <= at).copied();
         // A staff whose key shift changes here (an instrument change) shows
         // the key again.
@@ -130,7 +138,7 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
             _ if shift_changes => Some(key.unwrap_or(Key { at: Frac::ZERO, fifths: 0, minor: false })),
             _ => None,
         };
-        out.push(Measure { start: at, len, num, den, show_time, key: key_changed, x0: 0.0, x1: 0.0, last: false, shortest: BASE_SHORTEST, stretch: 0.0, squeeze: 0.0, phase, number: 0, multi: 1, beams });
+        out.push(Measure { start: at, len, num, den, show_time, meter, hidden_time, key: key_changed, x0: 0.0, x1: 0.0, last: false, shortest: BASE_SHORTEST, stretch: 0.0, squeeze: 0.0, phase, number: 0, multi: 1, beams });
         at = at + len;
     }
     if let Some(m) = out.last_mut() {
@@ -426,6 +434,7 @@ pub(super) fn compress_empty(score: &Score, ms: Vec<Measure>) -> Vec<Measure> {
         let t = m.start;
         m.key.is_none()
             && !m.show_time
+            && !m.hidden_time
             && !score.barlines.iter().any(|x| x.at == t)
             && !score.marks.contains(&t)
             && !score.tempo.iter().any(|x| x.at == t)

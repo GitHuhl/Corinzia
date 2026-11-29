@@ -166,7 +166,7 @@ fn header() -> Movement {
         length: f(8, 1),
         revision: 0,
         tempo: vec![Tempo { at: Frac::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false }],
-        meter: vec![Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8] }],
+        meter: vec![Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false }],
         keys: vec![Key { at: Frac::ZERO, fifths: 0, minor: false }],
         barlines: vec![],
         rehearsal: vec![],
@@ -222,7 +222,7 @@ fn parse_tempo_cases() {
 #[test]
 fn bar_positions() {
     let mut h = header();
-    h.meter.push(Meter { at: f(2, 1), num: 3, den: 4, pickup: false, beams: [0; 8] });
+    h.meter.push(Meter { at: f(2, 1), num: 3, den: 4, pickup: false, beams: [0; 8], hidden: false });
     assert_eq!(bar_start_at_or_before(&h, f(3, 2)), f(1, 1));
     assert_eq!(bar_start_at_or_before(&h, f(2, 1)), f(2, 1));
     assert_eq!(bar_start_at_or_before(&h, f(23, 8)), f(11, 4));
