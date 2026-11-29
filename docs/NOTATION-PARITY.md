@@ -73,7 +73,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Clefs: treble, bass, alto, tenor, octave clefs, percussion, tab | yes | yes | treble, bass, alto, tenor, soprano, mezzo-soprano, baritone (C and F), sub-bass, French violin, octave clefs (8 and 15, up and down), percussion, tab | yes | One table drives the engraver, note input and MusicXML |
 | Key signatures, changes, cancellations | yes | yes | yes | yes | Open/atonal (no key) and custom signatures missing |
 | Time signatures: simple, compound, grouped (2+2+3), pickups | yes | yes | yes | yes | |
-| Common / cut time symbols | yes | yes | "C", "C|" in the time popover | yes | MusicXML `symbol="common"`/`"cut"` both ways |
+| Common / cut time symbols | yes | yes | "C", "C\|" in the time popover | yes | MusicXML `symbol="common"`/`"cut"` both ways |
 | Hidden time signatures | yes | yes | right-click → Hide | yes | |
 | Irregular / interchangeable / aggregate meters ("3/4 6/8") | yes | partly | — | no | |
 | Barlines: double, final, repeats | yes | yes | yes | partly | No dashed, dotted, tick or short barlines |
