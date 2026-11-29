@@ -8,6 +8,8 @@ through PipeWire (WASAPI on Windows).
 
 The design is described in [ARCHITECTURE.md](ARCHITECTURE.md); how
 Corinzia compares with DAWproject, in [DAW-PARITY.md](DAW-PARITY.md).
+How ready it is to publish scores, against the professional notation
+editors and MuseScore, is in [NOTATION-PARITY.md](NOTATION-PARITY.md).
 
 ## Run, build & test (Nix only)
 
