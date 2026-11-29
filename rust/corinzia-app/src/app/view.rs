@@ -147,7 +147,9 @@ impl App {
                 row![self.side_panel(), vline, self.desk()].height(Length::Fill).into()
             }
             Tab::Explore => {
-                let mut layers = stack![crate::motif_view::explore(ed).map(Message::Act)];
+                let panel = container(container(self.along_panel()).max_width(1100)).padding(iced::Padding { top: 16.0, left: 20.0, right: 20.0, bottom: 0.0 }).width(Length::Fill).align_x(iced::Alignment::Center);
+                let explore = column![panel, crate::motif_view::explore(ed).map(Message::Act)];
+                let mut layers = stack![container(explore).width(Length::Fill).align_x(iced::Alignment::Center)];
                 if let Some(d) = &self.dialogs.motif {
                     layers = layers.push(card_top(motif_card(d)));
                 }

@@ -42,6 +42,12 @@ pub enum Command {
     Loop(Option<(i64, i64)>),
     /// Audition: velocity in 0..1; a negative velocity ends the note.
     Preview { node: u32, key: i16, channel: i16, velocity: f32 },
+    /// A note played live at a moment of the engine's own clock (see
+    /// [`EngineHandle::clock`]: samples rendered, playing or not), to the
+    /// sample: velocity as for `Preview`. One already past plays at once.
+    Live { node: u32, key: i16, channel: i16, velocity: f32, at: u64 },
+    /// Every live note still waiting dropped (those sounding are not ended).
+    ClearLive,
     /// The metronome: a click on every beat while playing, and the bars of
     /// clicks counted in before playback starts (0: none).
     Metronome { on: bool, count_in: u8 },
@@ -64,6 +70,9 @@ pub struct Shared {
     /// took it (rendering time over the block's duration, in thousandths).
     pub late: AtomicU64,
     pub load: AtomicU32,
+    /// Samples rendered since the engine started (playing or not): the
+    /// clock live notes are timed by.
+    pub clock: AtomicU64,
     /// Peak levels since the UI last took them (f32 bits; positive floats
     /// order as their bits): per node, then per bus, then the master; left
     /// and right. See [`Shared::take_peak`].
@@ -156,6 +165,11 @@ impl EngineHandle {
     }
     pub fn position(&self) -> i64 {
         self.shared.position.load(Ordering::Acquire)
+    }
+    /// The engine's own clock: samples rendered so far (playing or not),
+    /// as of the last block. Live notes are timed by it (`Command::Live`).
+    pub fn clock(&self) -> u64 {
+        self.shared.clock.load(Ordering::Acquire)
     }
     pub fn is_playing(&self) -> bool {
         self.shared.playing.load(Ordering::Acquire)
@@ -451,8 +465,25 @@ pub struct Engine {
     scratch: Vec<Scratch>,
     workers: Workers,
     fx_auto: FxAuto,
+    /// The engine's own clock (samples rendered), and the live notes
+    /// waiting for their moment on it (in order).
+    clock: u64,
+    live: Vec<LiveNote>,
 }
 unsafe impl Send for Engine {}
+
+/// A note played live, waiting for its moment.
+#[derive(Clone, Copy)]
+struct LiveNote {
+    at: u64,
+    node: u32,
+    key: i16,
+    channel: i16,
+    velocity: f32,
+}
+
+/// Live notes waiting at once, at most (more are dropped).
+const MAX_LIVE: usize = 4096;
 
 /// The engine, rendering instruments on a worker per spare core.
 pub fn new(sample_rate: f64, max_frames: u32) -> (EngineHandle, Engine) {
@@ -495,6 +526,8 @@ pub fn with_workers(sample_rate: f64, max_frames: u32, workers: Workers) -> (Eng
         scratch,
         workers,
         fx_auto: FxAuto { effects: Vec::with_capacity(MAX_NODES * 4), queue: Vec::with_capacity(EVENTS_PER_NODE) },
+        clock: 0,
+        live: Vec::with_capacity(MAX_LIVE),
     };
     (EngineHandle { commands: ctx, retired: rrx, shared, sample_rate, max_frames }, engine)
 }
@@ -644,6 +677,17 @@ impl Engine {
                 Command::Preview { node, key, channel, velocity } => {
                     let a = Active { node, note_id: -1, port: 0, channel, key };
                     self.push_event(node, a, velocity >= 0.0, velocity.max(0.0), 0);
+                }
+                Command::ClearLive => self.live.clear(),
+                Command::Live { node, key, channel, velocity, at } => {
+                    if self.live.len() < MAX_LIVE {
+                        // In order of their moments (an off before an on at
+                        // the same moment: a repeated key starts again).
+                        let i = self.live.partition_point(|n| n.at < at || (n.at == at && (n.velocity < 0.0 || velocity >= 0.0)));
+                        self.live.insert(i, LiveNote { at, node, key, channel, velocity });
+                    } else {
+                        self.shared.dropped.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
             }
         }
@@ -860,6 +904,7 @@ impl Engine {
         self.shared.position.store(self.pos, Ordering::Release);
         self.shared.playing.store(self.playing, Ordering::Release);
         self.shared.blocks.fetch_add(1, Ordering::Relaxed);
+        self.shared.clock.store(self.clock, Ordering::Release);
         // How long it took against how long it lasts.
         if frames > 0 {
             let load = started.elapsed().as_secs_f64() * self.sample_rate / frames as f64;
@@ -938,6 +983,17 @@ impl Engine {
         if first {
             self.handle_commands();
         }
+        // Live notes due in this stretch, to the sample (the engine's own
+        // clock: playing or not).
+        let clock_end = self.clock + frames as u64;
+        let due = self.live.partition_point(|n| n.at < clock_end);
+        for k in 0..due {
+            let n = self.live[k];
+            let a = Active { node: n.node, note_id: -1, port: 0, channel: n.channel, key: n.key };
+            self.push_event(n.node, a, n.velocity >= 0.0, n.velocity.max(0.0), n.at.saturating_sub(self.clock) as u32);
+        }
+        self.live.drain(..due);
+        self.clock = clock_end;
         let block_start = self.pos;
         let block_end = self.pos + frames as i64;
         // Schedule the plan's notes inside this block, sample-accurately.

@@ -6,8 +6,10 @@
 //! It feeds both MIDI export (`document`) and the audio engine
 //! (`corinzia-audio`'s snapshots).
 
+pub mod accompany;
 pub mod articulation;
 pub mod follow;
+pub mod harmony;
 pub mod phrasing;
 pub mod tempo;
 pub mod timing;

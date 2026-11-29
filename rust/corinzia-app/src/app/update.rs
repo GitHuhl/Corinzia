@@ -67,6 +67,7 @@ impl App {
                 self.editor.status = format!("Cannot open {}: drop a .project or MusicXML file", path.display());
             }
             Message::Menu(msg) => return self.menu(msg),
+            Message::Along(msg) => return self.along(msg),
             Message::Canvas(e) => {
                 // Anything done on the page closes the menu.
                 self.score.menu = None;

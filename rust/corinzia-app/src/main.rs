@@ -109,7 +109,7 @@ fn main() -> iced::Result {
         return Ok(());
     }
     let scripted = !a.commands.is_empty() || a.script.is_some() || a.stdin;
-    if scripted && a.export.is_none() {
+    if scripted && a.export.is_none() && a.screenshot.is_none() {
         // Headless: open, run the commands (one JSON line of answer each), exit.
         load_text_fonts();
         let ok = run_scripted(App::from_args_keeping(&a), &a);

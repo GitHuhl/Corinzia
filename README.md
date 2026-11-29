@@ -66,8 +66,12 @@ plays in real time on an ordinary four-core computer.
   it off to hear exactly what's on the page.
 * **A bank of your motifs.** Select a melody, a bass line, a call or its
   answer, and keep it in the motif bank, named and tagged with what it
-  is, drawn and ready to hear. It is the material for Explore, where
-  Corinzia will accompany and compose alongside you as you play.
+  is, drawn and ready to hear.
+* **It plays along with you.** Play chords on a MIDI keyboard and
+  Corinzia hears them as you go, naming the chord, its place in the key,
+  and the key itself. Choose motifs from your bank for a bass line or an
+  accompaniment and it plays them in tempo, every note fitted to the
+  chord under your hands.
 
 Open Corinzia and it greets you with *A Festival Prelude*, a short original
 piece for full orchestra: long string lines, woodwind solos over

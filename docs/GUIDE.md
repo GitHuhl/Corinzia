@@ -397,9 +397,18 @@ the output), automation playback and saving plugin settings.
   it). The bank is saved with the project; adding, editing and deleting
   are undoable. From scripts: `motif add "Opening call" as melody,call
   tags lyrical` (the selection), `motif delete 2`, `get motifs`.
-* **Explore tab** (Ctrl+3): the motif bank, grouped by role, as the
-  material for accompaniment and composition played from a performer's
-  MIDI keyboard (coming next).
+* **Explore tab** (Ctrl+3): play along. Choose a MIDI keyboard in
+  Preferences, add up to three parts (each a motif from the bank on an
+  instrument, an octave up or down, and as a bass if it should take an
+  inversion's bass note), set the tempo (it starts from the score's) and
+  press "Play along": the first chord you play starts them. Every note of
+  each part is fitted to the chord you are playing: an arpeggio follows
+  the chord, a run moves in the chord's scale, a bass line moves to the
+  new root, all in the motif's register. The panel shows the chord heard,
+  its Roman numeral and the key (from the score's, until your playing
+  moves it), and the keys held. Below it, the motif bank grouped by role.
+  From scripts: `along part 2 on Cellos`, `along on`, `hear 50 62 66 69`
+  (keys as if played), `get heard`.
 * **Files:** New (a template or an instrument list, e.g. "Flute, 2 Violin,
   Cello", with title, key, time and pickup, tempo and length),
   Open, Save and autosave to a single SQLite `.project` file. Import (or

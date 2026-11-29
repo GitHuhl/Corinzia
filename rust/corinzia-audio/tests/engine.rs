@@ -1005,3 +1005,24 @@ fn the_builtin_strings_are_told_how_each_note_is_played() {
     let t = slide_seconds(slide[0].1).unwrap();
     assert!(t > 0.05 && t < 0.15, "a shift of a sixth: {t:.3} s");
 }
+
+/// Live notes on the engine's own clock sound at their sample, playing or
+/// not; one asked for late sounds at once.
+#[test]
+fn live_notes_sound_at_their_moment_on_the_engines_clock() {
+    let p = project();
+    let mut pool = PluginPool::new(SR, 256);
+    let (mut ui, mut eng) = engine::new(SR, 256);
+    ui.swap(snapshot::build_from_pool(&p, SR, 1, &[0], &mut pool));
+    eng.render_offline(512);
+    let now = ui.clock();
+    assert_eq!(now, 512, "the clock runs while stopped");
+    // A note at 1000 samples on, off 4800 later.
+    let at = now + 1000;
+    ui.send(Command::Live { node: 0, key: 72, channel: 0, velocity: 0.8, at }).ok().unwrap();
+    ui.send(Command::Live { node: 0, key: 72, channel: 0, velocity: -1.0, at: at + 4800 }).ok().unwrap();
+    let (l, _) = eng.render_offline(12000);
+    let first = l.iter().position(|x| x.abs() > 1e-6).unwrap();
+    assert_eq!(first, 1000, "to the sample");
+    assert!(rms(&l[2000..4000]) > 1e-3);
+}
