@@ -66,7 +66,10 @@ impl App {
                 }
                 self.editor.status = format!("Cannot open {}: drop a .project or MusicXML file", path.display());
             }
+            Message::Menu(msg) => return self.menu(msg),
             Message::Canvas(e) => {
+                // Anything done on the page closes the menu.
+                self.score.menu = None;
                 if let Some(t) = self.canvas_event(e) {
                     return t;
                 }
@@ -362,10 +365,19 @@ impl App {
                 let kind = match target {
                     score_view::ContextTarget::Clef => PopoverKind::Clef,
                     score_view::ContextTarget::Key => PopoverKind::Key,
-                    score_view::ContextTarget::Time => PopoverKind::Time,
+                    score_view::ContextTarget::Time(_) => PopoverKind::Time,
                     score_view::ContextTarget::Barline => PopoverKind::Barline,
                 };
                 let lane = self.lane_of_staff(p.part)?;
+                // A time signature: selected (highlighted), with its menu.
+                if let score_view::ContextTarget::Time(Some(meter)) = target {
+                    let hidden = self.editor.movement().and_then(|m| m.meter.get(meter)).is_some_and(|x| x.hidden);
+                    self.score.popover = None;
+                    self.editor.select(Some(corinzia_score::score::ids::meter(meter)));
+                    self.sync();
+                    self.score.menu = Some(TimeMenu { meter, hidden, lane, at: Frac::new((p.quarter * 1024.0).round() as i64, 4096), screen });
+                    return Some(Task::none());
+                }
                 self.editor.target_mark(lane, Frac::new((p.quarter * 1024.0).round() as i64, 4096), kind);
                 self.sync();
                 self.score.popover = Some(Popover { kind, input: String::new(), error: None, target: None, anchor: Some(screen) });

@@ -89,6 +89,11 @@ struct Measure {
     num: i64,
     den: i64,
     show_time: bool,
+    /// The meter in force (its index in the score's, for its signature's
+    /// id), and whether this bar starts one whose signature is hidden (an
+    /// on-screen sign stands for it).
+    meter: Option<usize>,
+    hidden_time: bool,
     key: Option<Key>, // key signature shown at this barline
     x0: f32,          // after the opening barline
     x1: f32,          // closing barline

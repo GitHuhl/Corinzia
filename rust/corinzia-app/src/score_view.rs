@@ -22,6 +22,8 @@ const PAGE_GAP: f32 = 6.0;
 const INK: Color = Color::from_rgb(0.08, 0.08, 0.1);
 /// The selection on the white page: the accent, a shade deeper for contrast.
 const SELECTED: Color = Color::from_rgb(0.85, 0.28, 0.09);
+/// Signs of hidden marks (on screen only).
+const HIDDEN: Color = Color::from_rgb(0.62, 0.64, 0.7);
 const PLAYHEAD: Color = Color::from_rgb(0.16, 0.62, 0.36);
 const CARET: Color = Color::from_rgb(0.12, 0.47, 0.90);
 
@@ -143,7 +145,7 @@ pub fn hit_test(pages: &[DisplayList], origins: &[Vector], at: Point) -> Option<
     let mut best: Option<(f32, u64)> = None;
     for (p, o) in pages.iter().zip(origins) {
         let local = Point::new(at.x - o.x, at.y - o.y);
-        for item in &p.items {
+        for item in p.items.iter().chain(&p.signposts) {
             // Slurs (and ties, which select their note) along their curve;
             // notes and rests under them win.
             if let (Item::Crescent { id, .. }, Some(line)) = (item, midline(item)) {
@@ -167,7 +169,7 @@ pub fn hit_test(pages: &[DisplayList], origins: &[Vector], at: Point) -> Option<
             // Notes, rests and dynamics, and text that belongs to something
             // (titles, tempo marks, texts, chord symbols, lyrics).
             let id = match item {
-                Item::Glyph { glyph, id, .. } if *id != 0 && (is_hit_target(*glyph) || ids::as_dynamic(*id).is_some()) => id,
+                Item::Glyph { glyph, id, .. } if *id != 0 && (is_hit_target(*glyph) || ids::as_dynamic(*id).is_some() || ids::as_meter(*id).is_some()) => id,
                 Item::Text { id, .. } if *id != 0 => id,
                 _ => continue,
             };
@@ -236,7 +238,8 @@ fn locate_staff<'a>(pages: &'a [DisplayList], origins: &[Vector], at: Point) -> 
 pub enum ContextTarget {
     Clef,
     Key,
-    Time,
+    /// A time signature, shown or hidden: its meter's index.
+    Time(Option<usize>),
     Barline,
 }
 
@@ -253,15 +256,15 @@ pub fn context_target(pages: &[DisplayList], origins: &[Vector], at: Point) -> O
     let mut best: Option<(f32, ContextTarget)> = None;
     for (p, o) in pages.iter().zip(origins) {
         let local = Point::new(at.x - o.x, at.y - o.y);
-        for item in &p.items {
+        for item in p.items.iter().chain(&p.signposts) {
             let found = match item {
-                Item::Glyph { glyph, id: 0, .. } => {
-                    let kind = if clefs.contains(glyph) {
+                Item::Glyph { glyph, id, .. } if *id == 0 || ids::as_meter(*id).is_some() => {
+                    let kind = if *id == 0 && clefs.contains(glyph) {
                         ContextTarget::Clef
-                    } else if keys.contains(glyph) {
+                    } else if *id == 0 && keys.contains(glyph) {
                         ContextTarget::Key
                     } else if times.contains(glyph) {
-                        ContextTarget::Time
+                        ContextTarget::Time(ids::as_meter(*id))
                     } else {
                         continue;
                     };
@@ -801,6 +804,19 @@ fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &s
                     f.fill(&path, color);
                 }
                 Item::Text { text, at, size, italic, bold, anchor, .. } => draw_text(f, text, *at, *size, *italic, *bold, *anchor),
+            }
+        }
+        // Signs of what is hidden (on screen only): faint, unless selected.
+        for item in &page.signposts {
+            if let Item::Glyph { glyph, at, scale, id } = item {
+                let color = if *id != 0 && selected.contains(id) { SELECTED } else { HIDDEN };
+                if let Some(p) = glyph_path(*glyph) {
+                    f.with_save(|g| {
+                        g.translate(Vector::new(at.x, at.y));
+                        g.scale(*scale);
+                        g.fill(&p, color);
+                    });
+                }
             }
         }
     });

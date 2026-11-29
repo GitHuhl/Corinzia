@@ -729,3 +729,61 @@ fn hairpins_are_selected_dragged_by_their_ends_and_deleted() {
     let _ = a.act(Action::Undo);
     assert!(flute(&a).iter().any(|e| e.spans & span::CRESC_START != 0));
 }
+
+/// A time signature is selected (and highlighted) by a click or a
+/// right-click, whose menu hides it: the bars still count, but the
+/// signature is not engraved and its room goes; a faint sign (on screen
+/// only) stands for it, whose menu shows it again.
+#[test]
+fn a_time_signature_is_selected_and_hidden_from_its_menu() {
+    use corinzia_score::score::ids;
+    let mut a = app(View::Page);
+    let font = corinzia_layout::font::Font::bravura();
+    let centre = |i: &Item| {
+        let r = i.bounds(font);
+        iced::Point::new((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
+    };
+    let shown = |a: &App| a.score.pages[0].items.iter().find(|i| ids::as_meter(i.id()) == Some(0)).map(centre);
+    let sign = |a: &App| a.score.pages[0].signposts.iter().find(|i| ids::as_meter(i.id()) == Some(0)).map(centre);
+    let first_note = |a: &App| a.score.pages[0].items.iter().filter_map(|i| match i { Item::Glyph { at, id, .. } if *id != 0 && a.editor.locate(*id).is_some() => Some(at.x), _ => None }).fold(f32::MAX, f32::min);
+    let origins = score_view::page_origins(&a.score.pages, true);
+    let at = shown(&a).expect("the 4/4, with its meter's id");
+    // A click selects it, highlighted.
+    let hit = score_view::hit_test(&a.score.pages, &origins, at);
+    assert_eq!(hit, Some(ids::meter(0)));
+    let _ = a.update(Message::Canvas(ViewEvent::Click { hit, at: score_view::locate(&a.score.pages, &origins, at), shift: false }));
+    assert!(a.score.selected.contains(&ids::meter(0)));
+    // A right-click: selected, and its menu.
+    let context = |a: &mut App, at: iced::Point| {
+        let origins = score_view::page_origins(&a.score.pages, true);
+        let target = score_view::context_target(&a.score.pages, &origins, at).expect("a time signature there");
+        assert_eq!(target, score_view::ContextTarget::Time(Some(0)));
+        let screen = iced::Point::new(at.x * 10.0, at.y * 10.0);
+        let _ = a.update(Message::Canvas(ViewEvent::Context { target, at: score_view::locate(&a.score.pages, &origins, at), screen }));
+    };
+    a.editor.clear_selection();
+    a.sync();
+    context(&mut a, at);
+    assert!(a.score.menu.is_some_and(|m| !m.hidden) && a.score.selected.contains(&ids::meter(0)));
+    // Hidden: gone from the page (and the print), its room with it; the
+    // bars still 4/4.
+    let before = first_note(&a);
+    let _ = a.update(Message::Menu(MenuMsg::Hide(true)));
+    a.sync();
+    let m = a.editor.movement().unwrap();
+    assert!(m.meter[0].hidden && (m.meter[0].num, m.meter[0].den) == (4, 4));
+    assert!(shown(&a).is_none(), "not engraved");
+    assert!(first_note(&a) < before - 1.0, "its room gone: {} against {before}", first_note(&a));
+    // Its sign (on screen only): right-clicked, its menu shows it again.
+    let s = sign(&a).expect("a sign where it stands");
+    context(&mut a, s);
+    assert!(a.score.menu.is_some_and(|m| m.hidden));
+    let _ = a.update(Message::Menu(MenuMsg::Hide(false)));
+    a.sync();
+    assert!(shown(&a).is_some() && sign(&a).is_none());
+    // Change… opens the time signature's popover.
+    let at = shown(&a).unwrap();
+    context(&mut a, at);
+    let _ = a.update(Message::Menu(MenuMsg::Change));
+    assert_eq!(a.score.popover.as_ref().map(|p| p.kind), Some(PopoverKind::Time));
+}

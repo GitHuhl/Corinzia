@@ -19,6 +19,7 @@ pub mod ids {
     const DYNAMIC: u64 = 1 << 61;
     const LYRIC: u64 = 1 << 60; // verse in bits 52..60
     const HAIRPIN: u64 = TEMPO | DYNAMIC;
+    const METER: u64 = TEMPO | LYRIC;
     const TAGS: u64 = TEMPO | DYNAMIC | LYRIC;
     pub fn tempo(index: usize) -> u64 {
         TEMPO | index as u64
@@ -32,6 +33,14 @@ pub mod ids {
     }
     pub fn lyric(event: u64, verse: u8) -> u64 {
         LYRIC | (verse as u64) << 52 | event
+    }
+    /// A time signature, by its meter's index.
+    pub fn meter(index: usize) -> u64 {
+        METER | index as u64
+    }
+    /// The meter's index, if `id` is a time signature's.
+    pub fn as_meter(id: u64) -> Option<usize> {
+        (id < PROJECT_TITLE - 8 && id & TAGS == METER).then_some((id & !TAGS) as usize)
     }
     /// The tempo mark's index, if `id` is one.
     pub fn as_tempo(id: u64) -> Option<usize> {
@@ -182,6 +191,8 @@ pub struct Meter {
     /// Beam groups in units of 1/den ("2+2+3" in 7/8), zeros after; all
     /// zero: the meter's default.
     pub beams: [u8; 8],
+    /// Its signature not engraved (and taking no room).
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -414,7 +414,7 @@ fn load_movements(db: &Connection, p: &mut Project) -> Result<()> {
                 *d = v.as_u64().unwrap_or(0).min(64) as u8;
             }
             let (num, den) = bounded_meter(t["num"].as_i64().unwrap_or(4), t["den"].as_i64().unwrap_or(4));
-            m.meter.push(Meter { at: frac(&t["at"]), num, den, pickup: t["pickup"].as_bool().unwrap_or(false), beams });
+            m.meter.push(Meter { at: frac(&t["at"]), num, den, pickup: t["pickup"].as_bool().unwrap_or(false), beams, hidden: t["hidden"].as_bool().unwrap_or(false) });
         }
         for t in serde_json::from_str::<Vec<Value>>(&keys)? {
             m.keys.push(Key { at: frac(&t["at"]), fifths: t["fifths"].as_i64().unwrap_or(0).clamp(-7, 7) as i32, minor: t["minor"].as_bool().unwrap_or(false) });
@@ -937,6 +937,9 @@ fn save_movement(tx: &rusqlite::Transaction, m: &Movement) -> Result<()> {
             let mut j = json!({"at": jfrac(t.at), "num": t.num, "den": t.den, "pickup": t.pickup});
             if t.beams[0] > 0 {
                 j["beams"] = json!(t.beams.iter().take_while(|b| **b > 0).collect::<Vec<_>>());
+            }
+            if t.hidden {
+                j["hidden"] = json!(true);
             }
             j
         })

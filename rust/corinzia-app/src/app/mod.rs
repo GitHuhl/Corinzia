@@ -76,6 +76,25 @@ pub(crate) enum Tab {
     Explore,
 }
 
+/// A time signature's right-click menu: the meter, whether it is hidden,
+/// where it was clicked (the staff's lane and the time, to change it) and
+/// the click on screen.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TimeMenu {
+    pub(crate) meter: usize,
+    pub(crate) hidden: bool,
+    pub(crate) lane: usize,
+    pub(crate) at: Frac,
+    pub(crate) screen: iced::Point,
+}
+
+/// The menu's choices.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum MenuMsg {
+    Change,
+    Hide(bool),
+}
+
 /// The score on screen: the engraved pages, how they are shown, and the
 /// side panel and popover over them.
 pub(crate) struct ScoreState {
@@ -89,6 +108,8 @@ pub(crate) struct ScoreState {
     pub(crate) cache: canvas::Cache,
     pub(crate) panel: Panel,
     pub(crate) popover: Option<Popover>,
+    /// The right-click menu of a time signature, open by the click.
+    pub(crate) menu: Option<TimeMenu>,
     /// The part shown (a player), or the full score.
     pub(crate) part: Option<corinzia_model::Id>,
     /// The lane each engraved staff shows.
@@ -204,6 +225,8 @@ pub(crate) struct App {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
+    /// The time signature's right-click menu.
+    Menu(MenuMsg),
     SetView(View),
     SetPanel(Panel),
     Mix(mix::MixMsg),
@@ -350,6 +373,7 @@ impl App {
                 cache: canvas::Cache::new(),
                 panel: Panel::Notes,
                 popover: None,
+                menu: None,
                 part: None,
                 staff_lanes: Vec::new(),
                 all_movements: false,
@@ -476,6 +500,7 @@ impl App {
                     width: l.width,
                     height: l.height + 2.0 * pad,
                     items: l.items.into_iter().map(|i| i.translated(0.0, pad)).collect(),
+                    signposts: l.signposts.into_iter().map(|i| i.translated(0.0, pad)).collect(),
                     staves: l
                         .staves
                         .into_iter()

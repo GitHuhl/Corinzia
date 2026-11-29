@@ -367,6 +367,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
             let dx = page.margin_x - opt.margin;
             let sys_index = cur.staves.last().map(|s| s.system + 1).unwrap_or(0);
             cur.items.extend(sys.list.items.iter().cloned().map(|i| i.translated(dx, dy)));
+            cur.signposts.extend(sys.list.signposts.iter().cloned().map(|i| i.translated(dx, dy)));
             cur.staves.extend(sys.list.staves.iter().cloned().map(|mut st| {
                 st.top += dy;
                 st.left += dx;

@@ -87,13 +87,15 @@ struct Measure {
     implicit: bool,
     /// The meter's beam groups ("2+2+3"), zeros after.
     beams: [u8; 8],
+    /// Its signature not shown.
+    hidden: bool,
 }
 
 fn measures(s: &Score) -> Vec<Measure> {
     let mut meters = s.meter.clone();
     meters.sort_by_key(|a| a.at);
     if meters.is_empty() || meters[0].at > Frac::ZERO {
-        meters.insert(0, crate::doc::Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8] });
+        meters.insert(0, crate::doc::Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false });
     }
     let mut out = Vec::new();
     let mut at = Frac::ZERO;
@@ -108,11 +110,11 @@ fn measures(s: &Score) -> Vec<Measure> {
             len = s.length - at;
         }
         // A pickup is written in the following meter, as an implicit bar.
-        let (num, den, beams) = match meters.iter().find(|x| m.pickup && x.at > m.at && !x.pickup) {
-            Some(next) => (next.num, next.den, next.beams),
-            None => (m.num, m.den, m.beams),
+        let (num, den, beams, hidden) = match meters.iter().find(|x| m.pickup && x.at > m.at && !x.pickup) {
+            Some(next) => (next.num, next.den, next.beams, next.hidden),
+            None => (m.num, m.den, m.beams, m.hidden),
         };
-        out.push(Measure { start: at, len, num, den, implicit: m.pickup, beams });
+        out.push(Measure { start: at, len, num, den, implicit: m.pickup, beams, hidden });
         at = at + len;
     }
     out
@@ -265,7 +267,8 @@ impl<'a> Writer<'a> {
         if meter_changed {
             let groups: Vec<String> = m.beams.iter().take_while(|b| **b > 0).map(|b| b.to_string()).collect();
             let beats = if groups.len() > 1 { groups.join("+") } else { m.num.to_string() };
-            let _ = writeln!(self.out, "        <time><beats>{beats}</beats><beat-type>{}</beat-type></time>", m.den);
+            let hidden = if m.hidden { " print-object=\"no\"" } else { "" };
+            let _ = writeln!(self.out, "        <time{hidden}><beats>{beats}</beats><beat-type>{}</beat-type></time>", m.den);
             *prev_meter = (m.num, m.den);
         }
         if mi == 0 {

@@ -158,6 +158,9 @@ impl<'a> Engraver<'a> {
                         kx += 0.7;
                     }
                 }
+                // The signature's marks carry its meter's id (selected,
+                // highlighted, right-clicked).
+                let id = m.meter.map_or(0, ids::meter);
                 if m.show_time {
                     let top = self.top(pi);
                     let w = self.time_width(&m);
@@ -166,7 +169,20 @@ impl<'a> Engraver<'a> {
                         let dw = self.width(Glyph::TimeSigDigit(4));
                         let mut dx = kx + (w - s.len() as f32 * dw) / 2.0;
                         for ch in s.bytes() {
-                            self.push(Item::glyph(Glyph::TimeSigDigit(ch - b'0'), dx, y, 0));
+                            self.push(Item::glyph(Glyph::TimeSigDigit(ch - b'0'), dx, y, id));
+                            dx += dw;
+                        }
+                    }
+                } else if m.hidden_time && !self.score.parts[..pi].iter().any(|p| !p.audio) {
+                    // A hidden signature: a small sign above the top staff,
+                    // on screen only (it takes no room and is not printed).
+                    let top = self.top(pi);
+                    let scale = 0.5;
+                    let dw = self.width(Glyph::TimeSigDigit(4)) * scale;
+                    for (v, y) in [(m.num, top - 1.6), (m.den, top - 0.8)] {
+                        let mut dx = kx;
+                        for ch in v.to_string().bytes() {
+                            self.out.signposts.push(Item::glyph_scaled(Glyph::TimeSigDigit(ch - b'0'), dx, y, scale, id));
                             dx += dw;
                         }
                     }

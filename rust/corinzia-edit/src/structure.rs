@@ -520,7 +520,9 @@ pub fn set_meter_grouped(m: &mut Movement, at: Frac, num: i64, den: i64, beams: 
         Some(p) => at + Frac::new(p.num, p.den),
         None => at,
     };
-    replace_at(&mut m.meter, at, Meter { at, num, den, pickup: false, beams }, |k| k.at);
+    // (A hidden one retyped stays hidden.)
+    let hidden = m.meter.iter().any(|x| x.at == at && x.hidden);
+    replace_at(&mut m.meter, at, Meter { at, num, den, pickup: false, beams, hidden }, |k| k.at);
 }
 
 /// A time signature with its beam groups: "7/8 2+2+3", "2+2+3/8",
@@ -582,9 +584,9 @@ pub fn set_pickup(m: &mut Movement, len: Option<Frac>) {
         x.at = len;
     }
     if m.meter.iter().all(|x| x.at != len) {
-        m.meter.push(Meter { at: len, num: 4, den: 4, pickup: false, beams: [0; 8] });
+        m.meter.push(Meter { at: len, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false });
     }
-    m.meter.insert(0, Meter { at: Frac::ZERO, num: len.num, den: len.den, pickup: true, beams: [0; 8] });
+    m.meter.insert(0, Meter { at: Frac::ZERO, num: len.num, den: len.den, pickup: true, beams: [0; 8], hidden: false });
     m.meter.sort_by_key(|a| a.at);
 }
 

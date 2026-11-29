@@ -53,8 +53,13 @@ the output), automation playback and saving plugin settings.
   time (with pickups), clef, tempo, barlines, repeat endings, rehearsal
   marks and text through popovers and the Structure panel; popovers open
   beside what they act on. Double-click a title, tempo mark, text, chord
-  symbol, dynamic or lyric to retype it; right-click a clef, key or time
-  signature or barline to change it (a right-drag pans).
+  symbol, dynamic or lyric to retype it; right-click a clef, key or
+  barline to change it (a right-drag pans). A click selects a time
+  signature; right-click it for its menu: change it, or hide it. A hidden
+  signature still counts the bars (for unmetered music such as chant,
+  written in bars of whatever meter fits) but is not engraved and takes
+  no room; a faint sign above the staff, on screen only, marks it, and
+  its menu shows it again. MusicXML keeps it hidden (`print-object="no"`).
   Escape or a click on blank paper deselects. Every action is one undo
   step.
 * **Byzantine chant** (Structure → Byzantine chants): chants in

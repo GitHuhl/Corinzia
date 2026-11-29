@@ -545,7 +545,9 @@ impl PartReader {
                 if let (Some(b), Some(bt)) = (beats(t), beat_type(t)) {
                     let at = if mi == 0 { Frac::ZERO } else { bar };
                     movement.meter.retain(|x| x.at != at);
-                    movement.meter.push(Meter { at, num: b, den: bt.max(1), pickup: false, beams: beat_groups(t) });
+                    // (`print-object="no"`: counted, not shown.)
+                    let hidden = t.attribute("print-object") == Some("no");
+                    movement.meter.push(Meter { at, num: b, den: bt.max(1), pickup: false, beams: beat_groups(t), hidden });
                 }
             }
         }
@@ -757,7 +759,7 @@ fn instrument_changes(r: &mut PartReader, scored: &[(String, String, Option<u8>)
 /// a short first bar as a pickup in the opening meter.
 fn finish_movement(movement: &mut Movement, pickup: Option<Frac>) {
     if movement.meter.is_empty() {
-        movement.meter.push(Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8] });
+        movement.meter.push(Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false });
     }
     if movement.keys.is_empty() {
         movement.keys.push(Key { at: Frac::ZERO, fifths: 0, minor: false });
@@ -773,7 +775,7 @@ fn finish_movement(movement: &mut Movement, pickup: Option<Frac>) {
         } else {
             movement.meter.remove(0);
         }
-        movement.meter.insert(0, Meter { at: Frac::ZERO, num: len.num, den: len.den, pickup: true, beams: [0; 8] });
+        movement.meter.insert(0, Meter { at: Frac::ZERO, num: len.num, den: len.den, pickup: true, beams: [0; 8], hidden: false });
     }
     movement.keys.sort_by_key(|a| a.at);
     movement.tempo.sort_by_key(|a| a.at);
