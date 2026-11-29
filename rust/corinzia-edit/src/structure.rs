@@ -370,6 +370,21 @@ pub fn parse_ornament(text: &str) -> Option<u16> {
     })
 }
 
+/// A mark joining a note to the next, typed into the ornament popover:
+/// "gliss" (`span::GLISS`), "trem2" or "tremolo between" (`span::TREM_PAIR`).
+pub fn parse_note_link(text: &str) -> Option<u8> {
+    Some(match text.trim().to_lowercase().as_str() {
+        "gliss" | "gliss." | "glissando" | "port." | "portamento" | "slide" => corinzia_score::score::span::GLISS,
+        "trem2" | "tremolo between" | "tremolo pair" | "two-note tremolo" | "trem between" => corinzia_score::score::span::TREM_PAIR,
+        _ => return None,
+    })
+}
+
+/// A trill line typed into the ornament popover ("tr~", "trill line").
+pub fn parse_trill_line(text: &str) -> bool {
+    matches!(text.trim().to_lowercase().as_str(), "tr~" | "trill~" | "trill line" | "tr line" | "tr ~")
+}
+
 /// Bowings typed into the technique popover.
 pub fn parse_bowing(text: &str) -> Option<u16> {
     parse_ornament(text).filter(|b| *b & (art::UP_BOW | art::DOWN_BOW) != 0)
@@ -706,20 +721,21 @@ pub fn set_line(m: &mut Movement, lane: usize, from: Frac, to: Frac, kind: LineK
     if from >= to {
         return;
     }
-    remove_lines(m, lane, from, to, kind == LineKind::Pedal, ids);
+    remove_lines(m, lane, from, to, kind.family(), ids);
     if let Some(l) = m.lanes.get_mut(lane) {
         l.lines.push(LineSpan { id: ids.next(), from, to, kind });
         l.lines.sort_by_key(|a| a.from);
     }
 }
 
-/// Removes octave lines (or pedals) overlapping `[from, to)`; one reaching
-/// out of the span keeps the part outside.
-pub fn remove_lines(m: &mut Movement, lane: usize, from: Frac, to: Frac, pedal: bool, ids: &mut Ids) {
+/// Removes lines of a family (`LineKind::family`: octave lines, pedals,
+/// cues, trills) overlapping `[from, to)`; one reaching out of the span
+/// keeps the part outside.
+pub fn remove_lines(m: &mut Movement, lane: usize, from: Frac, to: Frac, family: u8, ids: &mut Ids) {
     let Some(l) = m.lanes.get_mut(lane) else { return };
     let mut out = Vec::new();
     for x in l.lines.drain(..) {
-        if (x.kind == LineKind::Pedal) != pedal || x.to <= from || x.from >= to {
+        if x.kind.family() != family || x.to <= from || x.from >= to {
             out.push(x);
             continue;
         }

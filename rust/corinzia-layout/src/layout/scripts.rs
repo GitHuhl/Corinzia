@@ -174,4 +174,75 @@ impl<'a> Engraver<'a> {
             }
         }
     }
+
+    /// Tremolos between two notes: three strokes between their stems (or
+    /// between the heads of whole notes), slanted as the heads go, apart
+    /// from the stems; glissandi: a line from each head to the next
+    /// note's (to the system's end when that note is on the next).
+    pub(super) fn draw_tremolos_and_glissandi(&mut self) {
+        let thick = self.font.defaults.beam_thickness;
+        let gap = 0.75;
+        for i in 0..self.notes.len() {
+            let n = self.notes[i].clone();
+            if n.rest || n.heads.is_empty() {
+                continue;
+            }
+            let next = self.notes.iter().position(|o| o.home == n.home && o.voice == n.voice && o.start == n.start + n.dur && !o.rest && !o.heads.is_empty());
+            if n.trem == 1 {
+                if let Some(j) = next.filter(|&j| self.notes[j].trem == 2) {
+                    let m = self.notes[j].clone();
+                    let stems = n.has_stem() && m.has_stem();
+                    // Between the stems, a little from each; or the heads.
+                    let (x0, x1, y0, y1) = if stems {
+                        let mid = |o: &Note| {
+                            let head = self.y(o.part, if o.stem_up { o.heads[o.heads.len() - 1].pos } else { o.heads[0].pos });
+                            (head + o.stem_end) / 2.0
+                        };
+                        (n.stem_x + 0.5, m.stem_x - 0.5, mid(&n), mid(&m))
+                    } else {
+                        let y = |o: &Note| self.y(o.part, o.heads[o.heads.len() - 1].pos) - 2.0;
+                        (n.x + HEAD_W + 0.4, m.x - 0.4, y(&n), y(&m))
+                    };
+                    if x1 > x0 {
+                        // Slant gently with the heads (at most a space).
+                        let rise = (y1 - y0).clamp(-1.0, 1.0);
+                        for k in 0..3 {
+                            let dy = (k as f32 - 1.0) * gap;
+                            let (a, b) = (y0 + dy, y0 + rise + dy);
+                            self.push(Item::Quad { p: [pt(x0, a - thick / 2.0), pt(x1, b - thick / 2.0), pt(x1, b + thick / 2.0), pt(x0, a + thick / 2.0)], id: n.id });
+                        }
+                    }
+                }
+            }
+            if n.gliss {
+                let right = n.x + HEAD_W + n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max) + 0.3;
+                match next {
+                    Some(j) => {
+                        let m = self.notes[j].clone();
+                        let left = m.x - 0.3 - m.heads.iter().filter_map(|h| h.accidental.map(|a| self.width(a) + 0.2)).fold(0.0f32, f32::max);
+                        for k in 0..n.heads.len().min(m.heads.len()).max(1) {
+                            let (h0, h1) = (&n.heads[k.min(n.heads.len() - 1)], &m.heads[k.min(m.heads.len() - 1)]);
+                            let (ya, yb) = (self.y(n.part, h0.pos), self.y(m.part, h1.pos));
+                            // Shortened a little at each end along the line.
+                            let (dx, dy) = (left - right, yb - ya);
+                            if dx > 0.5 {
+                                let t = (0.25 / (dx * dx + dy * dy).sqrt()).min(0.2);
+                                self.push(Item::line(right + dx * t, ya + dy * t, left - dx * t, yb - dy * t, 0.14, n.id));
+                            }
+                        }
+                    }
+                    None => {
+                        // On to the next system: to this one's end, level.
+                        let end = self.ms.last().map(|m| m.x1).unwrap_or(right) - 0.5;
+                        if end > right {
+                            for h in &n.heads {
+                                let y = self.y(n.part, h.pos);
+                                self.push(Item::line(right, y, end, y, 0.14, n.id));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

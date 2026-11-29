@@ -201,3 +201,26 @@ fn time_symbols_and_the_new_clefs_from_their_popovers() {
         assert!(m.lanes[0].clefs.iter().any(|c| c.clef == clef), "{typed}: {:?}", m.lanes[0].clefs);
     }
 }
+
+#[test]
+fn trill_lines_glissandi_and_tremolos_from_the_ornament_popover() {
+    use corinzia_score::score::{span, LineKind};
+    let mut e = Editor::new(demo::project());
+    let evs = events(&e, 0, 0);
+    let a = evs[0].heads[0].id;
+    // A trill line over a note.
+    e.select(Some(a));
+    e.apply_popover(PopoverKind::Ornament, "tr~").unwrap();
+    assert!(e.movement().unwrap().lanes[0].lines.iter().any(|l| l.kind == LineKind::Trill));
+    // A glissando from it to the next, then off again.
+    e.apply_popover(PopoverKind::Ornament, "gliss").unwrap();
+    assert!(events(&e, 0, 0)[0].spans & span::GLISS != 0);
+    e.apply_popover(PopoverKind::Ornament, "gliss").unwrap();
+    assert!(events(&e, 0, 0)[0].spans & span::GLISS == 0);
+    // Two notes selected: a tremolo between them (on the first).
+    e.select(Some(a));
+    e.extend_step(1);
+    e.apply_popover(PopoverKind::Ornament, "trem2").unwrap();
+    let evs = events(&e, 0, 0);
+    assert!(evs[0].spans & span::TREM_PAIR != 0 && evs[1].spans & span::TREM_PAIR == 0);
+}

@@ -158,6 +158,8 @@ struct Note {
     tuplets: Vec<usize>, // the explicit tuplets around it (`tuplet_list`), outermost first
     graces: Vec<GraceGeom>, // grace notes before it (first piece only)
     beam: u8,               // `span::BEAMS` bits set by hand (first piece only)
+    gliss: bool,            // a glissando from here to the next note (its last piece)
+    trem: u8,               // a tremolo between two notes: 1 the first, 2 the second
     // layout
     stem_up: bool,
     beamed: bool,
@@ -312,6 +314,7 @@ impl<'a> Engraver<'a> {
         self.draw_notes();
         self.draw_graces();
         self.draw_beams(&groups);
+        self.draw_tremolos_and_glissandi();
         self.draw_ties();
         self.draw_marks();
         self.draw_slurs();

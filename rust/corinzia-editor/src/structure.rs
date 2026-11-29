@@ -310,8 +310,15 @@ impl Editor {
             self.apply_tuplet(a, n);
             return Ok(());
         }
-        if kind == PopoverKind::Ornament {
-            let bit = edit::parse_ornament(&text).ok_or("Ornament not understood: tr, mordent, turn, trem, arp, breath, caesura, fermata")?;
+        if kind == PopoverKind::Ornament && line_text(kind, &text).is_none() {
+            if let Some(flag) = edit::parse_note_link(&text) {
+                if self.range.is_none() && self.selection.is_none() {
+                    return Err("Select notes first".into());
+                }
+                self.toggle_link(flag);
+                return Ok(());
+            }
+            let bit = edit::parse_ornament(&text).ok_or("Ornament not understood: tr, tr~, mordent, turn, trem, trem2, gliss, arp, breath, caesura, fermata")?;
             if self.range.is_none() && self.selection.is_none() {
                 return Err("Select notes first".into());
             }
@@ -356,7 +363,7 @@ impl Editor {
                     }
                 })
             }
-            PopoverKind::Clef | PopoverKind::Technique if line_text(kind, &text).is_some() => {
+            PopoverKind::Clef | PopoverKind::Technique | PopoverKind::Ornament if line_text(kind, &text).is_some() => {
                 // Octave lines and pedal over the passage, the selected note, or the bar.
                 let (l0, l1, from, to) = match (self.range, self.selection.and_then(|id| self.event_of(id))) {
                     (Some(r), _) => (r.lane_from, r.lane_to, r.from, r.to),
@@ -367,6 +374,7 @@ impl Editor {
                 let line = line_text(kind, &text).unwrap();
                 label = match line {
                     Some(LineKind::Pedal) => "Pedal".into(),
+                    Some(LineKind::Trill) => "Trill line".into(),
                     Some(k) => format!("{} line", k.code()),
                     None if kind == PopoverKind::Technique => "Pedal off".into(),
                     None => "Loco".into(),
@@ -375,7 +383,7 @@ impl Editor {
                     for li in l0..=l1.min(m.lanes.len().saturating_sub(1)) {
                         match line {
                             Some(k) => edit::set_line(m, li, from, to, k, ids),
-                            None => edit::remove_lines(m, li, from, to, kind == PopoverKind::Technique, ids),
+                            None => edit::remove_lines(m, li, from, to, if kind == PopoverKind::Technique { LineKind::Pedal.family() } else { LineKind::Octave(1).family() }, ids),
                         }
                     }
                 })

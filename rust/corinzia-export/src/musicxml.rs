@@ -71,7 +71,42 @@ fn line_xml(kind: LineKind) -> (String, String) {
             let size = if k.abs() >= 2 { 15 } else { 8 };
             (format!("<octave-shift type=\"{}\" size=\"{size}\"/>", if k > 0 { "down" } else { "up" }), format!("<octave-shift type=\"stop\" size=\"{size}\"/>"))
         }
+        // (On the notes: see `note_marks`.)
+        LineKind::Trill => (String::new(), String::new()),
     }
+}
+
+/// What notes carry for a glissando, a tremolo between two notes and a
+/// trill line (by event id): notations, and ornaments.
+fn note_marks(s: &Score) -> std::collections::HashMap<u64, (String, String)> {
+    use corinzia_score::score::span;
+    let mut out: std::collections::HashMap<u64, (String, String)> = Default::default();
+    for part in &s.parts {
+        for v in &part.voices {
+            let evs: Vec<&corinzia_score::score::Event> = v.events.iter().filter(|e| !e.pitches.is_empty()).collect();
+            for (i, e) in evs.iter().enumerate() {
+                let next = evs.get(i + 1).filter(|n| n.start == e.start + e.dur);
+                if let Some(n) = next {
+                    if e.spans & span::GLISS != 0 {
+                        out.entry(e.id).or_default().0.push_str("<glissando type=\"start\" line-type=\"solid\"/>");
+                        out.entry(n.id).or_default().0.push_str("<glissando type=\"stop\" line-type=\"solid\"/>");
+                    }
+                    if e.spans & span::TREM_PAIR != 0 {
+                        out.entry(e.id).or_default().1.push_str("<tremolo type=\"start\">3</tremolo>");
+                        out.entry(n.id).or_default().1.push_str("<tremolo type=\"stop\">3</tremolo>");
+                    }
+                }
+            }
+            for l in part.lines.iter().filter(|l| l.kind == LineKind::Trill) {
+                let under: Vec<&&corinzia_score::score::Event> = evs.iter().filter(|e| e.start >= l.from && e.start < l.to).collect();
+                if let (Some(first), Some(last)) = (under.first(), under.last()) {
+                    out.entry(first.id).or_default().1.push_str("<trill-mark/><wavy-line type=\"start\"/>");
+                    out.entry(last.id).or_default().1.push_str("<wavy-line type=\"stop\"/>");
+                }
+            }
+        }
+    }
+    out
 }
 
 // ----------------------------------------------------------------- measures --
@@ -137,6 +172,8 @@ struct Writer<'a> {
     in_word: std::collections::HashMap<(u8, u8), bool>,
     /// The <slur> elements on each note (by event id): stops, then starts.
     slurs: std::collections::HashMap<u64, (Vec<String>, Vec<String>)>,
+    /// Glissandi, tremolos between notes, trill lines (see `note_marks`).
+    marks: std::collections::HashMap<u64, (String, String)>,
     /// The part's staff count and the staff (from 1) being written.
     staves: usize,
     staff: usize,
@@ -774,7 +811,10 @@ impl<'a> Writer<'a> {
             if let Some(id) = inst.filter(|_| h.is_some()) {
                 let _ = write!(s, "<instrument id=\"{id}\"/>");
             }
-            let _ = write!(s, "<voice>{voice}</voice><type{}>{}</type>", if cue { " size=\"cue\"" } else { "" }, nv.type_name());
+            // A tremolo between two notes: each written at their combined value.
+            let paired = self.marks.get(&e.id).is_some_and(|m| m.1.contains("<tremolo type"));
+            let shown = if paired { NoteValue { base: nv.base / 2, ..nv } } else { nv };
+            let _ = write!(s, "<voice>{voice}</voice><type{}>{}</type>", if cue { " size=\"cue\"" } else { "" }, shown.type_name());
             for _ in 0..nv.dots {
                 s.push_str("<dot/>");
             }
@@ -842,6 +882,10 @@ impl<'a> Writer<'a> {
                 }
                 if a & art::TREMOLO != 0 {
                     orn.push_str("<tremolo type=\"single\">3</tremolo>");
+                }
+                if let Some((notations, ornaments)) = self.marks.get(&e.id) {
+                    orn.push_str(ornaments);
+                    n.push_str(notations);
                 }
                 if !orn.is_empty() {
                     let _ = write!(n, "<ornaments>{orn}</ornaments>");
@@ -1026,7 +1070,7 @@ pub fn write(doc: &Document) -> Result<String, String> {
         return Err("positions too fine to export".into());
     }
 
-    let mut w = Writer { score: s, divisions: div, out: String::new(), in_word: Default::default(), slurs: slur_elements(s), staves: 1, staff: 1, cross: Default::default(), beam_xml: Default::default(), note_start: Frac::ZERO, inst_ids: vec![], drum_ids: vec![], shapes: vec![], percussion: false };
+    let mut w = Writer { score: s, divisions: div, out: String::new(), in_word: Default::default(), slurs: slur_elements(s), marks: note_marks(s), staves: 1, staff: 1, cross: Default::default(), beam_xml: Default::default(), note_start: Frac::ZERO, inst_ids: vec![], drum_ids: vec![], shapes: vec![], percussion: false };
     // A player's staves (joined by a brace) make one part.
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, _) in s.parts.iter().enumerate() {

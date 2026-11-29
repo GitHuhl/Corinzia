@@ -1410,3 +1410,32 @@ fn every_clef_reads_its_lines_rightly() {
         assert_eq!(glyphs(&layout_line(&s, &Options::default()), g).len(), 1, "{clef}");
     }
 }
+
+#[test]
+fn trill_lines_glissandi_and_tremolos_between_notes() {
+    use corinzia_score::score::{span, LineKind, LineSpan};
+    use corinzia_score::Frac;
+    // c''2 (trill line) | g'4 (gliss) c'' | c'4 e' (a tremolo pair: halves) r2
+    let mut s = score(&[("treble", &["c''2 r2 g'4 c'' r2 c'4 e' r2"])], (4, 4), 0);
+    let evs = &mut s.parts[0].voices[0].events;
+    let gliss_id = evs[2].id;
+    evs[2].spans |= span::GLISS;
+    let trem_id = evs[5].id;
+    evs[5].spans |= span::TREM_PAIR;
+    s.parts[0].lines.push(LineSpan { id: 900, from: Frac::ZERO, to: Frac::new(1, 2), kind: LineKind::Trill });
+    let l = layout_line(&s, &Options::default());
+    // The trill line: "tr" and a wavy line after it, above the staff.
+    let tr = glyphs(&l, Glyph::Trill);
+    let wiggles = glyphs(&l, Glyph::WiggleTrill);
+    assert_eq!(tr.len(), 1);
+    assert!(!wiggles.is_empty() && wiggles.iter().all(|w| w.0 > tr[0].0 && w.1 < l.staves[0].top), "{wiggles:?}");
+    // The glissando: a line rising from G4 to C5.
+    let lines: Vec<(f32, f32, f32, f32)> = l.items.iter().filter_map(|i| match i { Item::Line { from, to, id, .. } if *id == gliss_id && (to.x - from.x) > 1.0 => Some((from.x, from.y, to.x, to.y)), _ => None }).collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].3 < lines[0].1, "rising");
+    // The tremolo: two half-note heads, three strokes between them.
+    let quads = l.items.iter().filter(|i| matches!(i, Item::Quad { id, .. } if *id == trem_id)).count();
+    assert_eq!(quads, 3);
+    assert_eq!(glyphs(&l, Glyph::NoteheadHalf).len(), 3, "the trilled half and the pair's two halves");
+    preview("trill-gliss-tremolo", &l);
+}

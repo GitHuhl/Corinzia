@@ -73,6 +73,22 @@ pub struct FigureNote {
 
 /// An ornament written out: trills alternate with the upper neighbour (in
 /// the key) in 32nds and end on the main note; turns, mordents, tremolos.
+/// A tremolo between two notes (or chords' heads) over `length`: the two
+/// pitches by turns in 32nds (fewer when short), the first first.
+pub fn tremolo_between(a: Pitch, b: Pitch, length: Frac) -> Vec<FigureNote> {
+    let unit = Frac::new(1, 32).min(length * Frac::new(1, 4));
+    let mut out = Vec::new();
+    let mut at = Frac::ZERO;
+    let mut first = true;
+    while at < length {
+        let len = unit.min(length - at);
+        out.push(FigureNote { offset: at, length: len, pitch: if first { a } else { b } });
+        at = at + len;
+        first = !first;
+    }
+    out
+}
+
 pub fn ornament_figure(main: Pitch, length: Frac, a: u16, key_fifths: i32) -> Vec<FigureNote> {
     let neighbour = |dir: i32| {
         let d = edit::diatonic(main) + dir;
@@ -411,6 +427,9 @@ pub struct PerformedNote {
     /// Where the player puts it against the beat, seconds: + behind, −
     /// ahead (see [`timing`]); the whole note moves, its length kept.
     pub timing_sec: f64,
+    /// A glissando into it: how long before its onset (quarters) the
+    /// pitch starts moving from the note before (0: none).
+    pub glide_q: f64,
 }
 
 impl PerformedNote {
@@ -575,7 +594,17 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                 let evs = &voice.events;
                 let mut consumed: HashSet<Id> = HashSet::new(); // tie continuations
                 let shape = expressive_shape(evs, voice_slurs.get(&(li, vi)).map(Vec::as_slice).unwrap_or(&[]));
+                // The note right after one (joined by a glissando or a
+                // tremolo between them); a trill line over a note trills it.
+                let next_of = |ei: usize| evs.get(ei + 1).filter(|n| !n.is_rest() && n.start == evs[ei].end()).map(|_| ei + 1);
+                let trill_at = |t: Frac| lane.lines.iter().any(|l| l.kind == LineKind::Trill && t >= l.from && t < l.to);
+                let mut paired: HashSet<usize> = HashSet::new();
+                let mut glide_into: std::collections::HashMap<usize, Frac> = Default::default();
                 for (ei, ev) in evs.iter().enumerate() {
+                    // The second of a tremolo pair plays with the first.
+                    if paired.contains(&ei) {
+                        continue;
+                    }
                     if ev.articulations & art::FERMATA != 0 && ev.start >= a && ev.start < b {
                         fermatas.push((to_q(ev.start), to_q(ev.end().min(b))));
                     }
@@ -623,12 +652,24 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                                     end_velocity: (vel_main * 0.9).min(1.0),
                                     sustain: (vel_main * 0.9).min(1.0),
                                     arts: 0,
+                                    glide_q: 0.0,
                                 });
                             }
                         }
                         steal = total;
                     }
-                    for h in &ev.heads {
+                    let pair = (ev.spans & span::TREM_PAIR != 0).then(|| next_of(ei)).flatten();
+                    if let Some(j) = pair {
+                        paired.insert(j);
+                    }
+                    let gliss = ev.spans & span::GLISS != 0 && next_of(ei).is_some();
+                    if gliss {
+                        // The slide takes the last half of the note.
+                        glide_into.insert(ei + 1, ev.duration * Frac::new(1, 2));
+                    }
+                    let glide = glide_into.get(&ei).copied();
+                    let arts = ev.articulations | if trill_at(ev.start) && ev.articulations & art::TREMOLO == 0 { art::TRILL } else { 0 };
+                    for (hi, h) in ev.heads.iter().enumerate() {
                         if consumed.contains(&h.id) {
                             continue;
                         }
@@ -648,6 +689,8 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                             k += 1;
                         }
                         let end = end.min(b);
+                        // A tremolo pair lasts both notes.
+                        let end = pair.map_or(end, |j| evs[j].end().min(b));
                         let mut gate = if shape[ei].legato && last_art & (art::STACCATO | art::STACCATISSIMO) == 0 { 1.0 } else { gate_factor(last_art) };
                         // Unmarked notes: players leave a short break, not a
                         // tenth of every note (a half note at 72 would lose
@@ -680,7 +723,13 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                             let rank = ev.heads.iter().filter(|o| o.pitch.midi_key() < h.pitch.midi_key()).count();
                             roll = (rank as f64 * 0.03).min((tempo.seconds_at(to_q(end)) - tempo.seconds_at(to_q(ev.start))) / 2.0);
                         }
-                        let figure = ornament_figure(h.pitch, end - ev.start - steal, ev.articulations, key_at(ev.start));
+                        let figure = match pair {
+                            Some(j) => {
+                                let other = &evs[j].heads[hi.min(evs[j].heads.len() - 1)];
+                                tremolo_between(h.pitch, other.pitch, end - ev.start - steal)
+                            }
+                            None => ornament_figure(h.pitch, end - ev.start - steal, arts, key_at(ev.start)),
+                        };
                         let n = figure.len();
                         // The sustain pedal (on any of the player's staves) held
                         // when the note is let go keeps it sounding until it lifts.
@@ -708,10 +757,11 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                                 technique,
                                 articulation,
                                 voice: (li as u32) << 8 | vi as u32,
-                                slurred: fi + 1 < n || (shape[ei].legato && last_art & (art::STACCATO | art::STACCATISSIMO) == 0),
+                                slurred: fi + 1 < n || gliss || (shape[ei].legato && last_art & (art::STACCATO | art::STACCATISSIMO) == 0),
                                 end_velocity: if fi + 1 == n { shape[ei].end_velocity.min(1.0) } else { sustain.min(1.0) },
                                 sustain: sustain.min(1.0),
-                                arts: ev.articulations,
+                                arts,
+                                glide_q: if fi == 0 { glide.map_or(0.0, q) } else { 0.0 },
                             });
                         }
                     }

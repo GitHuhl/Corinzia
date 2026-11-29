@@ -24,8 +24,7 @@ vertical spacing, line and page breaking, after LilyPond) is at
 publication quality for the notation it has, and its playback, mixing,
 scripting and the play-along go beyond the others. What keeps it from
 publishing is breadth: a number of everyday elements are missing
-(glissandi, trill lines, measure repeats, slash notation, two-note
-tremolos, frames and running headers, more bar-number options, figured
+(measure repeats, slash notation, frames and running headers, more bar-number options, figured
 bass) and
 the house-style controls are few (one music font, fixed text styles, one
 staff size per layout). (Hidden empty staves, courtesy signatures and
@@ -84,11 +83,11 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Articulations (staccato, accent, tenuto, marcato, staccatissimo, fermata) | yes | yes | yes | yes | Fermata variants (short, long) missing |
 | Jazz articulations (scoop, fall, doit, plop, bend) | yes | yes | — | no | |
 | Ornaments: trill, mordent, turn | yes | yes | yes | partly | Inverted turns and mordents, accidentals on ornaments missing |
-| Trill lines (wavy extension) | yes | yes | — | no | |
+| Trill lines (wavy extension) | yes | yes | "tr~" in the ornament popover | yes | Played as a trill throughout; MusicXML `wavy-line` both ways |
 | Arpeggio (rolled chord) | yes | yes | yes | yes | Direction arrows missing |
 | Tremolos: one-note | yes | yes | three strokes | partly | One or two strokes not chosen |
-| Tremolos: two-note (between notes) | yes | yes | — | no | |
-| Glissando, portamento lines | yes | yes | — | no | Played back for wide slurred string leaps only |
+| Tremolos: two-note (between notes) | yes | yes | "trem2" | yes | Written at their combined value, three strokes between the stems; played as an alternation; MusicXML `tremolo` start/stop |
+| Glissando, portamento lines | yes | yes | "gliss" | yes | A straight line between the heads (no "gliss." text yet); the built-in instruments slide into the note by its beat; MusicXML `glissando`/`slide` |
 | Slurs (nested, cross-voice, cross-staff), ties | yes | yes | yes | yes | LilyPond's shaping and placement |
 | Laissez vibrer ties | yes | yes | — | no | |
 | Dynamics, hairpins, niente, sfz/fp family | yes | yes | yes | yes | |
@@ -198,12 +197,13 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 
 Done: hidden empty staves, courtesy key and time signatures at system
 ends, courtesy accidentals after the barline (and restated after ties),
-common and cut time, and the missing clefs. Next:
+common and cut time, the missing clefs, trill lines, glissandi and
+tremolos between two notes. Next:
 
 1. **Courtesy accidentals' finer points**: between octaves, in
    parentheses, by hand.
-2. **Trill lines, glissandi, two-note tremolos, laissez vibrer, dashed
-   cresc./dim. and rit./accel. lines.**
+2. **Laissez vibrer, dashed cresc./dim. and rit./accel. lines, one- and
+   two-stroke tremolos, "gliss." along its line, wavy glissandi.**
 3. **Measure repeats and slash notation** (orchestral, commercial and
    band parts).
 4. **Frames and headers/footers**: a title page, running headers, the

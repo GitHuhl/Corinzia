@@ -133,6 +133,26 @@ impl<'a> Engraver<'a> {
                             self.place(pi, Item::line(x1, ly, x1, ly + 0.9, 0.12, id));
                         }
                     }
+                    LineKind::Trill => {
+                        // "tr" over its first note, then a wavy line to the
+                        // last (before the next note when it ends).
+                        let b = self.font.bbox(Glyph::Trill);
+                        let wb = self.font.bbox(Glyph::WiggleTrill);
+                        let end = if ends { self.col_x(l.to.min(r1)) - 0.6 } else { x1 };
+                        let x1 = end.max(last_note);
+                        let y = self.sky[pi].top_over(x0, x1) - 0.5 + b.sw.1;
+                        let sx = x0 + HEAD_W / 2.0 - b.width() / 2.0;
+                        if starts {
+                            self.place(pi, Item::glyph(Glyph::Trill, sx, y, id));
+                        }
+                        let w = wb.width().max(0.3);
+                        let mut x = if starts { sx + b.width() + 0.2 } else { x0 };
+                        let wy = y - b.ne.1 / 2.0;
+                        while x + w <= x1 + 1e-3 {
+                            self.place(pi, Item::glyph(Glyph::WiggleTrill, x, wy, id));
+                            x += w;
+                        }
+                    }
                     LineKind::Octave(k) => {
                         let above = k > 0;
                         let g = match k {

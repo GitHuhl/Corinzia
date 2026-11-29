@@ -537,3 +537,37 @@ fn a_recording_that_starts_on_the_downbeat_moves_there() {
     assert_eq!(beat_unit(&c, 0.0), 2.0);
     assert!(follow(&m, &Style::phrasing(false), &[1.0], 1.0, Follow::Beats).is_err());
 }
+
+/// A trill line trills every note under it; a tremolo between two notes
+/// alternates them over both, the second not played on its own; a
+/// glissando joins its note to the next, which starts sliding halfway
+/// through it.
+#[test]
+fn trill_lines_tremolos_between_notes_and_glissandi_play() {
+    let mut ids = Ids(100);
+    let mut evs = vec![
+        make_event(&mut ids, F::ZERO, f(1, 4), &[p(0, 0, 5)], 0),  // C5: under a trill line
+        make_event(&mut ids, f(1, 4), f(1, 4), &[p(0, 0, 4)], 0),  // C4 ~ E4: a tremolo
+        make_event(&mut ids, f(1, 2), f(1, 4), &[p(2, 0, 4)], 0),
+        make_event(&mut ids, f(3, 4), f(1, 4), &[p(4, 0, 4)], 0),  // G4 gliss to C5
+        make_event(&mut ids, f(1, 1), f(1, 4), &[p(0, 0, 5)], 0),
+    ];
+    evs[1].spans |= span::TREM_PAIR;
+    evs[3].spans |= span::GLISS;
+    let mut m = movement(F::int(2), evs);
+    m.lanes[0].lines.push(corinzia_score::score::LineSpan { id: 50, from: F::ZERO, to: f(1, 4), kind: corinzia_score::score::LineKind::Trill });
+    let perf = perform(&m);
+    let in_span = |a: f64, b: f64| perf.notes.iter().filter(|n| n.on_q >= a - 1e-9 && n.on_q < b - 1e-9).collect::<Vec<_>>();
+    // The trill: C5 and D5 by turns in the first quarter.
+    let trill: Vec<i32> = in_span(0.0, 1.0).iter().map(|n| n.key).collect();
+    assert!(trill.len() > 4 && trill.contains(&74) && trill.contains(&72), "{trill:?}");
+    // The tremolo: C4 and E4 by turns over two quarters, starting on C4.
+    let trem: Vec<i32> = in_span(1.0, 3.0).iter().map(|n| n.key).collect();
+    assert_eq!(trem.len(), 16, "32nds over a half note: {trem:?}");
+    assert!(trem.chunks(2).all(|c| c == [60, 64]));
+    // The glissando: G4 joined to C5, which slides in from halfway.
+    let g = in_span(3.0, 4.0);
+    assert!(g.len() == 1 && g[0].slurred && g[0].key == 67);
+    let c = in_span(4.0, 5.0);
+    assert!((c[0].glide_q - 0.5).abs() < 1e-9 && c[0].key == 72, "glide {}", c[0].glide_q);
+}

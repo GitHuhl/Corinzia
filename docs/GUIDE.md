@@ -21,7 +21,10 @@ type go into them until `:`; with a note selected it starts one. `/` in
 note input types grace notes (slashed; `?` plain) before the next note.
 Popovers: Shift+K key ("Eb", "f#" minor), Shift+M time ("6/8"), Shift+T
 tempo ("Allegro 132"), Shift+B barline (":|"), Shift+C clef, Shift+X /
-Shift+P expression or technique text, Shift+O ornaments, Shift+R endings,
+Shift+P expression or technique text, Shift+O ornaments ("tr~" a trill
+line over the selection, "gliss" a glissando to the next note, "trem2" a
+tremolo between two notes: with a passage selected, its notes two by
+two), Shift+R endings,
 Shift+A rehearsal mark; Ctrl+B inserts a bar. The time popover takes
 "C" and "C|" (or "cut") for common and cut time, written as the symbols;
 the clef popover takes treble, bass, alto and tenor, and also soprano,

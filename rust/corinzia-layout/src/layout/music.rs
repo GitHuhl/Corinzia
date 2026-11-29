@@ -234,9 +234,17 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
     let mut out = Vec::new();
     for (pi, part) in score.parts.iter().enumerate() {
         for v in &part.voices {
+            // Tremolos between two notes: each written at their combined value.
+            let pairs: Vec<(Frac, Frac)> = v
+                .events
+                .iter()
+                .filter(|e| e.spans & span::TREM_PAIR != 0 && !e.pitches.is_empty())
+                .filter_map(|e| v.events.iter().find(|o| o.start == e.start + e.dur && !o.pitches.is_empty()).map(|o| (e.start, o.start)))
+                .collect();
             for e in &v.events {
                 let end = e.start + e.dur;
                 let mut first = true;
+                let trem = if pairs.iter().any(|p| p.0 == e.start) { 1 } else if pairs.iter().any(|p| p.1 == e.start) { 2 } else { 0 };
                 for (mi, m) in ms.iter().enumerate() {
                     let (a, b) = (e.start.max(m.start), end.min(m.start + m.len));
                     if a >= b {
@@ -270,8 +278,10 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                     // Cross-staff: drawn on another staff of the player, in its clef.
                     let staff = part.cross.iter().find(|c| c.0 == e.id && !rest).map_or(pi, |c| (pi as i64 + c.1 as i64).clamp(0, score.parts.len() as i64 - 1) as usize);
                     let mut t = a;
+                    let whole_event = values.len() == 1 && a == e.start && b == end;
                     for (k, nv) in values.iter().enumerate() {
                         let last_piece = k + 1 == values.len() && b == end;
+                        let trem = if whole_event { trem } else { 0 };
                         let middle = clef_middle(&clefs_at(&score.parts[staff], t));
                         let mut heads: Vec<Head> = e
                             .pitches
@@ -327,7 +337,8 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                             measure: mi,
                             start: t,
                             dur,
-                            value: *nv,
+                            // (A tremolo pair's notes show their combined value.)
+                            value: if trem > 0 { NoteValue { base: nv.base / 2, ..*nv } } else { *nv },
                             rest,
                             whole_bar,
                             id: e.id,
@@ -338,7 +349,9 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                             lyrics: if first { e.lyrics.clone() } else { vec![] },
                             tuplets: around.clone(),
                             graces,
-                            beam: if first && k == 0 { e.spans & span::BEAMS } else { 0 },
+                            beam: if trem > 0 { span::NO_BEAM } else if first && k == 0 { e.spans & span::BEAMS } else { 0 },
+                            gliss: last_piece && e.spans & span::GLISS != 0 && !rest,
+                            trem,
                             stem_up: true,
                             beamed: false,
                             stem_x: 0.0,
@@ -376,6 +389,8 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                     tuplets: vec![],
                     graces: vec![],
                     beam: 0,
+                    gliss: false,
+                    trem: 0,
                     stem_up: true,
                     beamed: false,
                     stem_x: 0.0,

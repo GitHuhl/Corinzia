@@ -580,7 +580,7 @@ fn octave_lines_and_pedals_are_set_split_and_moved() {
         ]
     );
     // Loco over everything removes the octave lines only.
-    remove_lines(&mut h, 0, Frac::ZERO, f(8, 1), false, &mut ids);
+    remove_lines(&mut h, 0, Frac::ZERO, f(8, 1), 0, &mut ids);
     assert_eq!(spans(&h), [(f(1, 1), f(3, 1), LineKind::Pedal)]);
     // A bar inserted before moves it; one deleted inside shortens it.
     insert_span(&mut h, Frac::ZERO, f(1, 1));

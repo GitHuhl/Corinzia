@@ -1107,6 +1107,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
     let mut arts = if child(e, "cue").is_some() { art::CUE } else { 0u16 };
     let mut finger: Option<u8> = None;
     let mut slur_marks: Vec<(bool, u8, i8)> = Vec::new();
+    let mut spans = 0u8;
     // Every <notations> of the note (some files split them).
     for nt in children(e, "notations") {
         for c in nt.children().filter(|c| c.is_element()) {
@@ -1125,6 +1126,8 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
                     }
                 }
                 "fermata" => arts |= art::FERMATA,
+                // A glissando (wavy) or a slide (straight) to the next note.
+                "glissando" | "slide" if c.attribute("type") == Some("start") => spans |= span::GLISS,
                 "technical" => {
                     for t in c.children().filter(|t| t.is_element()) {
                         match t.tag_name().name() {
@@ -1152,12 +1155,37 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
                     }
                 }
                 "ornaments" => {
+                    // A trill with a wavy line: the line is the trill.
+                    let wavy = children(c, "wavy-line").any(|w| w.attribute("type") == Some("start"));
                     for o in c.children().filter(|o| o.is_element()) {
                         arts |= match o.tag_name().name() {
-                            "trill-mark" => art::TRILL,
+                            "trill-mark" if !wavy => art::TRILL,
                             "mordent" | "inverted-mordent" => art::MORDENT,
                             "turn" | "inverted-turn" => art::TURN,
-                            "tremolo" => art::TREMOLO,
+                            // Between two notes (start on the first), or on one.
+                            "tremolo" => match o.attribute("type") {
+                                Some("start") => {
+                                    spans |= span::TREM_PAIR;
+                                    0
+                                }
+                                Some("stop") => 0,
+                                _ => art::TREMOLO,
+                            },
+                            "wavy-line" => {
+                                match o.attribute("type") {
+                                    Some("start") => staff.open_lines.push((start, LineKind::Trill)),
+                                    Some("stop") => {
+                                        if let Some(i) = staff.open_lines.iter().rposition(|(_, k)| *k == LineKind::Trill) {
+                                            let (from, kind) = staff.open_lines.remove(i);
+                                            if start + dur > from {
+                                                staff.lines.push(LineSpan { id: p.allocate_id(), from, to: start + dur, kind });
+                                            }
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                                0
+                            }
                             _ => 0,
                         };
                     }
@@ -1191,6 +1219,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
                 last.fingering = if fingers.iter().any(|&f| f > 0) { fingers } else { vec![] };
                 last.kind = EventKind::Chord;
                 last.articulations |= arts;
+                last.spans |= spans;
                 let note = last.id;
                 slurs.marks.extend(slur_marks.iter().map(|&(st, n, d)| (start, (staff_index, voice.clone()), note, st, n, d)));
                 return;
@@ -1203,7 +1232,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
         _ => vec![],
     };
     let kind = if heads.is_empty() { EventKind::Rest } else { EventKind::Note };
-    events.push(Event { id, kind, start, duration: dur, heads, articulations: arts, dynamic: None, spans: 0, lyrics, graces, fingering: finger.filter(|_| !rest).into_iter().collect() });
+    events.push(Event { id, kind, start, duration: dur, heads, articulations: arts, dynamic: None, spans, lyrics, graces, fingering: finger.filter(|_| !rest).into_iter().collect() });
     if !rest {
         slurs.marks.extend(slur_marks.iter().map(|&(st, n, d)| (start, (staff_index, voice.clone()), id, st, n, d)));
     }

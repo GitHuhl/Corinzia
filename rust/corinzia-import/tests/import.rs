@@ -525,3 +525,33 @@ fn clefs_and_time_symbols_survive_a_round_trip() {
         check(&musicxml(out.as_bytes()).unwrap());
     }
 }
+
+/// Trill lines, glissandi and tremolos between notes survive MusicXML both
+/// ways (the tremolo's notes written at their combined value).
+#[test]
+fn trill_lines_glissandi_and_tremolos_survive_a_round_trip() {
+    use corinzia_model::LineKind;
+    use corinzia_score::score::span;
+    let n = |step: &str, oct: u8, ty: &str, notations: &str| format!("<note><pitch><step>{step}</step><octave>{oct}</octave></pitch><duration>1</duration><voice>1</voice><type>{ty}</type><notations>{notations}</notations></note>");
+    let xml = format!(
+        r#"<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>V</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>{}{}{}{}</measure></part></score-partwise>"#,
+        n("C", 5, "quarter", r#"<ornaments><trill-mark/><wavy-line type="start"/><wavy-line type="stop"/></ornaments>"#),
+        n("G", 4, "quarter", r#"<glissando type="start" line-type="solid"/>"#),
+        n("C", 4, "half", r#"<glissando type="stop" line-type="solid"/><ornaments><tremolo type="start">3</tremolo></ornaments>"#),
+        n("E", 4, "half", r#"<ornaments><tremolo type="stop">3</tremolo></ornaments>"#),
+    );
+    let check = |p: &Project| {
+        let l = &p.movements[0].lanes[0];
+        assert!(l.lines.iter().any(|x| x.kind == LineKind::Trill && x.from == Frac::ZERO), "{:?}", l.lines);
+        let evs = &l.voices[0].events;
+        assert!(evs[1].spans & span::GLISS != 0);
+        assert!(evs[2].spans & span::TREM_PAIR != 0 && evs[3].spans & span::TREM_PAIR == 0);
+        assert!(evs[0].articulations & art::TRILL == 0, "the line is the trill");
+    };
+    let p = musicxml(xml.as_bytes()).unwrap();
+    check(&p);
+    let out = corinzia_perform::musicxml(&p, &p.movements[0]).unwrap();
+    assert!(out.contains(r#"<wavy-line type="start"/>"#) && out.contains(r#"<glissando type="start""#) && out.contains(r#"<tremolo type="start">3</tremolo>"#));
+    assert!(out.contains("<type>half</type>"), "a tremolo's quarters written as halves");
+    check(&musicxml(out.as_bytes()).unwrap());
+}

@@ -648,6 +648,10 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
         }
         // (A note and where it ends: a merged tremolo's last note's end.)
         let end_of = |ni: usize| -> &corinzia_perform::PerformedNote { &perf.notes[merged.get(&ni).copied().unwrap_or(ni)] };
+        // A glissando into a note: how long before its beat the slide
+        // starts (seconds; the built-in instruments start the note then,
+        // joined to the one before, and slide over that time).
+        let lead = |n: &corinzia_perform::PerformedNote| if n.glide_q > 0.0 { (perf.tempo.seconds_at(n.on_q) - perf.tempo.seconds_at(n.on_q - n.glide_q)).clamp(0.0, 0.75) } else { 0.0 };
         for (ni, n) in perf.notes.iter().enumerate() {
             if skip.contains(&ni) {
                 continue;
@@ -656,7 +660,7 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
             let Some(node) = node_of(track) else { continue };
             let channel = channels[ni].map(|c| c as i16).unwrap_or_else(|| project.track(track).map(|t| t.midi_channel as i16 & 15).unwrap_or(0));
             let port = project.track(track).map(|t| t.note_port as i16).unwrap_or(0);
-            let on_sec = n.on_sec(&perf.tempo);
+            let on_sec = n.on_sec(&perf.tempo) - if builtin.contains(&track) { lead(n) } else { 0.0 };
             let last = end_of(ni);
             let mut off_sec = if merged.contains_key(&ni) {
                 let last_on = perf.tempo.seconds_at(last.on_q) + last.timing_sec;
@@ -714,7 +718,7 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
             for (ni, n) in list {
                 let tremolo = merged.contains_key(&ni);
                 let last = end_of(ni);
-                let on_sec = n.on_sec(&perf.tempo);
+                let on_sec = n.on_sec(&perf.tempo) - lead(n);
                 let on = at(on_sec);
                 let chord = (n.on_q - last_on).abs() < 1e-9;
                 last_on = n.on_q;
@@ -729,7 +733,8 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
                     let profile = corinzia_perform::articulation::Profile::for_instrument(project.instrument(n.instrument).and_then(|i| i.kind));
                     if legato {
                         let leap = last_key.map_or(0.0, |k| (n.key - k) as f64);
-                        let value = profile.slide_seconds(leap, written).map_or(0, corinzia_ensemble::slide_value);
+                        // A glissando slides over its lead (nearly there by the beat).
+                        let value = if lead(n) > 0.0 { corinzia_ensemble::slide_value(lead(n) / 3.0) } else { profile.slide_seconds(leap, written).map_or(0, corinzia_ensemble::slide_value) };
                         if slide != Some(value) {
                             slide = Some(value);
                             cc(&mut notes, on - 5, corinzia_ensemble::SLIDE_CC, value as f32 / 127.0);

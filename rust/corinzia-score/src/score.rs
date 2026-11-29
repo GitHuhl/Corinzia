@@ -297,6 +297,8 @@ pub enum LineKind {
     /// An audio clip sounding: its cue text (the part's text with the same
     /// id) and a line to where the clip ends.
     Cue,
+    /// A trill held through the span: "tr" and a wavy line.
+    Trill,
 }
 
 impl LineKind {
@@ -309,6 +311,18 @@ impl LineKind {
             LineKind::Octave(_) => "8va",
             LineKind::Pedal => "ped",
             LineKind::Cue => "cue",
+            LineKind::Trill => "trill",
+        }
+    }
+
+    /// Lines of one family give way to each other (octave lines, pedals,
+    /// cues, trills).
+    pub fn family(self) -> u8 {
+        match self {
+            LineKind::Octave(_) => 0,
+            LineKind::Pedal => 1,
+            LineKind::Cue => 2,
+            LineKind::Trill => 3,
         }
     }
     pub fn from_code(c: &str) -> Option<LineKind> {
@@ -319,6 +333,7 @@ impl LineKind {
             "15mb" => LineKind::Octave(-2),
             "ped" => LineKind::Pedal,
             "cue" => LineKind::Cue,
+            "trill" => LineKind::Trill,
             _ => return None,
         })
     }
@@ -484,6 +499,11 @@ pub mod clef {
 }
 
 pub mod span {
+    /// A glissando from this note to the next of its voice.
+    pub const GLISS: u8 = 1 << 0;
+    /// This note and the next of its voice are a tremolo between them,
+    /// written each at their combined value with strokes between.
+    pub const TREM_PAIR: u8 = 1 << 1;
     pub const CRESC_START: u8 = 1 << 2;
     pub const DIM_START: u8 = 1 << 3;
     pub const HAIRPIN_END: u8 = 1 << 4;
