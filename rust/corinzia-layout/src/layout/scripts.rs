@@ -69,7 +69,7 @@ impl<'a> Engraver<'a> {
                         }
                     }
                     // Toward the stem when on its side (toward-stem-shift).
-                    let cx = if stem_side && matches!(bit, art::STACCATO | art::STACCATISSIMO) { n.stem_x } else { n.x + HEAD_W / 2.0 };
+                    let cx = if stem_side && matches!(bit, art::STACCATO | art::STACCATISSIMO) { n.stem_x } else { self.head_mid(&n) };
                     let x = cx - (bb.sw.0 + bb.ne.0) / 2.0;
                     let y = centre + (asc - desc) / 2.0; // origin from centre
                     self.push(Item::glyph(g, x, y, n.id));
@@ -95,7 +95,7 @@ impl<'a> Engraver<'a> {
                         let (lo, hi) = (self.y(n.part, n.heads[0].pos), self.y(n.part, n.heads[n.heads.len() - 1].pos));
                         let up = (lo + hi) / 2.0 > self.y(n.part, 0);
                         let room = b.height() / 2.0 + 0.6;
-                        (n.x + HEAD_W / 2.0, if up { hi - 0.5 - room } else { lo + 0.5 + room })
+                        (self.head_mid(&n), if up { hi - 0.5 - room } else { lo + 0.5 + room })
                     };
                     let x = cx - (b.sw.0 + b.ne.0) / 2.0;
                     let y = centre + (b.ne.1 + b.sw.1) / 2.0;
@@ -147,7 +147,7 @@ impl<'a> Engraver<'a> {
             for f in fingers.iter() {
                 let g = Glyph::Fingering(*f);
                 let b = self.font.bbox(g);
-                let x = n.x + HEAD_W / 2.0 - b.width() / 2.0;
+                let x = self.head_mid(&n) - b.width() / 2.0;
                 self.place(n.part, Item::glyph(g, x, y, n.heads[0].id));
                 y -= b.height() + 0.15;
             }
@@ -177,7 +177,7 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let b = self.font.bbox(g);
-                let x = n.x + HEAD_W / 2.0 - (b.sw.0 + b.ne.0) / 2.0;
+                let x = self.head_mid(&n) - (b.sw.0 + b.ne.0) / 2.0;
                 let (x0, x1) = (x + b.sw.0, x + b.ne.0);
                 let top = self.top(n.part);
                 let objects = self.sky[n.part].objects_over(x0, x1).map(|r| r[1]).fold(f32::MAX, f32::min);

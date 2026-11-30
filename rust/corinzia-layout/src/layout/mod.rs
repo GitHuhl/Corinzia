@@ -794,3 +794,14 @@ impl<'a> Engraver<'a> {
         self.out.staves = staves;
     }
 }
+
+impl<'a> Engraver<'a> {
+    /// The middle of a note's head, as the chosen font draws it (a whole
+    /// note's is wider than a black one's; a cue's smaller): where marks
+    /// over or under it centre.
+    pub(super) fn head_mid(&self, n: &Note) -> f32 {
+        let b = self.font.bbox(n.head_glyph());
+        let s = if n.art & art::CUE != 0 { CUE_SCALE } else { 1.0 };
+        n.x + (b.sw.0 + b.ne.0) / 2.0 * s
+    }
+}

@@ -550,25 +550,48 @@ impl App {
             }
             View::Page => layout_pages(&score, &opt, &spec),
             View::Panorama => {
-                let mut l = layout_line(&score, &opt);
-                // A panorama strip: the system plus room for marks above and below.
-                let pad = 8.0;
-                l = DisplayList {
+                let l = layout_line(&score, &opt);
+                // A panorama strip: as tall and wide as everything on it
+                // (marks high above or far below the staves included), with
+                // a margin all round.
+                let font = corinzia_layout::font::Font::bravura();
+                let (mut x0, mut y0, mut x1, mut y1) = (0.0f32, 0.0f32, l.width, l.height);
+                for it in l.items.iter().chain(&l.signposts) {
+                    let r = it.bounds(font);
+                    if r.iter().all(|v| v.is_finite()) {
+                        (x0, y0, x1, y1) = (x0.min(r[0]), y0.min(r[1]), x1.max(r[2]), y1.max(r[3]));
+                    }
+                }
+                for p in &l.pictures {
+                    (x0, y0, x1, y1) = (x0.min(p.rect[0]), y0.min(p.rect[1]), x1.max(p.rect[2]), y1.max(p.rect[3]));
+                }
+                let pad = 3.0;
+                let (dx, dy) = (pad - x0.min(0.0), pad - y0);
+                let l = DisplayList {
                     space_pt: l.space_pt,
-                    width: l.width,
-                    height: l.height + 2.0 * pad,
-                    items: l.items.into_iter().map(|i| i.translated(0.0, pad)).collect(),
-                    signposts: l.signposts.into_iter().map(|i| i.translated(0.0, pad)).collect(),
+                    width: x1 - x0.min(0.0) + 2.0 * pad,
+                    height: y1 - y0 + 2.0 * pad,
+                    items: l.items.into_iter().map(|i| i.translated(dx, dy)).collect(),
+                    signposts: l.signposts.into_iter().map(|i| i.translated(dx, dy)).collect(),
                     staves: l
                         .staves
                         .into_iter()
                         .map(|mut s| {
-                            s.top += pad;
+                            s.top += dy;
+                            s.left += dx;
+                            s.right += dx;
                             s
                         })
                         .collect(),
-                    columns: l.columns,
-                    pictures: vec![],
+                    columns: l
+                        .columns
+                        .into_iter()
+                        .map(|mut c| {
+                            c.x += dx;
+                            c
+                        })
+                        .collect(),
+                    pictures: l.pictures.into_iter().map(|p| p.translated(dx, dy)).collect(),
                 };
                 vec![l]
             }

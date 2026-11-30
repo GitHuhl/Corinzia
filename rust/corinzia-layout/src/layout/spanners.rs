@@ -121,7 +121,7 @@ impl<'a> Engraver<'a> {
                     let beam = if n.beamed { dir * 0.25 } else { 0.0 };
                     slur::Column { x: n.stem_x, head, stem: n.stem_end + beam }
                 } else {
-                    slur::Column { x: n.x + HEAD_W / 2.0, head, stem: head }
+                    slur::Column { x: self.head_mid(n), head, stem: head }
                 }
             };
             let end = |n: &Note, s: &Self| -> slur::End {

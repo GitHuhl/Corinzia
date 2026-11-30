@@ -47,7 +47,7 @@ impl<'a> Engraver<'a> {
         // clear it, or left to clear the next barline.
         let dyn_left = |s: &Self, n: &Note, text: &str| -> f32 {
             let w = dyn_width(s, text);
-            let x = n.x + HEAD_W / 2.0 - w / 2.0;
+            let x = s.head_mid(n) - w / 2.0;
             let Some(m) = s.ms.get(n.measure) else { return x };
             let lo = m.x0 + DYN_BAR_PAD;
             let hi = m.x1 - DYN_BAR_PAD - w;
@@ -89,7 +89,7 @@ impl<'a> Engraver<'a> {
                     let n = &self.notes[i];
                     match &n.dynamic {
                         Some(t) => dyn_left(self, n, t) + dyn_width(self, t) + PIN_PAD,
-                        None if handed_from => n.x + HEAD_W / 2.0 + PIN_PAD / 3.0,
+                        None if handed_from => self.head_mid(n) + PIN_PAD / 3.0,
                         None => n.x,
                     }
                 }
@@ -107,7 +107,7 @@ impl<'a> Engraver<'a> {
                     } else if let Some(x) = at_dynamic {
                         x
                     } else if hands_on {
-                        o.x + HEAD_W / 2.0 - PIN_PAD / 3.0
+                        self.head_mid(o) - PIN_PAD / 3.0
                     } else {
                         o.x + HEAD_W
                     }
