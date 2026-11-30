@@ -23,6 +23,8 @@ pub(crate) fn help_card() -> Element<'static, Message> {
                 ("−  =  0", "Flat, sharp, natural"),
                 ("T", "Tie"),
                 ("V", "Next voice"),
+                ("Ctrl+Alt+1–4", "Move the selection to a voice"),
+                ("Ctrl+Alt+S", "Swap voices 1 and 2 in the passage"),
                 ("Q", "Chord mode"),
                 ("Backspace", "Delete the last note"),
             ],
@@ -89,6 +91,7 @@ pub(crate) fn help_card() -> Element<'static, Message> {
                 ("Alt+1  2  3", "Side panel: Notes, Structure, Motifs"),
                 ("Ctrl+M", "The selection (one staff) into the motif bank"),
                 ("F1", "This overview"),
+                ("F9", "The floating keypad"),
             ],
         ),
         (

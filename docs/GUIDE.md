@@ -25,6 +25,14 @@ other notes they stay, and the status bar says so. Ctrl+Alt+S swaps
 voices 1 and 2 over a passage. The Notes panel's rest button leaves out
 the rests of voices 2–4 in a passage, so the voice is not written where
 it is silent. The ◐ button (or Preferences) turns the colours off.
+
+**Keypad.** F9 (or Keypad in the toolbar) opens a small keypad over the
+score, to drag anywhere by its grip: three pages (note values, dots,
+rests, tuplets, accidentals and ties; articulations, ornaments and
+lines; dynamics and beams) and, under every page, the voices in their
+colours with buttons that move the selection to each. It shows the
+current note value, accidental and voice, and stays where it was left
+the next time Corinzia starts.
 Shift+C also takes "8va", "8vb", "15ma", "loco"; Shift+P "ped" (and "*")
 puts a pedal under the selection. Shift+R also takes jumps: "segno", "coda", "to coda", "fine", "D.C. al
 Fine", "D.S. al Coda" (played back too). Shift+F types fingering ("1", or "1 3 5" for a chord); "up bow" and "down

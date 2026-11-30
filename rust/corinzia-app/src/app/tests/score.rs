@@ -828,3 +828,34 @@ fn a_tempo_mark_is_hidden_and_shown_from_its_menu() {
     let _ = a.update(Message::Menu(MenuMsg::Change));
     assert_eq!(a.score.popover.as_ref().map(|p| p.kind), Some(PopoverKind::Tempo));
 }
+
+/// The keypad opens with F9, turns its pages, is dragged by its grip
+/// (kept on screen) and put away.
+#[test]
+fn the_keypad_opens_pages_and_drags() {
+    let mut a = app(View::Page);
+    assert!(!a.prefs.keypad);
+    let _ = a.update(Message::Act(Action::Keypad));
+    assert!(a.prefs.keypad);
+    let (x0, y0) = a.keypad_at();
+    let _ = a.update(Message::Keypad(KeypadMsg::Page(2)));
+    assert_eq!(a.score.keypad.page, 2);
+    let _ = a.update(Message::Keypad(KeypadMsg::Page(9)));
+    assert_eq!(a.score.keypad.page, 2, "no such page");
+    // Taken by the grip, 5 px in; dragged 100 px left and 50 down.
+    let _ = a.update(Message::Keypad(KeypadMsg::Hover(iced::Point::new(5.0, 5.0))));
+    let _ = a.update(Message::Keypad(KeypadMsg::Grab));
+    let grab = a.score.keypad.grab.unwrap();
+    let _ = a.update(Message::Keypad(KeypadMsg::Drag(iced::Point::new(x0 + grab.x - 100.0, y0 + grab.y + 50.0))));
+    let _ = a.update(Message::Keypad(KeypadMsg::Release));
+    let (x1, y1) = a.keypad_at();
+    assert!((x1 - (x0 - 100.0)).abs() < 0.5 && (y1 - (y0 + 50.0)).abs() < 0.5, "{x0},{y0} -> {x1},{y1}");
+    assert!(a.score.keypad.grab.is_none());
+    // Never dragged off the window.
+    let _ = a.update(Message::Keypad(KeypadMsg::Grab));
+    let _ = a.update(Message::Keypad(KeypadMsg::Drag(iced::Point::new(-500.0, 99999.0))));
+    let (x2, y2) = a.keypad_at();
+    assert!(x2 >= 0.0 && y2 <= a.keypad_room().1);
+    let _ = a.update(Message::Keypad(KeypadMsg::Close));
+    assert!(!a.prefs.keypad);
+}

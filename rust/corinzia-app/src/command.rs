@@ -154,6 +154,15 @@ impl App {
                 },
                 n => self.run_action(Action::SetVoice(n.parse().map_err(|_| "voice 1..4 | move N | swap A B | rests off | colours on|off")?)),
             },
+            "keypad" => match arg(0) {
+                "on" | "off" if (arg(0) == "on") != self.prefs.keypad => self.run_action(Action::Keypad),
+                "on" | "off" => Value::Null,
+                "page" => {
+                    self.keypad(crate::app::KeypadMsg::Page(arg(1).parse::<u8>().map_err(|_| "keypad page 1..3")?.max(1) - 1));
+                    Value::Null
+                }
+                _ => return Err("keypad on|off | keypad page 1..3".into()),
+            },
             "phrasing" => match arg(0) {
                 "on" => self.run_action(Action::Phrasing(true)),
                 "off" => self.run_action(Action::Phrasing(false)),

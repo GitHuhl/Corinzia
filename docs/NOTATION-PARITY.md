@@ -52,6 +52,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 |---|---|---|---|---|---|
 | Keyboard step entry | yes | yes | N, A–G, 1–7 | yes | |
 | Mouse entry with a shadow note | yes | yes | yes | yes | |
+| On-screen keypad or palette for entry | yes | partly (palettes, toolbar) | F9 | yes | A floating keypad of our own layout: three pages and the voices in their colours |
 | MIDI step entry, chords | yes | yes | yes | yes | |
 | Real-time MIDI recording, quantised | yes (varies) | partly | — | no | The play-along listens, but does not record |
 | Insert mode (pushing music along) | yes | yes | — | partly | Overwrite only; Ctrl+B inserts a bar |

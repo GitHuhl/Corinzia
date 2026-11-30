@@ -114,7 +114,22 @@ fn grid<'a>(items: Vec<Element<'a, Action>>, per_row: usize) -> Element<'a, Acti
     rows.into()
 }
 
-pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
+/// The note tools, shared by the Notes panel and the keypad.
+struct Tools<'a> {
+    durations: Vec<Element<'a, Action>>,
+    rhythm: Vec<Element<'a, Action>>,
+    accidentals: Vec<Element<'a, Action>>,
+    voices: Vec<Element<'a, Action>>,
+    voice_extras: Vec<Element<'a, Action>>,
+    arts: Vec<Element<'a, Action>>,
+    ornaments: Vec<Element<'a, Action>>,
+    dynamics: Vec<Element<'a, Action>>,
+    lines: Vec<Element<'a, Action>>,
+    beams: Vec<Element<'a, Action>>,
+    editing: Vec<Element<'a, Action>>,
+}
+
+fn tools(ed: &Editor, voice_colours: bool) -> Tools<'_> {
     // SMuFL: metNote* (durations), accidentals, articulations, dynamics.
     const DUR: [(&str, &str); 7] = [
         ("\u{ECA2}", "Whole note (7)"),
@@ -139,16 +154,18 @@ pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
         tool("\u{E261}", true, ed.accidental == Some(0), "Natural (0)", Action::Accidental(0)),
         tool("\u{E262}", true, ed.accidental == Some(1), "Sharp (=)", Action::Accidental(1)),
     ];
-    let mut voices: Vec<_> = (1..=4u8)
+    let voices: Vec<_> = (1..=4u8)
         .map(|v| {
             const LABELS: [&str; 4] = ["1", "2", "3", "4"];
             const HINTS: [&str; 4] = ["Voice 1, blue (V cycles; Ctrl+Alt+1 moves the selection here)", "Voice 2, green (V cycles; Ctrl+Alt+2 moves the selection here)", "Voice 3, amber (V cycles; Ctrl+Alt+3 moves the selection here)", "Voice 4, magenta (V cycles; Ctrl+Alt+4 moves the selection here)"];
             voice_tool(LABELS[v as usize - 1], v, ed.voice == v, HINTS[v as usize - 1], Action::SetVoice(v))
         })
         .collect();
-    voices.push(tool("◐", false, voice_colours, "Colour notes by voice (on screen only)", Action::VoiceColours));
-    voices.push(tool("⇅", false, false, "Swap voices 1 and 2 in the passage (Ctrl+Alt+S)", Action::SwapVoices(1, 2)));
-    voices.push(tool("𝄽̸", false, false, "Leave out the rests of voices 2–4 in the passage", Action::RemoveVoiceRests));
+    let voice_extras = vec![
+        tool("◐", false, voice_colours, "Colour notes by voice (on screen only)", Action::VoiceColours),
+        tool("⇅", false, false, "Swap voices 1 and 2 in the passage (Ctrl+Alt+S)", Action::SwapVoices(1, 2)),
+        tool("𝄽̸", false, false, "Leave out the rests of voices 2–4 in the passage", Action::RemoveVoiceRests),
+    ];
     let arts = vec![
         tool("\u{E4A2}", true, false, "Staccato ([)", Action::Articulation(art::STACCATO)),
         tool("\u{E4A0}", true, false, "Accent (')", Action::Articulation(art::ACCENT)),
@@ -207,6 +224,12 @@ pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
         tool("≈", false, false, "Select similar (Ctrl+Shift+A)", Action::SelectSimilar),
         tool("⧩", false, false, "Select only… top, voice 2, above C5, F#, staccato, dynamics (Ctrl+F)", Action::Popover(PopoverKind::Filter)),
     ];
+    Tools { durations, rhythm, accidentals, voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing }
+}
+
+pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
+    let Tools { durations, rhythm, accidentals, mut voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing } = tools(ed, voice_colours);
+    voices.extend(voice_extras);
     column![
         heading("Duration"),
         grid(durations, 7),
@@ -231,6 +254,29 @@ pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
     ]
     .spacing(6)
     .into()
+}
+
+
+/// The keypad's pages.
+pub const KEYPAD_PAGES: [(&str, &str); 3] = [("♩", "Notes: durations, rhythm, accidentals"), ("·>", "Marks: articulations, ornaments, lines"), ("𝆏𝆑", "Dynamics and beams")];
+
+/// The floating keypad's keys: one page of tools four across, and the
+/// voices in their colours under every page (select one to write into;
+/// the arrows move the selection there).
+pub fn keypad(ed: &Editor, page: u8, voice_colours: bool) -> Element<'_, Action> {
+    let Tools { durations, rhythm, mut accidentals, voices, arts, ornaments, mut dynamics, lines, beams, .. } = tools(ed, voice_colours);
+    let body: Element<'_, Action> = match page {
+        0 => {
+            accidentals.push(tool("‿", false, false, "Tie (T)", Action::Tie));
+            column![grid(durations, 4), grid(rhythm, 4), grid(accidentals, 4)].spacing(4).into()
+        }
+        1 => column![grid(arts, 4), grid(ornaments, 4), grid(lines, 4)].spacing(4).into(),
+        _ => {
+            dynamics.extend(beams);
+            grid(dynamics, 4)
+        }
+    };
+    column![body, heading("Voice"), grid(voices, 4), grid((1..=4u8).map(voice_move).collect(), 4)].spacing(4).width(132).into()
 }
 
 pub fn structure(ed: &Editor, all_movements: bool) -> Element<'_, Action> {
