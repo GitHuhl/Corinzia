@@ -55,7 +55,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | MIDI step entry, chords | yes | yes | yes | yes | |
 | Real-time MIDI recording, quantised | yes (varies) | partly | — | no | The play-along listens, but does not record |
 | Insert mode (pushing music along) | yes | yes | — | partly | Overwrite only; Ctrl+B inserts a bar |
-| Voices (up to 4) | yes | yes | 4 | yes | |
+| Voices (up to 4) | yes | yes | 4 | yes | Coloured on screen; notes moved between voices (a chord's head alone too), voices swapped, upper voices' rests left out |
 | Tuplets, any ratio, nested | yes | yes | yes | yes | |
 | Grace notes (slashed, plain, groups) | yes | yes | yes | yes | |
 | Cross-staff notes and beams | yes | yes | yes | yes | |

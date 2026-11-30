@@ -130,6 +130,30 @@ impl App {
                 self.sync();
                 Value::Null
             }
+            // voice 2 (input) · voice move 2 · voice swap 1 2 · voice rests off · voice colours on|off
+            "voice" | "voices" => match arg(0) {
+                "move" | "to" => {
+                    self.editor.move_to_voice(arg(1).parse().map_err(|_| "voice move 1..4")?)?;
+                    self.sync();
+                    Value::Null
+                }
+                "swap" => {
+                    self.editor.swap_voices(arg(1).parse().unwrap_or(1), arg(2).parse().unwrap_or(2))?;
+                    self.sync();
+                    Value::Null
+                }
+                "rests" if arg(1) == "off" => {
+                    self.editor.remove_voice_rests()?;
+                    self.sync();
+                    Value::Null
+                }
+                "colours" | "colors" => match arg(1) {
+                    "on" | "off" if (arg(1) == "on") != self.prefs.voice_colours => self.run_action(Action::VoiceColours),
+                    "on" | "off" => Value::Null,
+                    _ => return Err("voice colours on|off".into()),
+                },
+                n => self.run_action(Action::SetVoice(n.parse().map_err(|_| "voice 1..4 | move N | swap A B | rests off | colours on|off")?)),
+            },
             "phrasing" => match arg(0) {
                 "on" => self.run_action(Action::Phrasing(true)),
                 "off" => self.run_action(Action::Phrasing(false)),

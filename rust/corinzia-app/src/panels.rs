@@ -39,6 +39,56 @@ fn tool<'a>(label: &'a str, music: bool, active: bool, hint: &'a str, action: Ac
     tip(b, hint)
 }
 
+/// A voice's button: its number in its colour; filled with it when it is
+/// the voice notes go into.
+fn voice_tool<'a>(label: &'a str, voice: u8, active: bool, hint: &'a str, action: Action) -> Element<'a, Action> {
+    let c = crate::score_view::voice_colour(voice);
+    let b = button(container(text(label).size(14)).center_x(Length::Fill).center_y(Length::Fill))
+        .width(30)
+        .height(30)
+        .padding(0)
+        .style(move |t, s| {
+            let mut st = crate::theme::tool(active)(t, s);
+            if active {
+                st.background = Some(iced::Background::Color(c));
+                st.text_color = iced::Color::WHITE;
+            } else {
+                st.text_color = iced::Color { a: 1.0, ..lighten(c) };
+                st.border = iced::border::rounded(4).color(c).width(1.5);
+            }
+            st
+        })
+        .on_press(action);
+    tip(b, hint)
+}
+
+/// Moves the selection to a voice: a button marked in the voice's colour.
+fn voice_move<'a>(voice: u8) -> Element<'a, Action> {
+    const LABELS: [&str; 4] = ["→ 1", "→ 2", "→ 3", "→ 4"];
+    const HINTS: [&str; 4] = ["Move the selected notes to voice 1 (Ctrl+Alt+1)", "Move the selected notes to voice 2 (Ctrl+Alt+2)", "Move the selected notes to voice 3 (Ctrl+Alt+3)", "Move the selected notes to voice 4 (Ctrl+Alt+4)"];
+    let c = lighten(crate::score_view::voice_colour(voice));
+    let b = button(container(text(LABELS[voice as usize - 1]).size(13)).center_x(Length::Fill).center_y(Length::Fill))
+        .height(26)
+        .width(Length::Fill)
+        .padding(0)
+        .style(move |t, s| {
+            let mut st = crate::theme::tool(false)(t, s);
+            st.text_color = c;
+            st
+        })
+        .on_press(Action::MoveToVoice(voice));
+    tip(b, HINTS[voice as usize - 1])
+}
+
+/// A voice colour lifted to read on dark panels (as it is on light ones).
+fn lighten(c: iced::Color) -> iced::Color {
+    let t = crate::theme::palette().text;
+    if t.r + t.g + t.b < 1.5 {
+        return c;
+    }
+    iced::Color::from_rgb(c.r + (1.0 - c.r) * 0.35, c.g + (1.0 - c.g) * 0.35, c.b + (1.0 - c.b) * 0.35)
+}
+
 fn wide<'a>(label: &'a str, active: bool, hint: &'a str, action: Action) -> Element<'a, Action> {
     let b = button(text(label).size(13)).padding([6, 10]).width(Length::Fill).style(crate::theme::tool(active)).on_press(action);
     tip(b, hint)
@@ -64,7 +114,7 @@ fn grid<'a>(items: Vec<Element<'a, Action>>, per_row: usize) -> Element<'a, Acti
     rows.into()
 }
 
-pub fn notes(ed: &Editor) -> Element<'_, Action> {
+pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
     // SMuFL: metNote* (durations), accidentals, articulations, dynamics.
     const DUR: [(&str, &str); 7] = [
         ("\u{ECA2}", "Whole note (7)"),
@@ -89,12 +139,16 @@ pub fn notes(ed: &Editor) -> Element<'_, Action> {
         tool("\u{E261}", true, ed.accidental == Some(0), "Natural (0)", Action::Accidental(0)),
         tool("\u{E262}", true, ed.accidental == Some(1), "Sharp (=)", Action::Accidental(1)),
     ];
-    let voices: Vec<_> = (1..=4u8)
+    let mut voices: Vec<_> = (1..=4u8)
         .map(|v| {
             const LABELS: [&str; 4] = ["1", "2", "3", "4"];
-            tool(LABELS[v as usize - 1], false, ed.voice == v, "Voice (V cycles)", Action::SetVoice(v))
+            const HINTS: [&str; 4] = ["Voice 1, blue (V cycles; Ctrl+Alt+1 moves the selection here)", "Voice 2, green (V cycles; Ctrl+Alt+2 moves the selection here)", "Voice 3, amber (V cycles; Ctrl+Alt+3 moves the selection here)", "Voice 4, magenta (V cycles; Ctrl+Alt+4 moves the selection here)"];
+            voice_tool(LABELS[v as usize - 1], v, ed.voice == v, HINTS[v as usize - 1], Action::SetVoice(v))
         })
         .collect();
+    voices.push(tool("◐", false, voice_colours, "Colour notes by voice (on screen only)", Action::VoiceColours));
+    voices.push(tool("⇅", false, false, "Swap voices 1 and 2 in the passage (Ctrl+Alt+S)", Action::SwapVoices(1, 2)));
+    voices.push(tool("𝄽̸", false, false, "Leave out the rests of voices 2–4 in the passage", Action::RemoveVoiceRests));
     let arts = vec![
         tool("\u{E4A2}", true, false, "Staccato ([)", Action::Articulation(art::STACCATO)),
         tool("\u{E4A0}", true, false, "Accent (')", Action::Articulation(art::ACCENT)),
@@ -161,6 +215,7 @@ pub fn notes(ed: &Editor) -> Element<'_, Action> {
         grid(accidentals, 7),
         heading("Voice"),
         grid(voices, 7),
+        grid((1..=4u8).map(voice_move).collect(), 4),
         heading("Articulations"),
         grid(arts, 7),
         heading("Ornaments"),
@@ -246,10 +301,10 @@ pub fn structure(ed: &Editor, all_movements: bool) -> Element<'_, Action> {
     .into()
 }
 
-pub fn panel(ed: &Editor, which: Panel, all_movements: bool) -> Element<'_, Action> {
+pub fn panel(ed: &Editor, which: Panel, all_movements: bool, voice_colours: bool) -> Element<'_, Action> {
     let body = match which {
         Panel::Notes if ed.chant.is_some() => neumes(ed),
-        Panel::Notes => notes(ed),
+        Panel::Notes => notes(ed, voice_colours),
         Panel::Structure => structure(ed, all_movements),
         Panel::Motifs => crate::motif_view::page(ed),
     };

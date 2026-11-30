@@ -13,6 +13,18 @@ the selected notes' durations (longer music overwrites what follows;
 shorter leaves rests), A–G change the pitch, `-` `=` `0` set flat, sharp or
 natural, Alt+←/→ move notes by the rhythmic grid chosen in the status
 bar (Alt+[ / Alt+] change it). Shift+M "pickup 1/4" adds an upbeat bar.
+
+**Voices.** A staff holds up to four voices, each in its own colour on
+screen (never in print): 1 blue, 2 green, 3 amber, 4 magenta. The caret,
+the note shadow and the voice buttons in the Notes panel take the colour
+of the voice you are writing into; V cycles it. Ctrl+Alt+1–4 moves the
+selected notes (a passage, the notes picked, or one note: a single head
+of a chord moves alone) into that voice, where they land at the same
+time over rests or join a chord of the same rhythm; where that voice has
+other notes they stay, and the status bar says so. Ctrl+Alt+S swaps
+voices 1 and 2 over a passage. The Notes panel's rest button leaves out
+the rests of voices 2–4 in a passage, so the voice is not written where
+it is silent. The ◐ button (or Preferences) turns the colours off.
 Shift+C also takes "8va", "8vb", "15ma", "loco"; Shift+P "ped" (and "*")
 puts a pedal under the selection. Shift+R also takes jumps: "segno", "coda", "to coda", "fine", "D.C. al
 Fine", "D.S. al Coda" (played back too). Shift+F types fingering ("1", or "1 3 5" for a chord); "up bow" and "down

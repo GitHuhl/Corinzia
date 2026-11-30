@@ -268,6 +268,26 @@ impl App {
                     ed.status = e;
                 }
             }
+            Action::MoveToVoice(v) => {
+                if let Err(e) = ed.move_to_voice(v) {
+                    ed.status = e;
+                }
+            }
+            Action::SwapVoices(a, b) => {
+                if let Err(e) = ed.swap_voices(a, b) {
+                    ed.status = e;
+                }
+            }
+            Action::RemoveVoiceRests => {
+                if let Err(e) = ed.remove_voice_rests() {
+                    ed.status = e;
+                }
+            }
+            Action::VoiceColours => {
+                self.prefs.voice_colours = !self.prefs.voice_colours;
+                ed.status = if self.prefs.voice_colours { "Notes coloured by voice" } else { "Notes in black" }.into();
+                self.save_prefs();
+            }
             Action::AllMovements => {
                 self.score.all_movements = !self.score.all_movements;
                 if self.score.all_movements && self.score.view != View::Page {
@@ -447,7 +467,7 @@ impl App {
     pub(crate) fn popover_anchor(&self) -> Option<iced::Point> {
         let ed = &self.editor;
         let origins = score_view::page_origins(&self.score.pages, self.score.view == View::Page);
-        let at = ed.structure_target().and_then(|(lane, pos)| Some(Caret { part: self.score.staff_lanes.iter().position(|&l| l == lane)?, quarter: quarters(pos) }));
+        let at = ed.structure_target().and_then(|(lane, pos)| Some(Caret { part: self.score.staff_lanes.iter().position(|&l| l == lane)?, quarter: quarters(pos), voice: None }));
         let desk = score_view::anchor(&self.score.pages, &origins, &self.pages_of(ed.movement), ed.selection, at)?;
         let px = self.score.zoom * score_view::BASE_PX;
         Some(iced::Point::new(desk.x * px + self.score.pan.x, desk.y * px + self.score.pan.y))

@@ -272,3 +272,28 @@ fn tremolo_strokes_and_wavy_glissandi_from_the_ornament_popover() {
     let s = events(&e, 0, 0)[0].spans;
     assert!(s & span::TREM_PAIR != 0 && span::strokes(s) == 2);
 }
+
+/// The selected note moves to voice 2 (made for it) and back; a passage's
+/// voices swap; the score colours each note by its voice.
+#[test]
+fn notes_move_between_voices_and_are_coloured_by_them() {
+    let mut e = Editor::new(demo::project());
+    let first = events(&e, 0, 0)[0].clone();
+    let head = first.heads[0].id;
+    e.select(Some(head));
+    e.move_to_voice(2).unwrap();
+    let l = &e.movement().unwrap().lanes[0];
+    let v2 = l.voices.iter().find(|v| v.index == 2).expect("voice 2 made");
+    assert!(v2.events.iter().any(|x| x.heads.iter().any(|h| h.id == head)));
+    assert!(events(&e, 0, 0)[0].is_rest() || events(&e, 0, 0)[0].heads.iter().all(|h| h.id != head));
+    let colours = crate::app::voices_by_id(&e.project);
+    assert_eq!(colours.get(&head), Some(&2));
+    // Back to voice 1: voice 2 goes again.
+    e.select(Some(head));
+    e.move_to_voice(1).unwrap();
+    assert!(e.movement().unwrap().lanes[0].voices.iter().all(|v| v.index == 1));
+    assert_eq!(crate::app::voices_by_id(&e.project).get(&head), Some(&1));
+    // Nothing selected: refused.
+    e.select(None);
+    assert!(e.move_to_voice(2).is_err());
+}

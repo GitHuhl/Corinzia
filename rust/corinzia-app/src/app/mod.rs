@@ -114,6 +114,8 @@ pub(crate) struct ScoreState {
     pub(crate) zoom: f32,
     pub(crate) pan: Vector,
     pub(crate) selected: HashSet<u64>,
+    /// Each note's, rest's and chord's voice (1 to 4), by id: their colour.
+    pub(crate) voices: std::collections::HashMap<u64, u8>,
     pub(crate) cache: canvas::Cache,
     pub(crate) panel: Panel,
     pub(crate) popover: Option<Popover>,
@@ -394,6 +396,7 @@ impl App {
                 zoom: 0.9, // an A4 page fits the default window
                 pan: Vector::new(24.0, 24.0),
                 selected: HashSet::new(),
+                voices: Default::default(),
                 cache: canvas::Cache::new(),
                 panel: Panel::Notes,
                 popover: None,
@@ -456,6 +459,7 @@ impl App {
     /// Native engraving of the current movement (milliseconds).
     pub(crate) fn engrave(&mut self) {
         self.score.engraved = Some(self.editor.music_revision);
+        self.score.voices = voices_by_id(&self.editor.project);
         // A Byzantine chant shown in place of the movement.
         if let Some(c) = self.editor.shown_chant() {
             let t = Instant::now();
@@ -774,4 +778,26 @@ pub(crate) fn segmented(opts: Vec<(&'static str, bool, Message)>) -> Element<'st
         r = r.push(button(text(label).size(13)).padding([3, 12]).style(theme::segment(on)).on_press(m));
     }
     container(r).padding(2).style(theme::trough).into()
+}
+
+/// Every note's, rest's, chord's and grace note's voice (1 to 4) by id, in
+/// every movement: what colours them on screen.
+pub(crate) fn voices_by_id(p: &corinzia_model::Project) -> std::collections::HashMap<u64, u8> {
+    let mut out = std::collections::HashMap::new();
+    for m in &p.movements {
+        for l in &m.lanes {
+            for v in &l.voices {
+                let n = v.index.clamp(1, 4);
+                for e in v.events.iter() {
+                    out.insert(e.id, n);
+                    out.extend(e.heads.iter().map(|h| (h.id, n)));
+                    for g in &e.graces {
+                        out.insert(g.id, n);
+                        out.extend(g.heads.iter().map(|h| (h.id, n)));
+                    }
+                }
+            }
+        }
+    }
+    out
 }

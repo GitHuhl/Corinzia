@@ -32,6 +32,8 @@ pub struct Prefs {
     pub play_selection_only: bool,
     /// Showing one player's part, Play sounds only that player.
     pub play_part_only: bool,
+    /// Notes coloured by voice on screen (never in print or export).
+    pub voice_colours: bool,
     /// Scores opened or saved lately, the latest first.
     pub recent: Vec<String>,
 }
@@ -67,7 +69,7 @@ impl Layout {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { theme: "Dark".into(), output_device: String::new(), sample_rate: 48000, buffer: 2048, plugin_paths: vec![], default_plugin_paths: true, midi_input: String::new(), layout: Layout::default(), metronome: false, count_in: 0, play_selection_only: true, play_part_only: true, recent: vec![] }
+        Prefs { theme: "Dark".into(), output_device: String::new(), sample_rate: 48000, buffer: 2048, plugin_paths: vec![], default_plugin_paths: true, midi_input: String::new(), layout: Layout::default(), metronome: false, count_in: 0, play_selection_only: true, play_part_only: true, voice_colours: true, recent: vec![] }
     }
 }
 
