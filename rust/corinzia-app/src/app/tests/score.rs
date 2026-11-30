@@ -859,3 +859,51 @@ fn the_keypad_opens_pages_and_drags() {
     let _ = a.update(Message::Keypad(KeypadMsg::Close));
     assert!(!a.prefs.keypad);
 }
+
+/// "%" in the barline popover writes a bar as a repeat of the one before:
+/// the sign in place of the notes, which follow the bar they repeat (and
+/// play). "%2" repeats two bars, signed on the barline between them;
+/// "slashes" writes a slash a beat; "normal" brings the notes back.
+#[test]
+fn bar_repeats_and_slashes_from_the_barline_popover() {
+    use corinzia_layout::font::Glyph;
+    let mut a = app(View::Page);
+    let count = |a: &App, g: Glyph| a.score.pages.iter().flat_map(|p| p.items.iter()).filter(|i| matches!(i, Item::Glyph { glyph, .. } if *glyph == g.codepoint())).count();
+    let lane = 0;
+    let bar_notes = |a: &App, b: usize| {
+        let m = a.editor.movement().unwrap();
+        let starts = corinzia_edit::bar_starts(m);
+        let (s, e) = (starts[b - 1], starts[b]);
+        m.lanes[lane].voices[0].events.iter().filter(|x| x.start >= s && x.start < e).map(|x| (x.start - s, x.duration, x.heads.iter().map(|h| h.pitch).collect::<Vec<_>>())).collect::<Vec<_>>()
+    };
+    assert!(!bar_notes(&a, 2).is_empty());
+    a.editor.select_bars(3, 3, lane..=lane).unwrap();
+    a.editor.apply_popover(PopoverKind::Barline, "%").unwrap();
+    a.sync();
+    assert_eq!(bar_notes(&a, 3), bar_notes(&a, 2), "the repeat holds the bar it repeats");
+    assert_eq!(count(&a, Glyph::Repeat1Bar), 1);
+    // Bar 2 changed: bar 3 follows.
+    a.editor.select_bars(2, 2, lane..=lane).unwrap();
+    a.editor.transpose_selection(1);
+    a.sync();
+    assert_eq!(bar_notes(&a, 3), bar_notes(&a, 2));
+    // Two bars repeated: one sign, on the barline between them.
+    a.editor.select_bars(5, 6, lane..=lane).unwrap();
+    a.editor.apply_popover(PopoverKind::Barline, "%2").unwrap();
+    a.sync();
+    assert_eq!(count(&a, Glyph::Repeat2Bars), 1);
+    assert_eq!(bar_notes(&a, 5), bar_notes(&a, 3));
+    // Slashes: a slash a beat (4/4).
+    a.editor.select_bars(8, 8, lane..=lane).unwrap();
+    a.editor.apply_popover(PopoverKind::Barline, "slashes").unwrap();
+    a.sync();
+    assert_eq!(count(&a, Glyph::NoteheadSlash), 4);
+    // Back to notes.
+    a.editor.select_bars(3, 8, lane..=lane).unwrap();
+    a.editor.apply_popover(PopoverKind::Barline, "normal").unwrap();
+    a.sync();
+    assert_eq!(count(&a, Glyph::Repeat1Bar) + count(&a, Glyph::Repeat2Bars) + count(&a, Glyph::NoteheadSlash), 0);
+    // Nothing before the first bar to repeat.
+    a.editor.select_bars(1, 1, lane..=lane).unwrap();
+    assert!(a.editor.apply_popover(PopoverKind::Barline, "%").is_err());
+}

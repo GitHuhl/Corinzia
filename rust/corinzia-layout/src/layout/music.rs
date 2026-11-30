@@ -354,6 +354,21 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                             let_ring: last_piece && e.spans & span::LET_RING != 0 && !rest,
                             trem,
                             strokes: span::strokes(e.spans),
+                            bar_style: if rest {
+                                part.lines
+                                    .iter()
+                                    .find_map(|l| {
+                                        let kind = match l.kind {
+                                            LineKind::BarRepeat(n) => n,
+                                            LineKind::Slash => 8,
+                                            _ => return None,
+                                        };
+                                        (a >= l.from && a < l.to).then(|| (kind, ms.iter().filter(|x| x.start >= l.from && x.start < m.start).count() as u16))
+                                    })
+                                    .unwrap_or((0, 0))
+                            } else {
+                                (0, 0)
+                            },
                             wavy: e.spans & span::WAVY != 0,
                             stem_up: true,
                             beamed: false,
@@ -395,6 +410,7 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                     gliss: false,
                     trem: 0,
                     strokes: 3,
+                    bar_style: (0, 0),
                     wavy: false,
                     let_ring: false,
                     stem_up: true,

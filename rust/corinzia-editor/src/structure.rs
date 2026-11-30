@@ -418,6 +418,40 @@ impl Editor {
                 label = "Clef".into();
                 Box::new(move |m, ids| edit::set_clef(m, player, target, c, ids))
             }
+            PopoverKind::Barline if edit::parse_bar_style(&text).is_some() => {
+                // Bar repeats and slashes over whole bars: the passage's,
+                // else the bar here (a group's worth for 2- and 4-bar repeats).
+                let style = edit::parse_bar_style(&text).unwrap();
+                let starts = edit::bar_starts(m);
+                let (l0, l1, from, to) = match self.range {
+                    Some(r) => (r.lane_from, r.lane_to, edit::bar_start_at_or_before(m, r.from), r.to),
+                    None => (lane, lane, bar, bar + edit::bar_length(m, bar)),
+                };
+                let first = starts.iter().position(|&b| b == from).unwrap_or(0);
+                let mut count = starts.iter().filter(|&&b| b >= from && b < to).count().max(1);
+                if let Some(LineKind::BarRepeat(n)) = style {
+                    count = count.div_ceil(n as usize) * n as usize;
+                    if first < n as usize {
+                        return Err(format!("Nothing to repeat: the music needs {n} bar{} before", if n > 1 { "s" } else { "" }));
+                    }
+                }
+                let to = starts.get(first + count).copied().unwrap_or(m.length).min(m.length);
+                at = from;
+                label = match style {
+                    Some(LineKind::BarRepeat(1)) => "Bar repeat".into(),
+                    Some(LineKind::BarRepeat(n)) => format!("{n}-bar repeat"),
+                    Some(_) => "Slashes".into(),
+                    None => "Notes written out".into(),
+                };
+                Box::new(move |m, ids| {
+                    for li in l0..=l1.min(m.lanes.len().saturating_sub(1)) {
+                        match style {
+                            Some(k) => edit::set_line(m, li, from, to, k, ids),
+                            None => edit::remove_lines(m, li, from, to, LineKind::Slash.family(), ids),
+                        }
+                    }
+                })
+            }
             PopoverKind::Barline => {
                 let b = edit::parse_barline(&text).ok_or("Barline not understood: ||  |.  |:  :|  :|:")?;
                 at = edit::nearest_barline(m, target);

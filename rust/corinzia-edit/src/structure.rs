@@ -1110,3 +1110,61 @@ pub fn delete_span(m: &mut Movement, from: Frac, to: Frac) {
     }
     m.length = m.length - gap;
 }
+
+/// Bar repeats and slashes typed into the barline popover: "%" (or
+/// "repeat") the bar before, "%2" / "%4" (or "repeat 2", "repeat 4") two or
+/// four bars, "slash" (or "slashes", "/") rhythm slashes; "normal" (or
+/// "no repeat", "notes") writes the music again. `Some(None)` for that.
+pub fn parse_bar_style(text: &str) -> Option<Option<LineKind>> {
+    let t = text.trim().to_lowercase();
+    Some(match t.as_str() {
+        "%" | "repeat" | "repeat bar" | "bar repeat" | "simile" | "%1" | "repeat 1" => Some(LineKind::BarRepeat(1)),
+        "%2" | "repeat 2" | "repeat 2 bars" | "2 bar repeat" => Some(LineKind::BarRepeat(2)),
+        "%4" | "repeat 4" | "repeat 4 bars" | "4 bar repeat" => Some(LineKind::BarRepeat(4)),
+        "/" | "slash" | "slashes" | "rhythm slashes" => Some(LineKind::Slash),
+        "normal" | "no repeat" | "notes" | "no slashes" | "unrepeat" => None,
+        _ => return None,
+    })
+}
+
+/// Bars written as repeats keep the music they repeat: each bar of a
+/// `BarRepeat(n)` run is a copy of the bar `n` before it (every voice),
+/// renewed where it differs. Bars of another length are left alone.
+/// Returns whether anything changed.
+pub fn sync_bar_repeats(m: &mut Movement, ids: &mut Ids) -> bool {
+    let starts = bar_starts(m);
+    let mut changed = false;
+    for li in 0..m.lanes.len() {
+        let runs: Vec<(Frac, Frac, usize)> = m.lanes[li].lines.iter().filter_map(|l| match l.kind { LineKind::BarRepeat(n) => Some((l.from, l.to, n.max(1) as usize)), _ => None }).collect();
+        for (from, to, n) in runs {
+            for (bi, &b) in starts.iter().enumerate().filter(|(_, b)| **b >= from && **b < to) {
+                let Some(&src) = bi.checked_sub(n).and_then(|k| starts.get(k)) else { continue };
+                let len = bar_length(m, b);
+                if bar_length(m, src) != len {
+                    continue;
+                }
+                for v in m.lanes[li].voices.iter_mut() {
+                    let want = crate::slice_range(&v.events, src, src + len);
+                    let have = crate::slice_range(&v.events, b, b + len);
+                    if same_music(&want, &have) {
+                        continue;
+                    }
+                    let r = crate::paste_events(&v.events, &want, b, len, v.index == 1, ids);
+                    v.events = std::sync::Arc::new(r.events);
+                    v.tuplets.retain(|t| t.start < b || t.start >= b + len);
+                    let copies: Vec<_> = v.tuplets.iter().filter(|t| t.start >= src && t.start < src + len).map(|t| corinzia_model::Tuplet { start: t.start - src + b, ..*t }).collect();
+                    v.tuplets.extend(copies);
+                    v.tuplets.sort_by_key(|t| t.start);
+                    changed = true;
+                }
+            }
+        }
+    }
+    changed
+}
+
+/// The same notes and marks, ids aside (times from each bar's start).
+fn same_music(a: &[Event], b: &[Event]) -> bool {
+    let key = |e: &Event| (e.start, e.duration, e.heads.iter().map(|h| (h.pitch, h.tie)).collect::<Vec<_>>(), e.articulations, e.spans, e.dynamic, e.graces.iter().map(|g| g.heads.iter().map(|h| h.pitch).collect::<Vec<_>>()).collect::<Vec<_>>());
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| key(x) == key(y))
+}

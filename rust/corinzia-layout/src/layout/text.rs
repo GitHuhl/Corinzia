@@ -73,6 +73,8 @@ impl<'a> Engraver<'a> {
                 let x1 = if ends { last_note } else { self.ms.last().map(|m| m.x1).unwrap_or(x0) };
                 let id = l.id;
                 match l.kind {
+                    // Drawn in place of the bars' rests (see `draw_notes`).
+                    LineKind::BarRepeat(_) | LineKind::Slash => {}
                     LineKind::Pedal => {
                         let (ped, up) = (self.font.bbox(Glyph::PedalPed), self.font.bbox(Glyph::PedalUp));
                         // Released at its end: before the barline when it ends a bar.

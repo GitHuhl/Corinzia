@@ -71,8 +71,9 @@ fn line_xml(kind: LineKind) -> (String, String) {
             let size = if k.abs() >= 2 { 15 } else { 8 };
             (format!("<octave-shift type=\"{}\" size=\"{size}\"/>", if k > 0 { "down" } else { "up" }), format!("<octave-shift type=\"stop\" size=\"{size}\"/>"))
         }
-        // (On the notes: see `note_marks`.)
-        LineKind::Trill => (String::new(), String::new()),
+        // (On the notes: see `note_marks`; bar repeats and slashes are
+        // measure styles: see `bar_attributes`.)
+        LineKind::Trill | LineKind::BarRepeat(_) | LineKind::Slash => (String::new(), String::new()),
     }
 }
 
@@ -296,7 +297,25 @@ impl<'a> Writer<'a> {
         let part = staves[0];
         let key_here = keys.iter().rev().find(|k| k.at <= m.start && (mi == 0 || k.at > ms[mi - 1].start));
         let meter_changed = (m.num, m.den) != *prev_meter && (m.len == Frac::new(m.num, m.den) || m.implicit) || mi == 0;
-        if !(mi == 0 || key_here.is_some() || meter_changed) {
+        // Bar repeats and slashes starting or ending here (by staff).
+        let mut styles = String::new();
+        for (k, p) in staves.iter().enumerate() {
+            let number = if staves.len() > 1 { format!(" number=\"{}\"", k + 1) } else { String::new() };
+            for l in &p.lines {
+                let (start, stop) = match l.kind {
+                    LineKind::BarRepeat(n) => (format!("<measure-repeat type=\"start\" slashes=\"1\">{n}</measure-repeat>"), "<measure-repeat type=\"stop\"/>".to_string()),
+                    LineKind::Slash => ("<slash type=\"start\"/>".to_string(), "<slash type=\"stop\"/>".to_string()),
+                    _ => continue,
+                };
+                if l.to == m.start {
+                    let _ = writeln!(styles, "        <measure-style{number}>{stop}</measure-style>");
+                }
+                if l.from == m.start {
+                    let _ = writeln!(styles, "        <measure-style{number}>{start}</measure-style>");
+                }
+            }
+        }
+        if !(mi == 0 || key_here.is_some() || meter_changed || !styles.is_empty()) {
             return;
         }
         self.line("      <attributes>");
@@ -328,6 +347,7 @@ impl<'a> Writer<'a> {
         if mi == 0 {
             self.opening_attributes(staves);
         }
+        self.out.push_str(&styles);
         self.line("      </attributes>");
     }
 
@@ -428,6 +448,9 @@ impl<'a> Writer<'a> {
             // Octave lines and pedal: start in the bar of their start, stop at their end.
             for l in &part.lines {
                 let (start, stop) = line_xml(l.kind);
+                if start.is_empty() {
+                    continue;
+                }
                 let placement = if matches!(l.kind, LineKind::Octave(1..) | LineKind::Cue) { "above" } else { "below" };
                 if l.from >= m.start && l.from < end {
                     directions.push((l.from, format!("      <direction placement=\"{placement}\"><direction-type>{start}</direction-type></direction>")));

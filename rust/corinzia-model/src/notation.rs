@@ -245,7 +245,7 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
             }
         })
         .collect();
-    sc::Score {
+    let mut s = sc::Score {
         subtitle: project.subtitle.clone(),
         lyricist: project.lyricist.clone(),
         arranger: project.arranger.clone(),
@@ -282,6 +282,64 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
         navigation: m.navigation.clone(),
         parts,
         slurs: m.slurs.clone(),
+    };
+    bar_styles(&mut s);
+    s
+}
+
+/// Bars written as repeat signs or slashes: their music (still played) is
+/// left out of the engraving, and rests stand where the signs go (one a
+/// bar for a repeat, one a beat for slashes), in the staff's first voice.
+fn bar_styles(s: &mut sc::Score) {
+    let bars = bar_starts(s);
+    let meter = s.meter.clone();
+    for p in s.parts.iter_mut() {
+        let spans: Vec<sc::LineSpan> = p.lines.iter().filter(|l| matches!(l.kind, sc::LineKind::BarRepeat(_) | sc::LineKind::Slash)).copied().collect();
+        if spans.is_empty() || p.voices.is_empty() {
+            continue;
+        }
+        let inside = |t: corinzia_score::Frac| spans.iter().any(|l| t >= l.from && t < l.to);
+        for v in p.voices.iter_mut() {
+            v.events.retain(|e| !inside(e.start));
+            v.tuplets.retain(|t| !inside(t.start));
+        }
+        let first = &mut p.voices[0];
+        for l in &spans {
+            for w in bars.windows(2).filter(|w| w[0] >= l.from && w[0] < l.to) {
+                let (a, b) = (w[0], w[1]);
+                let pieces: Vec<(corinzia_score::Frac, corinzia_score::Frac)> = match l.kind {
+                    sc::LineKind::Slash => {
+                        let m = meter.iter().rfind(|x| x.at <= a);
+                        let (num, den) = m.map_or((4, 4), |x| (x.num, x.den));
+                        let beat = if den >= 8 && num % 3 == 0 && num > 3 { corinzia_score::Frac::new(3, den) } else { corinzia_score::Frac::new(1, den.max(1)) };
+                        let mut out = vec![];
+                        let mut t = a;
+                        while t < b {
+                            let len = beat.min(b - t);
+                            out.push((t, len));
+                            t = t + len;
+                        }
+                        out
+                    }
+                    _ => vec![(a, b - a)],
+                };
+                for (k, (t, len)) in pieces.into_iter().enumerate() {
+                    first.events.push(sc::Event {
+                        id: 1 << 59 | (l.id & 0xFFFF_FFFF) << 16 | ((t.num as u64 * 64 / t.den.max(1) as u64) & 0xFFF) << 4 | k as u64 & 0xF,
+                        start: t,
+                        dur: len,
+                        pitches: vec![],
+                        art: 0,
+                        dynamic: None,
+                        spans: 0,
+                        lyrics: vec![],
+                        graces: vec![],
+                        fingering: vec![],
+                    });
+                }
+            }
+        }
+        first.events.sort_by_key(|e| e.start);
     }
 }
 

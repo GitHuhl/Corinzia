@@ -161,6 +161,7 @@ struct Note {
     gliss: bool,            // a glissando from here to the next note (its last piece)
     trem: u8,               // a tremolo between two notes: 1 the first, 2 the second
     strokes: u8,            // a tremolo's strokes (on the note, or between a pair)
+    bar_style: (u8, u16),   // a rest standing for a bar repeat (1, 2, 4) or slashes (8), and its bar in the run
     wavy: bool,             // the glissando is a wavy line
     let_ring: bool,         // short ties into nothing (its last piece)
     // layout
