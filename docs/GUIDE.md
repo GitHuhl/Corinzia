@@ -42,7 +42,10 @@ note input types grace notes (slashed; `?` plain) before the next note.
 Popovers: Shift+K key ("Eb", "f#" minor), Shift+M time ("6/8"), Shift+T
 tempo ("Allegro 132"; "rit." or "accel." over the selection draws the
 words and a dashed line to where the slower or faster tempo arrives),
-Shift+B barline (":|"), Shift+C clef, Shift+X /
+Shift+B barline (":|"; also "%" to write the selected bars as repeats
+of the bar before, "%2" or "%4" of the two or four bars before, "slashes"
+for rhythm slashes, "normal" for the notes again: repeated bars keep the
+music they repeat, which plays), Shift+C clef, Shift+X /
 Shift+P expression or technique text, Shift+O ornaments ("tr~" a trill
 line over the selection, "gliss" a glissando to the next note, "gliss~"
 a wavy one, "trem/", "trem//", "trem///" a tremolo of one, two or three
@@ -332,6 +335,10 @@ the output), automation playback and saving plugin settings.
 * **Layout** (Structure → Page → Layout…): page size (A4, Letter, A3, B4,
   Legal, Tabloid, A5 or custom) and orientation, staff size, margins, note
   spacing, staff and system distances, bars per system and page numbers,
+  bar numbers (none, each system, every 5 or 10 bars, every bar; boxed;
+  under the staff), a running header (from page 2) and a footer (every
+  page) with {title}, {movement}, {composer}, {part}, {page} and {pages}
+  filled in, and a title page of its own,
   for the full score and, separately, for the parts; and the page texts:
   subtitle, lyricist, arranger and copyright. The view and PDF export
   follow them. Enter puts a system break before the selected bar,

@@ -19,8 +19,9 @@ pub enum Item {
     /// A SMuFL glyph with its origin at `at` (SMuFL origin); `scale` 1 = full size
     /// (clef changes are drawn smaller).
     Glyph { glyph: u32, at: Point, scale: f32, id: u64 },
-    /// Text: baseline at `at`, `size` = em in staff spaces; anchor 0 start, 1 middle, 2 end.
-    Text { text: String, at: Point, size: f32, italic: bool, bold: bool, anchor: u8, id: u64 },
+    /// Text: baseline at `at`, `size` = em in staff spaces; anchor 0 start, 1 middle, 2 end;
+    /// turned by `angle` (radians, clockwise as y runs down) about `at`.
+    Text { text: String, at: Point, size: f32, italic: bool, bold: bool, anchor: u8, id: u64, angle: f32 },
     /// A straight stroke (staff lines, stems, ledger lines, barlines).
     Line { from: Point, to: Point, width: f32, id: u64 },
     /// A filled quadrilateral (beams).
@@ -131,7 +132,7 @@ impl Item {
         let m = |p: Point| pt(p.x + dx, p.y + dy);
         match self {
             Item::Glyph { glyph, at, scale, id } => Item::Glyph { glyph, at: m(at), scale, id },
-            Item::Text { text, at, size, italic, bold, anchor, id } => Item::Text { text, at: m(at), size, italic, bold, anchor, id },
+            Item::Text { text, at, size, italic, bold, anchor, id, angle } => Item::Text { text, at: m(at), size, italic, bold, anchor, id, angle },
             Item::Line { from, to, width, id } => Item::Line { from: m(from), to: m(to), width, id },
             Item::Quad { p, id } => Item::Quad { p: p.map(m), id },
             Item::Crescent { from, c1, c2, to, d1, d2, id } => {
@@ -154,10 +155,17 @@ impl Item {
                 let b = if glyph & crate::byz_font::BYZ != 0 { crate::byz_font::ByzFont::get().bbox_of(*glyph) } else { font.bbox_of(*glyph) };
                 [at.x + b.sw.0 * scale, at.y - b.ne.1 * scale, at.x + b.ne.0 * scale, at.y - b.sw.1 * scale]
             }
-            Item::Text { text, at, size, bold, anchor, .. } => {
+            Item::Text { text, at, size, bold, anchor, angle, .. } => {
                 let w = text_width(text, *size, *bold);
                 let x0 = at.x - w * (*anchor as f32) / 2.0;
-                [x0, at.y - 0.72 * size, x0 + w, at.y + 0.22 * size]
+                let r = [x0, at.y - 0.72 * size, x0 + w, at.y + 0.22 * size];
+                if *angle == 0.0 {
+                    return r;
+                }
+                // The box's corners turned about `at`.
+                let (sn, cs) = angle.sin_cos();
+                let turn = |x: f32, y: f32| pt(at.x + (x - at.x) * cs - (y - at.y) * sn, at.y + (x - at.x) * sn + (y - at.y) * cs);
+                span(&[turn(r[0], r[1]), turn(r[2], r[1]), turn(r[2], r[3]), turn(r[0], r[3])])
             }
             Item::Line { from, to, width, .. } => {
                 let r = span(&[*from, *to]);

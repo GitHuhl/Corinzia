@@ -388,6 +388,14 @@ impl Editor {
         }
         self.merge = key;
         self.redo.clear();
+        if music {
+            // Bars written as repeats follow the music they repeat.
+            let mut ids = Ids(self.project.next_id);
+            if let Some(m) = self.project.movements.get_mut(self.movement) {
+                edit::sync_bar_repeats(m, &mut ids);
+            }
+            self.project.next_id = ids.0;
+        }
         self.changed_with(music);
     }
 
@@ -743,7 +751,7 @@ impl PopoverKind {
             PopoverKind::Key => "C, Eb, f#, a minor",
             PopoverKind::Time => "3/4, 6/8, C, C|, 7/8 2+2+3, pickup 1/4",
             PopoverKind::Clef => "treble, bass, alto, tenor; 8va, 8vb, 15ma, loco",
-            PopoverKind::Barline => "||  |.  |:  :|  :|:",
+            PopoverKind::Barline => "||  |.  |:  :|  :|:   %  %2  slashes",
             PopoverKind::Tempo => "Allegro, Andante 84, q=96",
             PopoverKind::Expression => "dolce, espress.",
             PopoverKind::Technique => "pizz., arco, con sord.; ped, *; up bow, down bow",

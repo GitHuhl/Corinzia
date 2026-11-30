@@ -73,6 +73,8 @@ impl<'a> Engraver<'a> {
                 let x1 = if ends { last_note } else { self.ms.last().map(|m| m.x1).unwrap_or(x0) };
                 let id = l.id;
                 match l.kind {
+                    // Drawn in place of the bars' rests (see `draw_notes`).
+                    LineKind::BarRepeat(_) | LineKind::Slash => {}
                     LineKind::Pedal => {
                         let (ped, up) = (self.font.bbox(Glyph::PedalPed), self.font.bbox(Glyph::PedalUp));
                         // Released at its end: before the barline when it ends a bar.
@@ -102,7 +104,7 @@ impl<'a> Engraver<'a> {
                             let (bx0, bx1, by1) = (x0, x0 + w + 2.0 * pad, mid - 0.5);
                             let by0 = by1 - h - 2.0 * pad;
                             let base = by1 - pad - 0.12 * TEXT_SIZE;
-                            self.place(pi, Item::Text { text: t.text.clone(), at: pt(bx0 + pad, base), size: TEXT_SIZE, italic: false, bold: true, anchor: 0, id });
+                            self.place(pi, Item::Text { text: t.text.clone(), at: pt(bx0 + pad, base), size: TEXT_SIZE, italic: false, bold: true, anchor: 0, id, angle: 0.0 });
                             let bw = 0.12;
                             for (a, b, c, d) in [(bx0, by0, bx1, by0), (bx1, by0, bx1, by1), (bx1, by1, bx0, by1), (bx0, by1, bx0, by0)] {
                                 self.place(pi, Item::line(a, b, c, d, bw, id));
@@ -122,7 +124,7 @@ impl<'a> Engraver<'a> {
                         let w = if starts { text_width(&t.text, TEXT_SIZE, false) } else { 0.0 };
                         let base = self.sky[pi].top_over(x0, x1) - 0.4 - 0.22 * TEXT_SIZE;
                         if starts {
-                            self.place(pi, Item::Text { text: t.text.clone(), at: pt(x0, base), size: TEXT_SIZE, italic: false, bold: false, anchor: 0, id });
+                            self.place(pi, Item::Text { text: t.text.clone(), at: pt(x0, base), size: TEXT_SIZE, italic: false, bold: false, anchor: 0, id, angle: 0.0 });
                         }
                         let ly = base - 0.3 * TEXT_SIZE;
                         let from = x0 + w + if starts { 0.4 } else { 0.0 };
@@ -197,7 +199,7 @@ impl<'a> Engraver<'a> {
                 } else {
                     self.sky[pi].bottom_over(x, x + w) + 0.4 + 0.72 * TEXT_SIZE
                 };
-                let item = Item::Text { text: t.text.clone(), at: pt(x, y), size: TEXT_SIZE, italic: !above, bold: false, anchor: 0, id: t.id };
+                let item = Item::Text { text: t.text.clone(), at: pt(x, y), size: TEXT_SIZE, italic: !above, bold: false, anchor: 0, id: t.id, angle: 0.0 };
                 let r = item.bounds(self.font);
                 self.sky[pi].add(r);
                 self.out.items.push(item);
@@ -222,7 +224,7 @@ impl<'a> Engraver<'a> {
                 for run in r {
                     let w = self.chord_run_width(&run);
                     let item = match run {
-                        ChordRun::Text(t) => Item::Text { text: t, at: pt(x, y), size: CHORD_SIZE, italic: false, bold: false, anchor: 0, id },
+                        ChordRun::Text(t) => Item::Text { text: t, at: pt(x, y), size: CHORD_SIZE, italic: false, bold: false, anchor: 0, id, angle: 0.0 },
                         ChordRun::Glyph(g, centre) => {
                             // The glyph's box centred `centre` above the baseline.
                             let b = self.font.bbox(g);
@@ -263,7 +265,7 @@ impl<'a> Engraver<'a> {
                     let cx = n.x + HEAD_W / 2.0;
                     let w = text_width(&l.text, LYRIC_SIZE, false);
                     let right = cx + w / 2.0;
-                    let item = Item::Text { text: l.text.clone(), at: pt(cx, y), size: LYRIC_SIZE, italic: false, bold: false, anchor: 1, id: ids::lyric(n.id, l.verse) };
+                    let item = Item::Text { text: l.text.clone(), at: pt(cx, y), size: LYRIC_SIZE, italic: false, bold: false, anchor: 1, id: ids::lyric(n.id, l.verse), angle: 0.0 };
                     boxes.push(item.bounds(self.font));
                     self.out.items.push(item);
                     let next = syl.get(k + 1).filter(|(j, _)| self.notes[*j].voice == n.voice);
@@ -275,7 +277,7 @@ impl<'a> Engraver<'a> {
                             Some(_) => continue,
                             None => right + 0.9,
                         };
-                        self.out.items.push(Item::Text { text: "-".into(), at: pt(hx, y), size: LYRIC_SIZE, italic: false, bold: false, anchor: 1, id: 0 });
+                        self.out.items.push(Item::Text { text: "-".into(), at: pt(hx, y), size: LYRIC_SIZE, italic: false, bold: false, anchor: 1, id: 0, angle: 0.0 });
                     } else if l.extend {
                         // Through the following notes of the voice up to the next syllable.
                         let until = next.map(|(j, _)| self.notes[*j].start).unwrap_or(self.range.1);
@@ -327,23 +329,13 @@ impl<'a> Engraver<'a> {
                 self.place(0, Item::line(x1, y, x1, y + 2.0, w, 0));
             }
             if starts_here {
-                self.place(0, Item::Text { text: label, at: pt(x0 + 0.4, y + 1.6), size: 1.6, italic: false, bold: false, anchor: 0, id: 0 });
+                self.place(0, Item::Text { text: label, at: pt(x0 + 0.4, y + 1.6), size: 1.6, italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
             }
         }
         // Rehearsal marks: boxed letters at their barline.
         let mut marks = self.score.marks.clone();
         marks.sort();
-        // The bar number at the start of every system but the first, above
-        // the clef.
-        if !self.first_system {
-            if let Some(m) = self.ms.first() {
-                let text = m.number.to_string();
-                let w = text_width(&text, BAR_NUMBER_SIZE, false);
-                let x = self.left;
-                let y = (self.sky[0].top_over(x, x + w) - 0.5).min(self.top(0) - 1.0);
-                self.place(0, Item::Text { text, at: pt(x, y), size: BAR_NUMBER_SIZE, italic: false, bold: false, anchor: 0, id: 0 });
-            }
-        }
+        self.draw_bar_numbers();
         for (k, at) in marks.iter().enumerate().filter(|(_, at)| **at >= r0 && **at < r1) {
             let letter: String = std::iter::repeat_n((b'A' + (k % 26) as u8) as char, k / 26 + 1).collect();
             let size = 2.4;
@@ -356,7 +348,7 @@ impl<'a> Engraver<'a> {
             for (a, b) in [((bx0, top), (bx1, top)), ((bx1, top), (bx1, bottom)), ((bx1, bottom), (bx0, bottom)), ((bx0, bottom), (bx0, top))] {
                 self.place(0, Item::line(a.0, a.1, b.0, b.1, t, 0));
             }
-            self.place(0, Item::Text { text: letter, at: pt(x, bottom - 0.4), size, italic: false, bold: true, anchor: 1, id: 0 });
+            self.place(0, Item::Text { text: letter, at: pt(x, bottom - 0.4), size, italic: false, bold: true, anchor: 1, id: 0, angle: 0.0 });
         }
         // Navigation: the segno and coda signs over their barline; Fine,
         // "To Coda" and the jumps in italics, ending at their barline.
@@ -384,7 +376,7 @@ impl<'a> Engraver<'a> {
                     let x1 = x - 0.2;
                     let x0 = x1 - w - cw;
                     let y = self.sky[0].top_over(x0, x1) - 0.6;
-                    self.place(0, Item::Text { text: text.into(), at: pt(x0, y), size: TEXT_SIZE, italic: true, bold: false, anchor: 0, id: n.id });
+                    self.place(0, Item::Text { text: text.into(), at: pt(x0, y), size: TEXT_SIZE, italic: true, bold: false, anchor: 0, id: n.id, angle: 0.0 });
                     if k == Nav::ToCoda {
                         // Centred on the words' middle.
                         let yg = y - 0.6 + (coda.ne.1 + coda.sw.1) / 2.0 * SIGN;
@@ -435,16 +427,16 @@ impl<'a> Engraver<'a> {
             let total = text_width(&words, TEMPO_SIZE, true) + text_width(&open, TEMPO_SIZE, false) + 1.0 + text_width(&tail, TEMPO_SIZE, false);
             let y = (self.sky[0].top_over(x, x + total) - 0.6).min(self.top(0) - 2.0);
             if !words.is_empty() {
-                let item = Item::Text { text: words.clone(), at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: true, anchor: 0, id: t.id };
+                let item = Item::Text { text: words.clone(), at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: true, anchor: 0, id: t.id, angle: 0.0 };
                 x += text_width(&words, TEMPO_SIZE, true);
                 self.place(0, item);
-                let item = Item::Text { text: open.clone(), at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: false, anchor: 0, id: t.id };
+                let item = Item::Text { text: open.clone(), at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: false, anchor: 0, id: t.id, angle: 0.0 };
                 x += text_width(&open, TEMPO_SIZE, false) + 0.35;
                 self.place(0, item);
             }
             self.place(0, Item::glyph_scaled(Glyph::MetNoteQuarterUp, x, y - 0.1, 0.6, t.id));
             x += 0.9;
-            self.place(0, Item::Text { text: tail, at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: false, anchor: 0, id: t.id });
+            self.place(0, Item::Text { text: tail, at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: false, anchor: 0, id: t.id, angle: 0.0 });
         }
     }
 
@@ -459,7 +451,7 @@ impl<'a> Engraver<'a> {
         let w = if starts { text_width(&t.text, TEMPO_SIZE, false) } else { 0.0 };
         let y = (self.sky[0].top_over(x0, x1.max(x0 + w)) - 0.6).min(self.top(0) - 2.0);
         if starts {
-            self.place(0, Item::Text { text: t.text.clone(), at: pt(x0, y), size: TEMPO_SIZE, italic: true, bold: false, anchor: 0, id: t.id });
+            self.place(0, Item::Text { text: t.text.clone(), at: pt(x0, y), size: TEMPO_SIZE, italic: true, bold: false, anchor: 0, id: t.id, angle: 0.0 });
         }
         dashes(self, x0 + w + if starts { 0.4 } else { 0.0 }, x1, y - 0.5, t.id);
     }
@@ -478,5 +470,47 @@ pub(super) fn dashes(e: &mut Engraver, x0: f32, x1: f32, y: f32, id: u64) {
         let end = (x + 0.6).min(x1);
         e.place(0, Item::line(x, y, end, y, 0.12, id));
         x += 1.0;
+    }
+}
+
+impl<'a> Engraver<'a> {
+
+    /// Bar numbers as the options ask: at a system's start above the clef
+    /// (or under the bottom staff), elsewhere centred on the bar's barline;
+    /// in a box if asked.
+    fn draw_bar_numbers(&mut self) {
+        let style = self.opt.bar_numbers;
+        let bottom = self.score.parts.len().saturating_sub(1);
+        for i in 0..self.ms.len() {
+            let (n, x0) = (self.ms[i].number, self.ms[i].x0);
+            let starts_system = i == 0;
+            let shown = match style.show {
+                BarNumbers::None => false,
+                BarNumbers::Systems => starts_system && !self.first_system,
+                BarNumbers::Every(k) => k > 0 && n > 1 && n % k as usize == 0,
+                BarNumbers::All => n > 1,
+            };
+            if !shown {
+                continue;
+            }
+            let text = n.to_string();
+            let w = text_width(&text, BAR_NUMBER_SIZE, false);
+            let x = if starts_system { self.left } else { x0 - w / 2.0 };
+            let pad = if style.boxed { 0.35 } else { 0.0 };
+            let (part, y) = if style.below {
+                let under = self.sky[bottom].bottom_over(x - pad, x + w + pad);
+                (bottom, (under + 0.6 + pad + 0.72 * BAR_NUMBER_SIZE).max(self.top(bottom) + 5.5))
+            } else {
+                (0, (self.sky[0].top_over(x - pad, x + w + pad) - 0.5 - pad - 0.22 * BAR_NUMBER_SIZE).min(self.top(0) - 1.0))
+            };
+            if style.boxed {
+                let (a, b) = (x - pad, x + w + pad);
+                let (t, u) = (y - 0.72 * BAR_NUMBER_SIZE - pad, y + 0.22 * BAR_NUMBER_SIZE + pad);
+                for (x0, y0, x1, y1) in [(a, t, b, t), (b, t, b, u), (b, u, a, u), (a, u, a, t)] {
+                    self.place(part, Item::line(x0, y0, x1, y1, 0.12, 0));
+                }
+            }
+            self.place(part, Item::Text { text, at: pt(x, y), size: BAR_NUMBER_SIZE, italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
+        }
     }
 }

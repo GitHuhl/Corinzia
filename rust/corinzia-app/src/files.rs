@@ -116,7 +116,15 @@ pub fn chant_pdf(chant: &corinzia_byz::Chant) -> Vec<u8> {
 pub fn page_setup(l: &corinzia_model::Layout, part: bool) -> (Options, PageSpec) {
     let (w, h) = l.page_spaces();
     let space = l.space_mm();
-    let opt = Options { staff_distance: l.staff_distance as f32, spacing: l.spacing as f32, multirest: part, names: !part, hide_empty: l.hide_empty && !part, ..Options::default() };
+    use corinzia_layout::layout::{BarNumberStyle, BarNumbers};
+    let show = match l.bar_numbers {
+        corinzia_model::BarNumbering::None => BarNumbers::None,
+        corinzia_model::BarNumbering::Systems => BarNumbers::Systems,
+        corinzia_model::BarNumbering::Every(n) => BarNumbers::Every(n),
+        corinzia_model::BarNumbering::All => BarNumbers::All,
+    };
+    let bar_numbers = BarNumberStyle { show, boxed: l.bar_numbers_boxed, below: l.bar_numbers_below };
+    let opt = Options { staff_distance: l.staff_distance as f32, spacing: l.spacing as f32, multirest: part, names: !part, hide_empty: l.hide_empty && !part, bar_numbers, ..Options::default() };
     let spec = PageSpec {
         width: w as f32,
         height: h as f32,
@@ -127,6 +135,9 @@ pub fn page_setup(l: &corinzia_model::Layout, part: bool) -> (Options, PageSpec)
         bars_per_system: l.bars_per_system as usize,
         page_numbers: l.page_numbers,
         space_pt: (space * 72.0 / 25.4) as f32,
+        header: l.header.clone(),
+        footer: l.footer.clone(),
+        title_page: l.title_page,
     };
     (opt, spec)
 }

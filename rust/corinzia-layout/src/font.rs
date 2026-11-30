@@ -32,6 +32,7 @@ pub enum Glyph {
     UpBow, DownBow, Fingering(u8),
     NoteheadXBlack, NoteheadXHalf, NoteheadXWhole, NoteheadCircleX, NoteheadCircleXHalf, NoteheadCircleXWhole,
     NoteheadDiamondBlack, NoteheadDiamondHalf, NoteheadDiamondWhole, NoteheadTriangleBlack, NoteheadTriangleHalf, NoteheadTriangleWhole,
+    Repeat1Bar, Repeat2Bars, Repeat4Bars, NoteheadSlash,
 }
 
 impl Glyph {
@@ -107,6 +108,10 @@ impl Glyph {
             Turn => ("ornamentTurn", 0xE567),
             BreathMark => ("breathMarkComma", 0xE4CE),
             Caesura => ("caesura", 0xE4D1),
+            Repeat1Bar => ("repeat1Bar", 0xE500),
+            Repeat2Bars => ("repeat2Bars", 0xE501),
+            Repeat4Bars => ("repeat4Bars", 0xE502),
+            NoteheadSlash => ("noteheadSlashHorizontalEnds", 0xE101),
             Tremolo1 => ("tremolo1", 0xE220),
             Tremolo2 => ("tremolo2", 0xE221),
             Tremolo3 => ("tremolo3", 0xE222),
@@ -171,6 +176,7 @@ impl Glyph {
             Ottava, OttavaBassa, Quindicesima, QuindicesimaBassa, PedalPed, PedalUp, UpBow, DownBow,
             NoteheadXBlack, NoteheadXHalf, NoteheadXWhole, NoteheadCircleX, NoteheadCircleXHalf, NoteheadCircleXWhole,
             NoteheadDiamondBlack, NoteheadDiamondHalf, NoteheadDiamondWhole, NoteheadTriangleBlack, NoteheadTriangleHalf, NoteheadTriangleWhole,
+            Repeat1Bar, Repeat2Bars, Repeat4Bars, NoteheadSlash,
         ];
         v.extend((0..6).map(Fingering));
         v.extend((0..10).map(TimeSigDigit));

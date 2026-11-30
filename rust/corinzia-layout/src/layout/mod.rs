@@ -57,11 +57,35 @@ pub struct Options {
     /// Staves with nothing to play in a system left out of it (from the
     /// second system on: a "French" score).
     pub hide_empty: bool,
+    /// Which bars are numbered, and how.
+    pub bar_numbers: BarNumberStyle,
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { staff_distance: 9.0, margin: 1.0, names: true, multirest: false, spacing: 1.0, hide_empty: false }
+        Options { staff_distance: 9.0, margin: 1.0, names: true, multirest: false, spacing: 1.0, hide_empty: false, bar_numbers: BarNumberStyle::default() }
     }
+}
+
+/// Which bars carry their number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum BarNumbers {
+    None,
+    /// The first bar of every system but the first.
+    #[default]
+    Systems,
+    /// Every bar whose number is a multiple of this.
+    Every(u32),
+    /// Every bar but the first.
+    All,
+}
+
+/// Bar numbers: which, in a box or not, above the top staff or under the
+/// bottom one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct BarNumberStyle {
+    pub show: BarNumbers,
+    pub boxed: bool,
+    pub below: bool,
 }
 
 /// A stem for the optical spacing corrections; y in spaces up from the
@@ -161,6 +185,7 @@ struct Note {
     gliss: bool,            // a glissando from here to the next note (its last piece)
     trem: u8,               // a tremolo between two notes: 1 the first, 2 the second
     strokes: u8,            // a tremolo's strokes (on the note, or between a pair)
+    bar_style: (u8, u16),   // a rest standing for a bar repeat (1, 2, 4) or slashes (8), and its bar in the run
     wavy: bool,             // the glissando is a wavy line
     let_ring: bool,         // short ties into nothing (its last piece)
     // layout

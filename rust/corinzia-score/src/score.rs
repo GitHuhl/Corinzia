@@ -303,6 +303,13 @@ pub enum LineKind {
     Cue,
     /// A trill held through the span: "tr" and a wavy line.
     Trill,
+    /// Whole bars written as a repeat of the bar (1), two bars (2) or four
+    /// bars (4) before: the sign in place of the music, which is still
+    /// there (a copy kept in step) and plays.
+    BarRepeat(u8),
+    /// Whole bars written as rhythm slashes, one a beat (the music, if any,
+    /// still plays).
+    Slash,
 }
 
 impl LineKind {
@@ -316,17 +323,22 @@ impl LineKind {
             LineKind::Pedal => "ped",
             LineKind::Cue => "cue",
             LineKind::Trill => "trill",
+            LineKind::BarRepeat(2) => "repeat2",
+            LineKind::BarRepeat(4) => "repeat4",
+            LineKind::BarRepeat(_) => "repeat1",
+            LineKind::Slash => "slash",
         }
     }
 
     /// Lines of one family give way to each other (octave lines, pedals,
-    /// cues, trills).
+    /// cues, trills, bar repeats and slashes).
     pub fn family(self) -> u8 {
         match self {
             LineKind::Octave(_) => 0,
             LineKind::Pedal => 1,
             LineKind::Cue => 2,
             LineKind::Trill => 3,
+            LineKind::BarRepeat(_) | LineKind::Slash => 4,
         }
     }
     pub fn from_code(c: &str) -> Option<LineKind> {
@@ -338,6 +350,10 @@ impl LineKind {
             "ped" => LineKind::Pedal,
             "cue" => LineKind::Cue,
             "trill" => LineKind::Trill,
+            "repeat1" => LineKind::BarRepeat(1),
+            "repeat2" => LineKind::BarRepeat(2),
+            "repeat4" => LineKind::BarRepeat(4),
+            "slash" => LineKind::Slash,
             _ => return None,
         })
     }

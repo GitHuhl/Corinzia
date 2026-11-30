@@ -45,7 +45,7 @@ pub fn render(list: &DisplayList, scale: f32, pad: f32) -> Pixmap {
     let all: Vec<Item> = staff_lines.chain(list.items.iter().cloned()).collect();
     for item in &all {
         match item {
-            Item::Text { text, at, size, anchor, .. } => {
+            Item::Text { text, at, size, anchor, angle, .. } => {
                 // Optional text font for previews (CORINZIA_TEXT_FONT: a .ttf);
                 // without one text is left out. No shaping: Latin text only.
                 let Some(tf) = text_font.as_ref() else { continue };
@@ -58,7 +58,7 @@ pub fn render(list: &DisplayList, scale: f32, pad: f32) -> Pixmap {
                     let mut pb = PathBuilder::new();
                     if tface.outline_glyph(gid, &mut Outline(&mut pb)).is_some() {
                         if let Some(path) = pb.finish() {
-                            let t = base.pre_translate(x, at.y).pre_scale(k, -k);
+                            let t = base.pre_translate(at.x, at.y).pre_concat(tiny_skia::Transform::from_rotate(angle.to_degrees())).pre_translate(x - at.x, 0.0).pre_scale(k, -k);
                             pm.fill_path(&path, &paint, FillRule::Winding, t, None);
                         }
                     }

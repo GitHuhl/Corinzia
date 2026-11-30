@@ -160,6 +160,44 @@ pub(super) fn place_accidentals(note: &mut Note) {
 impl<'a> Engraver<'a> {
     /// Stems (with flags) for unbeamed notes, ledger lines, heads,
     /// accidentals, dots, rests.
+    /// A bar repeat's sign or a slash, in place of a rest: one bar's sign
+    /// in the middle of each bar; two or four bars' on the barline in the
+    /// middle of each group, its count above the staff; a slash on the
+    /// middle line for each beat.
+    fn draw_bar_style(&mut self, n: &Note, top: f32) {
+        let (kind, k) = n.bar_style;
+        let mid = top + 2.0;
+        let centred = |e: &Self, g: Glyph, x: f32| {
+            let b = e.font.bbox(g);
+            (x - (b.sw.0 + b.ne.0) / 2.0, mid + (b.ne.1 + b.sw.1) / 2.0)
+        };
+        match kind {
+            8 => {
+                let (x, y) = centred(self, Glyph::NoteheadSlash, n.x + HEAD_W / 2.0);
+                self.push(Item::glyph(Glyph::NoteheadSlash, x, y, n.id));
+            }
+            1 => {
+                let m = &self.ms[n.measure];
+                let (x, y) = centred(self, Glyph::Repeat1Bar, (m.x0 + m.x1) / 2.0);
+                self.push(Item::glyph(Glyph::Repeat1Bar, x, y, n.id));
+            }
+            group => {
+                // On the barline halfway through each group of bars.
+                let half = group as u16 / 2;
+                if k % group as u16 != half {
+                    return;
+                }
+                let g = if group == 4 { Glyph::Repeat4Bars } else { Glyph::Repeat2Bars };
+                let bar = self.ms[n.measure].x0;
+                let (x, y) = centred(self, g, bar);
+                self.push(Item::glyph(g, x, y, n.id));
+                let digit = Glyph::TimeSigDigit(group);
+                let (dx, _) = centred(self, digit, bar);
+                self.push(Item::glyph(digit, dx, top - 1.6, n.id));
+            }
+        }
+    }
+
     pub(super) fn draw_notes(&mut self) {
         let d = self.font.defaults;
         let st = d.stem_thickness;
@@ -167,6 +205,10 @@ impl<'a> Engraver<'a> {
             let n = self.notes[i].clone();
             let top = self.top(n.part);
             let s = if n.art & art::CUE != 0 { CUE_SCALE } else { 1.0 };
+            if n.rest && n.bar_style.0 != 0 {
+                self.draw_bar_style(&n, top);
+                continue;
+            }
             if n.rest {
                 let g = rest_glyph(n.value.base);
                 let poly = self.notes.iter().any(|o| o.part == n.part && o.measure == n.measure && o.voice != n.voice && !o.whole_bar);
@@ -489,7 +531,7 @@ impl<'a> Engraver<'a> {
                 self.push(Item::glyph(clef, left + 1.0, (tab_top + line_y(0)) / 2.0, 0));
             }
             for (fret, x, y, id) in frets {
-                self.push(Item::Text { text: fret.to_string(), at: pt(x, y + 0.55), size: FRET_SIZE, italic: false, bold: false, anchor: 1, id });
+                self.push(Item::Text { text: fret.to_string(), at: pt(x, y + 0.55), size: FRET_SIZE, italic: false, bold: false, anchor: 1, id, angle: 0.0 });
             }
         }
     }

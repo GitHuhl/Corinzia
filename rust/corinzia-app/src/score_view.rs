@@ -841,7 +841,7 @@ fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &s
                     });
                     f.fill(&path, color);
                 }
-                Item::Text { text, at, size, italic, bold, anchor, .. } => draw_text(f, text, *at, *size, *italic, *bold, *anchor),
+                Item::Text { text, at, size, italic, bold, anchor, angle, .. } => draw_text(f, text, *at, *size, *italic, *bold, *anchor, *angle),
             }
         }
         // Signs of what is hidden (on screen only): faint, unless selected.
@@ -862,7 +862,8 @@ fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &s
 
 /// Text as vector paths (shaped by cosmic-text), drawn at 10× and scaled down
 /// so small sizes keep their outlines.
-fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, size: f32, italic: bool, bold: bool, anchor: u8) {
+#[allow(clippy::too_many_arguments)]
+fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, size: f32, italic: bool, bold: bool, anchor: u8, angle: f32) {
     const K: f32 = 10.0;
     let font = iced::Font {
         family: iced::font::Family::Serif,
@@ -886,7 +887,12 @@ fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, 
     };
     f.with_save(|g| {
         // Baseline: the bottom of the line box sits ~0.25 em below it.
-        g.translate(Vector::new(at.x, at.y + size * 0.25));
+        // Turned about the baseline point.
+        g.translate(Vector::new(at.x, at.y));
+        if angle != 0.0 {
+            g.rotate(angle);
+        }
+        g.translate(Vector::new(0.0, size * 0.25));
         g.scale(1.0 / K);
         text.draw_with(|path, color| g.fill(&path, color));
     });

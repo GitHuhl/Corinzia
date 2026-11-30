@@ -196,7 +196,7 @@ impl<'a> Engraver<'a> {
                     let mut x = p.x0;
                     if p.si.is_some() {
                         let word = if sp.kind == SpanKind::Cresc { "cresc." } else { "dim." };
-                        self.place(part, Item::Text { text: word.into(), at: pt(x, c + 0.5), size: TEXT_SIZE, italic: true, bold: false, anchor: 0, id: sp.id });
+                        self.place(part, Item::Text { text: word.into(), at: pt(x, c + 0.5), size: TEXT_SIZE, italic: true, bold: false, anchor: 0, id: sp.id, angle: 0.0 });
                         x += text_width(word, TEXT_SIZE, false) + 0.4;
                     }
                     while x < p.x1 {

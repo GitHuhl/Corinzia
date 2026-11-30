@@ -613,3 +613,27 @@ fn let_ring_cresc_words_and_rit_survive_a_round_trip() {
     let out = corinzia_perform::musicxml(&p, &p.movements[0]).unwrap();
     check(&musicxml(out.as_bytes()).unwrap());
 }
+
+/// Bar repeats and slashes (measure styles) survive MusicXML both ways.
+#[test]
+fn bar_repeats_and_slashes_survive_a_round_trip() {
+    use corinzia_model::LineKind;
+    let bar = |n: u32, style: &str| format!("<measure number=\"{n}\">{}<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure>", if style.is_empty() { String::new() } else { format!("<attributes>{style}</attributes>") });
+    let xml = format!(
+        r#"<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>V</part-name></score-part></part-list><part id="P1"><measure number="0"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure>{}{}{}{}</part></score-partwise>"#,
+        bar(1, r#"<measure-style><measure-repeat type="start" slashes="1">1</measure-repeat></measure-style>"#),
+        bar(2, r#"<measure-style><measure-repeat type="stop"/></measure-style><measure-style><slash type="start"/></measure-style>"#),
+        bar(3, ""),
+        bar(4, r#"<measure-style><slash type="stop"/></measure-style>"#),
+    );
+    let check = |p: &Project| {
+        let lines = &p.movements[0].lanes[0].lines;
+        assert!(lines.iter().any(|l| l.kind == LineKind::BarRepeat(1) && l.from == Frac::int(1) && l.to == Frac::int(2)), "{lines:?}");
+        assert!(lines.iter().any(|l| l.kind == LineKind::Slash && l.from == Frac::int(2) && l.to == Frac::int(4)), "{lines:?}");
+    };
+    let p = musicxml(xml.as_bytes()).unwrap();
+    check(&p);
+    let out = corinzia_perform::musicxml(&p, &p.movements[0]).unwrap();
+    assert!(out.contains(r#"<measure-repeat type="start" slashes="1">1</measure-repeat>"#) && out.contains(r#"<slash type="stop"/>"#), "{out}");
+    check(&musicxml(out.as_bytes()).unwrap());
+}

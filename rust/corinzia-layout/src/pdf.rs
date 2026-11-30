@@ -90,7 +90,11 @@ fn page_content(page: &DisplayList) -> Vec<u8> {
                     c.fill_nonzero();
                 }
             }
-            Item::Text { text, at, size, italic, bold: is_bold, anchor, .. } => {
+            Item::Text { text, at, size, italic, bold: is_bold, anchor, angle, .. } => {
+                let (sn, cs) = angle.sin_cos();
+                let (ox, oy) = (at.x, at.y);
+                // A point of the text turned about its baseline point.
+                let turn = move |x: f32, y: f32| (ox + (x - ox) * cs - (y - oy) * sn, oy + (x - ox) * sn + (y - oy) * cs);
                 let Some(face) = (if *is_bold { bold.as_ref().or(regular.as_ref()) } else { regular.as_ref() }) else { continue };
                 let u = size / face.units_per_em() as f32;
                 let width: f32 = text.chars().filter_map(|ch| face.glyph_index(ch)).filter_map(|g| face.glyph_hor_advance(g)).map(|a| a as f32 * u).sum();
@@ -99,7 +103,14 @@ fn page_content(page: &DisplayList) -> Vec<u8> {
                 for ch in text.chars() {
                     let Some(gid) = face.glyph_index(ch) else { continue };
                     let (gx, gy) = (x, at.y);
-                    let mut o = Outline { c: &mut c, map: |fx: f32, fy: f32| to(gx + (fx + fy * slant) * u, gy - fy * u), last: (0.0, 0.0) };
+                    let mut o = Outline {
+                        c: &mut c,
+                        map: |fx: f32, fy: f32| {
+                            let (px, py) = turn(gx + (fx + fy * slant) * u, gy - fy * u);
+                            to(px, py)
+                        },
+                        last: (0.0, 0.0),
+                    };
                     if face.outline_glyph(gid, &mut o).is_some() {
                         c.fill_nonzero();
                     }

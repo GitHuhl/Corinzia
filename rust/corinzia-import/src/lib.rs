@@ -184,6 +184,8 @@ struct StaffMusic {
     /// Octave lines and pedals, and those still open (start, kind).
     lines: Vec<LineSpan>,
     open_lines: Vec<(Frac, LineKind)>,
+    /// Bar repeats and slashes (measure styles) ended: (from, to, kind).
+    styled: Vec<(Frac, Frac, LineKind)>,
     /// MusicXML voice name -> grace notes waiting for their note.
     graces: BTreeMap<String, Vec<Grace>>,
     /// Dynamics and hairpins waiting for the next event at or after a time.
@@ -556,6 +558,33 @@ impl PartReader {
                     // `symbol="common"` or `"cut"`: C or ¢ for 4/4 or 2/2.
                     let common = matches!(t.attribute("symbol"), Some("common" | "cut")) && matches!((b, bt), (4, 4) | (2, 2));
                     movement.meter.push(Meter { at, num: b, den: bt.max(1), pickup: false, beams: beat_groups(t), hidden, common });
+                }
+            }
+        }
+        // Bar repeats and slashes: from the bar they start in to the bar
+        // they stop in.
+        for ms in children(e, "measure-style") {
+            let staff = staff_index(ms.attribute("number").and_then(|n| n.parse::<usize>().ok()));
+            for c in ms.children().filter(|c| c.is_element()) {
+                let kind = match c.tag_name().name() {
+                    "measure-repeat" => LineKind::BarRepeat(match c.text().and_then(|t| t.trim().parse::<u8>().ok()) {
+                        Some(2) => 2,
+                        Some(4) => 4,
+                        _ => 1,
+                    }),
+                    "slash" | "beat-repeat" => LineKind::Slash,
+                    _ => continue,
+                };
+                let s = self.staff(staff);
+                let family = |k: &LineKind| matches!(k, LineKind::BarRepeat(_) | LineKind::Slash);
+                if let Some(i) = s.open_lines.iter().rposition(|(_, k)| family(k)) {
+                    let (from, k) = s.open_lines.remove(i);
+                    if bar > from {
+                        s.styled.push((from, bar, k));
+                    }
+                }
+                if c.attribute("type") == Some("start") {
+                    s.open_lines.push((bar, kind));
                 }
             }
         }
@@ -942,7 +971,7 @@ fn direction(e: Node, at: Frac, (bar, bar_end): (Frac, Frac), first: bool, staff
                     let ty = c.attribute("type").unwrap_or("");
                     let octave = c.tag_name().name() == "octave-shift";
                     let close = |staff: &mut StaffMusic, p: &mut Project, pedal: bool| {
-                        if let Some(i) = staff.open_lines.iter().rposition(|(_, k)| (*k == LineKind::Pedal) == pedal) {
+                        if let Some(i) = staff.open_lines.iter().rposition(|(_, k)| if pedal { *k == LineKind::Pedal } else { matches!(k, LineKind::Octave(_)) }) {
                             let (from, kind) = staff.open_lines.remove(i);
                             if at > from {
                                 staff.lines.push(LineSpan { id: p.allocate_id(), from, to: at, kind });
@@ -1396,6 +1425,9 @@ fn finish_staff(mut s: StaffMusic, player: Id, inst: Id, length: Frac, p: &mut P
         let id = p.allocate_id();
         let ts = corinzia_edit::tuplets::sanitize(&evs, &ts);
         lane_voices.push(Voice { id, index: i as u8 + 1, events: Arc::new(evs), tuplets: ts });
+    }
+    for (from, to, kind) in std::mem::take(&mut s.styled) {
+        s.lines.push(LineSpan { id: p.allocate_id(), from, to: to.min(length), kind });
     }
     // Lines never stopped run to the end.
     for (from, kind) in std::mem::take(&mut s.open_lines) {

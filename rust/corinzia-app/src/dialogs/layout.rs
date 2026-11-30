@@ -30,7 +30,22 @@ pub(crate) struct LayoutFields {
     pub(crate) page_numbers: bool,
     pub(crate) condense: bool,
     pub(crate) hide_empty: bool,
+    pub(crate) bar_numbers: corinzia_model::BarNumbering,
+    pub(crate) boxed: bool,
+    pub(crate) below: bool,
+    pub(crate) header: String,
+    pub(crate) footer: String,
+    pub(crate) title_page: bool,
 }
+
+/// The bar-number choices: (label, setting).
+const BAR_NUMBERS: [(&str, corinzia_model::BarNumbering); 5] = [
+    ("None", corinzia_model::BarNumbering::None),
+    ("Each system", corinzia_model::BarNumbering::Systems),
+    ("Every 5 bars", corinzia_model::BarNumbering::Every(5)),
+    ("Every 10 bars", corinzia_model::BarNumbering::Every(10)),
+    ("Every bar", corinzia_model::BarNumbering::All),
+];
 
 impl LayoutFields {
     pub(crate) fn of(l: &corinzia_model::Layout) -> LayoutFields {
@@ -54,6 +69,12 @@ impl LayoutFields {
             page_numbers: l.page_numbers,
             condense: l.condense,
             hide_empty: l.hide_empty,
+            bar_numbers: l.bar_numbers,
+            boxed: l.bar_numbers_boxed,
+            below: l.bar_numbers_below,
+            header: l.header.clone(),
+            footer: l.footer.clone(),
+            title_page: l.title_page,
         }
     }
 
@@ -76,6 +97,12 @@ impl LayoutFields {
             page_numbers: self.page_numbers,
             condense: self.condense,
             hide_empty: self.hide_empty,
+            bar_numbers: self.bar_numbers,
+            bar_numbers_boxed: self.boxed,
+            bar_numbers_below: self.below,
+            header: self.header.clone(),
+            footer: self.footer.clone(),
+            title_page: self.title_page,
         })
     }
 }
@@ -89,6 +116,12 @@ pub(crate) enum LayoutMsg {
     PageNumbers(bool),
     Condense(bool),
     HideEmpty(bool),
+    BarNumbers(String),
+    Boxed(bool),
+    Below(bool),
+    Header(String),
+    Footer(String),
+    TitlePage(bool),
     Text(usize, String),
     Defaults,
     Apply,
@@ -131,6 +164,25 @@ pub(crate) fn layout_card(d: &LayoutDialog) -> Element<'_, Message> {
         row![toggle("Portrait", !f.landscape, LayoutMsg::Landscape(false)), toggle("Landscape", f.landscape, LayoutMsg::Landscape(true)), panels::spacer(), toggle("Page numbers", f.page_numbers, LayoutMsg::PageNumbers(!f.page_numbers)), { let e: iced::Element<'_, Message> = if d.parts { panels::spacer().into() } else { row![toggle("Condense", f.condense, LayoutMsg::Condense(!f.condense)), toggle("Hide empty staves", f.hide_empty, LayoutMsg::HideEmpty(!f.hide_empty))].spacing(6).into() }; e }].spacing(6),
         row![field("Staff size (mm)", &f.staff, LayoutField::Staff), field("Margins top/bottom (mm)", &f.margin_y, LayoutField::MarginY), field("Margins sides (mm)", &f.margin_x, LayoutField::MarginX)].spacing(10),
         row![field("Note spacing (%)", &f.spacing, LayoutField::Spacing), field("Staff distance (spaces)", &f.staff_distance, LayoutField::StaffDistance), field("System gap (spaces)", &f.system_gap, LayoutField::SystemGap), field("Bars per system", &f.bars, LayoutField::Bars)].spacing(10),
+        row![
+            column![
+                text("Bar numbers").size(12).style(theme::dim),
+                iced::widget::pick_list(BAR_NUMBERS.iter().map(|b| b.0.to_string()).collect::<Vec<_>>(), BAR_NUMBERS.iter().find(|b| b.1 == f.bar_numbers).map(|b| b.0.to_string()).or_else(|| Some(f.bar_numbers.code())), |s| Message::Layout(LayoutMsg::BarNumbers(s))).text_size(13).padding([5, 9]).width(Length::Fill)
+            ]
+            .spacing(3)
+            .width(Length::Fill),
+            column![text("").size(12), row![toggle("Boxed", f.boxed, LayoutMsg::Boxed(!f.boxed)), toggle("Under the staff", f.below, LayoutMsg::Below(!f.below))].spacing(6)].spacing(3),
+        ]
+        .spacing(10)
+        .align_y(iced::Alignment::End),
+        row![
+            column![text("Header (from page 2)").size(12).style(theme::dim), text_input("{part}", &f.header).on_input(move |v| lm(LayoutMsg::Header(v))).on_submit(lm(LayoutMsg::Apply)).padding(5).size(14)].spacing(3).width(Length::Fill),
+            column![text("Footer (every page)").size(12).style(theme::dim), text_input("{title} · {page}/{pages}", &f.footer).on_input(move |v| lm(LayoutMsg::Footer(v))).on_submit(lm(LayoutMsg::Apply)).padding(5).size(14)].spacing(3).width(Length::Fill),
+            column![text("").size(12), toggle("Title page", f.title_page, LayoutMsg::TitlePage(!f.title_page))].spacing(3),
+        ]
+        .spacing(10)
+        .align_y(iced::Alignment::End),
+        text("In the header and footer: {title}, {movement}, {composer}, {part}, {page}, {pages}.").size(11).style(theme::dim),
         text("Breaks: Enter puts a system break before the selected bar, Ctrl+Enter a page break (in the part shown, or the full score).").size(11).style(theme::dim),
         text("Page texts").size(12).style(theme::dim),
         text_fields,
@@ -186,6 +238,16 @@ impl App {
             LayoutMsg::PageNumbers(on) => f.page_numbers = on,
             LayoutMsg::Condense(on) => f.condense = on,
             LayoutMsg::HideEmpty(on) => f.hide_empty = on,
+            LayoutMsg::BarNumbers(label) => {
+                if let Some(b) = BAR_NUMBERS.iter().find(|b| b.0 == label) {
+                    f.bar_numbers = b.1;
+                }
+            }
+            LayoutMsg::Boxed(on) => f.boxed = on,
+            LayoutMsg::Below(on) => f.below = on,
+            LayoutMsg::Header(t) => f.header = t,
+            LayoutMsg::Footer(t) => f.footer = t,
+            LayoutMsg::TitlePage(on) => f.title_page = on,
             LayoutMsg::Text(i, v) => d.texts[i] = v,
             LayoutMsg::Defaults => *f = LayoutFields::of(&if d.parts { corinzia_model::Layout::parts() } else { corinzia_model::Layout::default() }),
             LayoutMsg::Cancel => self.dialogs.layout = None,

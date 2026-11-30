@@ -70,7 +70,7 @@ fn sample() -> Project {
     p.lyricist = "Words: N.N.".into();
     p.arranger = "arr. X".into();
     p.copyright = "© 2026".into();
-    p.layout = Layout { page_width_mm: 215.9, page_height_mm: 279.4, landscape: true, staff_mm: 5.5, bars_per_system: 4, page_numbers: false, ..Layout::default() };
+    p.layout = Layout { page_width_mm: 215.9, page_height_mm: 279.4, landscape: true, staff_mm: 5.5, bars_per_system: 4, page_numbers: false, bar_numbers: BarNumbering::Every(5), bar_numbers_boxed: true, bar_numbers_below: true, header: "{title} · {part}".into(), footer: "{page}/{pages}".into(), title_page: true, ..Layout::default() };
     p.part_layout.spacing = 1.2;
     p.movements[0].cross = vec![(12, 1)];
     p.tracks[0].dynamics_cc = Some(11);

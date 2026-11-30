@@ -276,7 +276,7 @@ pub fn engrave(chant: &Chant, page: &ByzPage) -> Vec<DisplayList> {
     // The title and the mode signature, centred.
     if !chant.title.is_empty() {
         y += page.title_size;
-        pages[0].items.push(Item::Text { text: chant.title.clone(), at: pt(page.width / 2.0, y), size: page.title_size, italic: false, bold: true, anchor: 1, id: 0 });
+        pages[0].items.push(Item::Text { text: chant.title.clone(), at: pt(page.width / 2.0, y), size: page.title_size, italic: false, bold: true, anchor: 1, id: 0, angle: 0.0 });
         y += page.title_size * 0.6;
     }
     let mode: Vec<(u32, f32)> = mode_glyphs(&chant.mode)
@@ -338,7 +338,7 @@ pub fn engrave(chant: &Chant, page: &ByzPage) -> Vec<DisplayList> {
                 items.push(Item::Glyph { glyph: g.glyph, at: pt(x + b.glyph_x + g.x, baseline + g.y), scale: page.neume_scale, id: b.id });
             }
             if let Some((text, _)) = &b.lyric {
-                items.push(Item::Text { text: text.clone(), at: pt(x + (b.width - gap) / 2.0, lyric_y), size: page.lyric_size, italic: false, bold: false, anchor: 1, id: b.id });
+                items.push(Item::Text { text: text.clone(), at: pt(x + (b.width - gap) / 2.0, lyric_y), size: page.lyric_size, italic: false, bold: false, anchor: 1, id: b.id, angle: 0.0 });
             }
             spans.push((x, x + b.width - gap));
             x += b.width + extra;
@@ -362,7 +362,7 @@ pub fn engrave(chant: &Chant, page: &ByzPage) -> Vec<DisplayList> {
                     (spans[n].0 + spans[n].1) / 2.0 - nw / 2.0
                 });
                 let to = to.unwrap_or(end + 1.6);
-                items.push(Item::Text { text: "-".into(), at: pt((end + to) / 2.0, lyric_y), size: page.lyric_size, italic: false, bold: false, anchor: 1, id: 0 });
+                items.push(Item::Text { text: "-".into(), at: pt((end + to) / 2.0, lyric_y), size: page.lyric_size, italic: false, bold: false, anchor: 1, id: 0, angle: 0.0 });
             } else if let Some(m) = melisma_end.filter(|m| *m > end + 0.4) {
                 items.push(Item::line(end + 0.2, lyric_y, m, lyric_y, 0.12, 0));
             }

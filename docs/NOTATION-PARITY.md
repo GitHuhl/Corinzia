@@ -24,8 +24,7 @@ vertical spacing, line and page breaking, after LilyPond) is at
 publication quality for the notation it has, and its playback, mixing,
 scripting and the play-along go beyond the others. What keeps it from
 publishing is breadth: a number of everyday elements are missing
-(measure repeats, slash notation, frames and running headers, more bar-number options, figured
-bass) and
+(figured bass, Roman numerals, diagrams) and
 the house-style controls are few (one music font, fixed text styles, one
 staff size per layout). (Hidden empty staves, courtesy signatures and
 accidentals, common and cut time and the full set of clefs are now in.) The priority list is at the end.
@@ -78,8 +77,8 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Irregular / interchangeable / aggregate meters ("3/4 6/8") | yes | partly | — | no | |
 | Barlines: double, final, repeats | yes | yes | yes | partly | No dashed, dotted, tick or short barlines |
 | Repeats, voltas, D.C./D.S., coda, segno, Fine (played back) | yes | yes | yes | yes | |
-| Measure repeats (one, two, four bars), simile | yes | yes | — | no | |
-| Slash / rhythm notation | yes | yes | — | no | |
+| Measure repeats (one, two, four bars), simile | yes | yes | barline popover "%", "%2", "%4" | yes | The repeated bars keep a copy of the music, which plays; MusicXML `measure-repeat` |
+| Slash / rhythm notation | yes | yes | barline popover "slashes" | yes | A slash a beat; MusicXML `slash` |
 | Multi-bar rests (parts) | yes | yes | yes | yes | Not in the full score (optional elsewhere) |
 | Articulations (staccato, accent, tenuto, marcato, staccatissimo, fermata) | yes | yes | yes | yes | Fermata variants (short, long) missing |
 | Jazz articulations (scoop, fall, doit, plop, bend) | yes | yes | — | no | |
@@ -141,9 +140,9 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Different staff sizes per staff (small staves) | yes | yes | — | no | |
 | System and page breaks by hand | yes | yes | yes | yes | |
 | Hide empty staves (French score) | yes | yes | Layout → Hide empty staves | yes | From the second system; grand staves and cross-staff pairs hide together |
-| Frames: title page, text, picture, blank pages | yes | yes | — | no | |
-| Running headers and footers (title, page, part name) | yes | yes | page numbers, part name | partly | No editable headers/footers |
-| Bar numbers: every system, every n bars, every bar, boxed, under the staff | yes | yes | every system | partly | |
+| Frames: title page, text, picture, blank pages | yes | yes | title page | partly | A title page (Layout); no text, picture or blank frames |
+| Running headers and footers (title, page, part name) | yes | yes | Layout: header and footer | yes | {title}, {movement}, {composer}, {part}, {page}, {pages} |
+| Bar numbers: every system, every n bars, every bar, boxed, under the staff | yes | yes | Layout: bar numbers | yes | Separately for the score and the parts |
 | System dividers, system indents | yes | yes | — | no | |
 | Page turns for parts (finding rests) | yes (varies) | no | — | no | |
 
@@ -200,20 +199,17 @@ Done: hidden empty staves, courtesy key and time signatures at system
 ends, courtesy accidentals after the barline (and restated after ties),
 common and cut time, the missing clefs, trill lines, glissandi and
 tremolos between two notes, laissez vibrer ties, dashed cresc./dim. and
-rit./accel. lines, tremolo stroke counts and wavy glissandi. Next:
+rit./accel. lines, tremolo stroke counts and wavy glissandi, "gliss."
+along its line, measure repeats and slash notation, a title page,
+running headers and footers, and bar-number options. Next:
 
 1. **Courtesy accidentals' finer points**: between octaves, in
    parentheses, by hand.
-2. **"gliss." along its line** (needs text drawn at an angle).
-3. **Measure repeats and slash notation** (orchestral, commercial and
-   band parts).
-4. **Frames and headers/footers**: a title page, running headers, the
-   part name on every page.
-5. **Bar-number options** (every bar in parts, boxed, under the staff).
-6. **Manual offsets** for any element, saved with the score.
-7. **House style**: text styles, a second music font, saved styles; small
+2. **Frames**: text and picture frames, blank pages.
+3. **Manual offsets** for any element, saved with the score.
+4. **House style**: text styles, a second music font, saved styles; small
    staves and ossias.
-8. **Figured bass, Roman numerals (engraved), fretboard and harp
+5. **Figured bass, Roman numerals (engraved), fretboard and harp
     diagrams**; **SVG/PNG export**; **MIDI import**.
 
 (The play-along's analysis already names chords and numerals; engraving
