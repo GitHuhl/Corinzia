@@ -101,7 +101,7 @@ fn is_hit_target(codepoint: u32) -> bool {
     use corinzia_layout::font::Glyph::*;
     [NoteheadBlack, NoteheadHalf, NoteheadWhole, RestWhole, RestHalf, RestQuarter, Rest8th, Rest16th, Rest32nd, Rest64th]
         .iter()
-        .any(|g| g.codepoint() == codepoint)
+        .any(|g| g.codepoint() == codepoint & !corinzia_layout::font::FONT_FLAGS)
 }
 
 /// Where each page sits, in staff spaces: pages side by side (Panorama has one).
@@ -302,6 +302,8 @@ pub fn context_target(pages: &[DisplayList], origins: &[Vector], at: Point) -> O
                     ((local.x - (r[0] + r[2]) / 2.0).abs(), ContextTarget::Tempo(ids::as_tempo(*id).unwrap_or(0)))
                 }
                 Item::Glyph { glyph, id, .. } if *id == 0 || ids::as_meter(*id).is_some() => {
+                    // (Whatever the music font: its bits aside.)
+                    let glyph = &(*glyph & !corinzia_layout::font::FONT_FLAGS);
                     let kind = if *id == 0 && clefs.contains(glyph) {
                         ContextTarget::Clef
                     } else if *id == 0 && keys.contains(glyph) {
@@ -467,6 +469,8 @@ pub struct Interaction {
     right_press: Option<Point>,
     /// The pointer over the canvas (for the note-input shadow).
     hover: Option<Point>,
+    /// Fingers on a touchscreen (two pinch to zoom and pan).
+    fingers: Vec<(iced::touch::Finger, Point)>,
 }
 
 impl ScoreView<'_> {
@@ -588,16 +592,57 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                     mouse::ScrollDelta::Lines { x, y } => (x * 40.0, y * 40.0),
                     mouse::ScrollDelta::Pixels { x, y } => (*x, *y),
                 };
-                // Ctrl+wheel zooms around the cursor; the wheel alone scrolls
-                // (down the pages, or through time in Panorama); Shift+wheel sideways.
+                // Ctrl+wheel (and a pinch the system sends as one) zooms
+                // around the cursor. A touchpad scrolls both ways; a wheel
+                // scrolls down the pages, and in Panorama through time
+                // unless the strip is taller than the view; Shift+wheel
+                // sideways.
+                let touchpad = matches!(delta, mouse::ScrollDelta::Pixels { .. });
+                let tall = self.pages.first().is_some_and(|pg| pg.height * self.scale() > bounds.height);
                 let ev = if state.modifiers.control() {
                     ViewEvent::Zoom { factor: (1.0f32 + dy / 400.0).clamp(0.5, 2.0), around: p }
-                } else if self.vertical && !state.modifiers.shift() {
+                } else if state.modifiers.shift() {
+                    ViewEvent::Pan(Vector::new(dy + dx, 0.0))
+                } else if self.vertical || touchpad || tall {
                     ViewEvent::Pan(Vector::new(dx, dy))
                 } else {
                     ViewEvent::Pan(Vector::new(dy + dx, 0.0))
                 };
                 Some(canvas::Action::publish(ev).and_capture())
+            }
+            // Two fingers: the gap between them zooms, their middle pans.
+            Event::Touch(t) => {
+                use iced::touch::Event as T;
+                match t {
+                    T::FingerPressed { id, position } => {
+                        state.fingers.retain(|f| f.0 != *id);
+                        state.fingers.push((*id, *position));
+                        None
+                    }
+                    T::FingerLifted { id, .. } | T::FingerLost { id, .. } => {
+                        state.fingers.retain(|f| f.0 != *id);
+                        None
+                    }
+                    T::FingerMoved { id, position } => {
+                        if state.fingers.len() < 2 {
+                            if let Some(f) = state.fingers.iter_mut().find(|f| f.0 == *id) {
+                                f.1 = *position;
+                            }
+                            return None;
+                        }
+                        let before = (state.fingers[0].1, state.fingers[1].1);
+                        if let Some(f) = state.fingers.iter_mut().find(|f| f.0 == *id) {
+                            f.1 = *position;
+                        }
+                        let after = (state.fingers[0].1, state.fingers[1].1);
+                        let gap = |(a, b): (Point, Point)| a.distance(b).max(1.0);
+                        let mid = |(a, b): (Point, Point)| Point::new((a.x + b.x) / 2.0 - bounds.x, (a.y + b.y) / 2.0 - bounds.y);
+                        let (m0, m1) = (mid(before), mid(after));
+                        let factor = gap(after) / gap(before);
+                        let ev = if (factor - 1.0).abs() > 0.002 { ViewEvent::Zoom { factor: factor.clamp(0.5, 2.0), around: m1 } } else { ViewEvent::Pan(Vector::new(m1.x - m0.x, m1.y - m0.y)) };
+                        Some(canvas::Action::publish(ev).and_capture())
+                    }
+                }
             }
             Event::Keyboard(iced::keyboard::Event::ModifiersChanged(m)) => {
                 state.modifiers = *m;

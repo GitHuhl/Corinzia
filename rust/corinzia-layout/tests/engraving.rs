@@ -1735,3 +1735,28 @@ fn small_staves_shrink_about_their_columns_and_an_ossia_shows_only_its_bars() {
     preview("small-staff", &b);
     preview("ossia", &l);
 }
+
+#[test]
+fn ledger_lines_are_centred_on_every_fonts_heads() {
+    use corinzia_layout::font::{Font, MusicFont};
+    let s = score(&[("treble", &["<a'' c'''>1 c'4 a''4 c'''2"])], (4, 4), 0);
+    for f in MusicFont::ALL {
+        let l = layout_line(&s, &Options { music_font: f, ..Options::default() });
+        let font = Font::get(f);
+        let top = l.staves[0].top;
+        let heads: Vec<[f32; 4]> = l.items.iter().filter(|i| matches!(i, Item::Glyph { at, .. } if at.y < top - 0.2 || at.y > top + 4.2)).filter(|i| matches!(i, Item::Glyph { id, .. } if *id != 0)).map(|i| i.bounds(font)).collect();
+        let ledgers: Vec<(f32, f32, f32)> = l.items.iter().filter_map(|i| match i { Item::Line { from, to, .. } if (from.y - to.y).abs() < 1e-4 && (to.x - from.x) < 4.0 && (from.y < top - 0.1 || from.y > top + 4.1) => Some((from.x, to.x, from.y)), _ => None }).collect();
+        assert!(!ledgers.is_empty(), "{f:?}");
+        let mut checked = 0;
+        for (x0, x1, y) in &ledgers {
+            // The head on (or next to) it: centred under the line, inside it.
+            let h = heads.iter().filter(|h| h[0] < *x1 && h[2] > *x0 && (y - (h[1] + h[3]) / 2.0).abs() < 1.1).min_by(|a, b| (y - (a[1] + a[3]) / 2.0).abs().total_cmp(&(y - (b[1] + b[3]) / 2.0).abs()));
+            let Some(h) = h else { continue };
+            let (lc, hc) = ((x0 + x1) / 2.0, (h[0] + h[2]) / 2.0);
+            assert!((lc - hc).abs() < 0.08, "{f:?}: line {x0}..{x1} centre {lc}, head {}..{} centre {hc}", h[0], h[2]);
+            assert!(*x0 < h[0] && *x1 > h[2], "{f:?}: the line reaches past the head");
+            checked += 1;
+        }
+        assert!(checked >= 3, "{f:?}: {checked} ledger lines checked");
+    }
+}

@@ -1047,3 +1047,20 @@ fn small_staves_and_ossias_leave_barlines_and_slurs_alone() {
     }
     assert!(checked > 0);
 }
+
+/// With another music font, a time signature still answers a right-click.
+#[test]
+fn time_signatures_answer_right_clicks_in_every_music_font() {
+    use corinzia_layout::font::MusicFont;
+    for f in MusicFont::ALL {
+        let mut p = demo::project();
+        p.layout.music_font = f.name().into();
+        let a = App::new(p, None, View::Page, String::new());
+        let origins = score_view::page_origins(&a.score.pages, true);
+        let font = corinzia_layout::font::Font::bravura();
+        let digit = a.score.pages[0].items.iter().find(|i| matches!(i, Item::Glyph { id, .. } if corinzia_score::score::ids::as_meter(*id).is_some())).expect("a time signature");
+        let r = digit.bounds(font);
+        let at = iced::Point::new(origins[0].x + (r[0] + r[2]) / 2.0, origins[0].y + (r[1] + r[3]) / 2.0);
+        assert!(matches!(score_view::context_target(&a.score.pages, &origins, at), Some(score_view::ContextTarget::Time(_))), "{f:?}");
+    }
+}
