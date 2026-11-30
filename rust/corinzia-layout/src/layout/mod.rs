@@ -421,6 +421,7 @@ impl<'a> Engraver<'a> {
                 st.part = self.orig.get(st.part).copied().unwrap_or(st.part);
             }
         }
+        self.shrink_small_staves();
         // Glyphs the chosen music font has are drawn in it.
         self.font.mark(&mut self.out.items);
         self.font.mark(&mut self.out.signposts);
@@ -649,5 +650,147 @@ mod tests {
         // Shorter than the shortest: linear (half the ratio below, not a whole increment).
         let sixteenth = ideal_space(Frac::new(1, 16), s);
         assert!((sixteenth - 1.2 * 1.5).abs() < 1e-4, "{sixteenth}");
+    }
+}
+
+impl<'a> Engraver<'a> {
+    /// Small staves (and ossias), engraved full size, drawn smaller: every
+    /// point in a small staff's band moves towards its middle line by the
+    /// staff's scale, and towards the column (note) it belongs to, so the
+    /// staff keeps the system's columns; glyphs, text and strokes shrink
+    /// alike. An ossia keeps only the bars it has notes in.
+    fn shrink_small_staves(&mut self) {
+        let n = self.score.parts.len();
+        if self.score.parts.iter().all(|p| p.scale >= 0.999 && !p.ossia) {
+            return;
+        }
+        let tops: Vec<f32> = (0..n).map(|p| self.top(p)).collect();
+        // Each staff's band: halfway to its neighbours.
+        let band = |y: f32| -> usize {
+            (0..n).find(|&p| p + 1 == n || y < (tops[p] + 4.0 + tops[p + 1]) / 2.0).unwrap_or(0)
+        };
+        let scale: Vec<f32> = self.score.parts.iter().map(|p| p.scale.clamp(0.4, 1.0)).collect();
+        // A note's items (by id) keep to its column; others (barlines,
+        // slurs, the staff's start) shrink in place.
+        let mut columns: Vec<Vec<f32>> = vec![vec![]; n];
+        let mut own: std::collections::HashSet<u64> = Default::default();
+        for note in &self.notes {
+            if note.part < n && scale[note.part] < 0.999 {
+                columns[note.part].push(note.x);
+                own.insert(note.id);
+                own.extend(note.heads.iter().map(|h| h.id));
+            }
+        }
+        // An ossia's bars: those it has notes in, as x ranges.
+        let mut keep: Vec<Option<Vec<(f32, f32)>>> = vec![None; n];
+        for p in (0..n).filter(|&p| self.score.parts[p].ossia) {
+            let mut ranges: Vec<(f32, f32)> = Vec::new();
+            for (mi, m) in self.ms.iter().enumerate() {
+                if self.notes.iter().any(|x| x.part == p && x.measure == mi && !x.rest) {
+                    match ranges.last_mut() {
+                        Some(r) if (r.1 - m.x0).abs() < 0.01 => r.1 = m.x1,
+                        _ => ranges.push((m.x0, m.x1)),
+                    }
+                }
+            }
+            keep[p] = Some(ranges);
+        }
+        // A point moved within staff `p`'s band: towards its middle line,
+        // and (a note's item) towards its column `c`.
+        let within = |p: usize, x: f32, y: f32, c: f32| -> (f32, f32) {
+            let s = scale[p];
+            if s >= 0.999 {
+                return (x, y);
+            }
+            let mid = tops[p] + 2.0;
+            (c + (x - c) * s, mid + (y - mid) * s)
+        };
+        let column = |p: usize, x: f32, id: u64| -> f32 {
+            if own.contains(&id) { columns[p].iter().copied().filter(|c| (x - c).abs() < 2.5).min_by(|a, b| (x - a).abs().total_cmp(&(x - b).abs())).unwrap_or(x) } else { x }
+        };
+        let moved = |x: f32, y: f32, id: u64| -> (f32, f32) {
+            let p = band(y);
+            within(p, x, y, column(p, x, id))
+        };
+        let shown = |x: f32, y: f32| -> bool {
+            let p = band(y);
+            keep[p].as_ref().is_none_or(|r| r.iter().any(|(a, b)| x >= a - 0.05 && x <= b + 0.05))
+        };
+        let transform = |item: Item| -> Option<Item> {
+            let k = |y: f32| scale[band(y)];
+            Some(match item {
+                Item::Glyph { glyph, at, scale: sc, id } => {
+                    if !shown(at.x, at.y) {
+                        return None;
+                    }
+                    let s = k(at.y);
+                    let (x, y) = moved(at.x, at.y, id);
+                    Item::Glyph { glyph, at: pt(x, y), scale: sc * s, id }
+                }
+                Item::Text { text, at, size, italic, bold, anchor, id, angle } => {
+                    if !shown(at.x, at.y) {
+                        return None;
+                    }
+                    let s = k(at.y);
+                    let (x, y) = moved(at.x, at.y, id);
+                    Item::Text { text, at: pt(x, y), size: size * s, italic, bold, anchor, id, angle }
+                }
+                Item::Line { from, to, width, id } => {
+                    if !shown(from.x, from.y) || !shown(to.x, to.y) {
+                        return None;
+                    }
+                    let s = k(from.y).min(k(to.y));
+                    let (pa, pb) = (band(from.y), band(to.y));
+                    let (a, b) = if pa == pb {
+                        // An upright line (a stem) keeps upright; others take
+                        // each end's column.
+                        let ca = column(pa, from.x, id);
+                        let cb = if (from.x - to.x).abs() < 0.01 { ca } else { column(pa, to.x, id) };
+                        (within(pa, from.x, from.y, ca), within(pa, to.x, to.y, cb))
+                    } else {
+                        // Across staves (a barline): each end in its own, in place.
+                        (within(pa, from.x, from.y, from.x), within(pb, to.x, to.y, to.x))
+                    };
+                    Item::Line { from: pt(a.0, a.1), to: pt(b.0, b.1), width: width * s, id }
+                }
+                Item::Quad { p, id } => {
+                    if !p.iter().all(|q| shown(q.x, q.y)) {
+                        return None;
+                    }
+                    // All its corners in the band (and column) of its first.
+                    let b = band(p[0].y);
+                    let c = column(b, p[0].x, id);
+                    let c2 = column(b, p[1].x, id);
+                    Item::Quad { p: p.map(|q| { let cc = if (q.x - c).abs() <= (q.x - c2).abs() { c } else { c2 }; let (x, y) = within(b, q.x, q.y, cc); pt(x, y) }), id }
+                }
+                Item::Crescent { from, c1, c2, to, d1, d2, id } => {
+                    if !shown(from.x, from.y) || !shown(to.x, to.y) {
+                        return None;
+                    }
+                    // A tie or slur keeps its shape: all of it in the band of
+                    // its start, each end (and its side's controls) by its column.
+                    let b = band(from.y);
+                    let (ca, cb) = (column(b, from.x, id), column(band(to.y), to.x, id));
+                    let mid_x = (from.x + to.x) / 2.0;
+                    let m = |q: crate::display::Point| { let (x, y) = within(b, q.x, q.y, if q.x <= mid_x { ca } else { cb }); pt(x, y) };
+                    Item::Crescent { from: m(from), c1: m(c1), c2: m(c2), to: m(to), d1: m(d1), d2: m(d2), id }
+                }
+            })
+        };
+        self.out.items = std::mem::take(&mut self.out.items).into_iter().filter_map(transform).collect();
+        self.out.signposts = std::mem::take(&mut self.out.signposts).into_iter().filter_map(transform).collect();
+        // The staves themselves: smaller, an ossia in its pieces.
+        let mut staves = Vec::new();
+        for st in std::mem::take(&mut self.out.staves) {
+            let p = st.part.min(n - 1);
+            let s = scale[p];
+            let mid = tops[p] + 2.0;
+            let base = StaffGeom { top: mid - 2.0 * s, space: s, line_width: st.line_width * s.max(0.8), ..st };
+            match &keep[p] {
+                Some(ranges) => staves.extend(ranges.iter().map(|&(a, b)| StaffGeom { left: a.max(st.left), right: b.min(st.right), ..base.clone() })),
+                None => staves.push(base),
+            }
+        }
+        self.out.staves = staves;
     }
 }

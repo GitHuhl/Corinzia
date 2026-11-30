@@ -39,8 +39,7 @@ fn movement(length: F, events: Vec<Event>) -> Movement {
             texts: vec![],
             chords: vec![],
             lines: vec![],
-            voices: vec![Voice { id: 5, index: 1, events: Arc::new(events), tuplets: vec![] }],
-        }],
+            voices: vec![Voice { id: 5, index: 1, events: Arc::new(events), tuplets: vec![] }], size: 1.0, ossia: false }],
     }
 }
 

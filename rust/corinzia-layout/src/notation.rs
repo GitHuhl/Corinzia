@@ -308,6 +308,8 @@ pub fn score(staves: &[(&str, &[&str])], meter: (i64, i64), fifths: i32) -> Scor
             lines: vec![],
             transposition: (0, 0),
             audio: false,
+            scale: 1.0,
+            ossia: false,
             voices: voices
                 .iter()
                 .enumerate()

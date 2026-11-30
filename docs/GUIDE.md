@@ -340,6 +340,12 @@ the output), automation playback and saving plugin settings.
   "^-v|v--^"). Each goes where the caret or the selected note is; double-
   click to retype, empty removes. Transposing leaves numerals and figures
   as they are.
+* **Small staves and ossias** (Structure → Staves): Small staff draws
+  the selected staff at three quarters size, on the same columns as the
+  others. Ossia above adds a small staff over the selected one, drawn only
+  over the bars you write in it and not played (with a passage selected,
+  that passage is copied in to start from); Remove ossia takes it away.
+  Commands: `staff small`, `ossia add`, `ossia remove`.
 * **Frames** (Structure → Page): a text frame (lines split by "|";
   double-click it to retype, empty removes it), a picture (PNG or JPEG,
   kept inside the project, 40 mm tall unless the page is narrower) or a

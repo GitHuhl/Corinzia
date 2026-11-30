@@ -173,6 +173,21 @@ impl App {
                 self.sync();
                 Value::Null
             }
+            // staff small · ossia add · ossia remove (the selected staff, or the caret's)
+            "staff" if arg(0) == "small" => {
+                self.editor.toggle_small_staff()?;
+                self.sync();
+                Value::Null
+            }
+            "ossia" => {
+                match arg(0) {
+                    "add" => self.editor.add_ossia()?,
+                    "remove" => self.editor.remove_ossia()?,
+                    _ => return Err("ossia add | ossia remove".into()),
+                }
+                self.sync();
+                Value::Null
+            }
             "keypad" => match arg(0) {
                 "on" | "off" if (arg(0) == "on") != self.prefs.keypad => self.run_action(Action::Keypad),
                 "on" | "off" => Value::Null,

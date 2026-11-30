@@ -44,8 +44,7 @@ fn sample() -> Project {
             texts: vec![TextItem { id: 25, at: Frac::ZERO, text: "dolce".into(), kind: TextKind::Expression, shown: Shown::Parts }],
             chords: vec![ChordSymbol { id: 77, at: Frac::new(1, 4), text: "F♯m7♭5/E".into(), kind: SymbolKind::Fret }],
             lines: vec![LineSpan { id: 40, from: Frac::ZERO, to: Frac::int(1), kind: LineKind::Octave(1) }],
-            voices: vec![Voice { id: 26, index: 1, events: Arc::new(events), tuplets: vec![Tuplet { start: Frac::int(5), length: Frac::new(1, 4), actual: 3, normal: 2 }] }],
-        },
+            voices: vec![Voice { id: 26, index: 1, events: Arc::new(events), tuplets: vec![Tuplet { start: Frac::int(5), length: Frac::new(1, 4), actual: 3, normal: 2 }] }], size: 1.0, ossia: false },
         // The same player's second staff (a grand staff): its own clef, pedal and voice.
         Lane {
             player: 2,
@@ -54,8 +53,7 @@ fn sample() -> Project {
             texts: vec![],
             chords: vec![],
             lines: vec![LineSpan { id: 43, from: Frac::ZERO, to: Frac::int(2), kind: LineKind::Pedal }],
-            voices: vec![Voice { id: 44, index: 1, events: Arc::new(vec![]), tuplets: vec![] }],
-        }], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
+            voices: vec![Voice { id: 44, index: 1, events: Arc::new(vec![]), tuplets: vec![] }], size: 1.0, ossia: false }], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
     });
     p.instruments[0].drums = vec![DrumSound { name: "Snare drum".into(), position: Pitch { step: 0, alter: 0, octave: 5 }, key: 38, head: Notehead::X }];
     p.instruments[0].tuning = GUITAR_TUNING.to_vec();

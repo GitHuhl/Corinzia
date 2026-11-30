@@ -289,6 +289,16 @@ impl App {
                 self.score.engraved = None;
             }
             Action::Help => self.dialogs.help = !self.dialogs.help,
+            Action::SmallStaff | Action::AddOssia | Action::RemoveOssia => {
+                let r = match a {
+                    Action::SmallStaff => ed.toggle_small_staff(),
+                    Action::AddOssia => ed.add_ossia(),
+                    _ => ed.remove_ossia(),
+                };
+                if let Err(e) = r {
+                    ed.status = e;
+                }
+            }
             Action::PictureFrame => return self.pick_file_for(browser::Purpose::Picture, false),
             Action::BlankPage => {
                 if let Err(e) = ed.add_blank_page() {

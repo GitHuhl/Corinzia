@@ -967,3 +967,83 @@ fn figures_numerals_diagrams_and_harp_pedals_from_their_popovers() {
     let items: Vec<&Item> = a.score.pages.iter().flat_map(|p| p.items.iter()).collect();
     assert!(items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "V")));
 }
+
+/// A small staff; an ossia over a passage (its music copied in), drawn
+/// only over that passage, not played, saved and removed.
+#[test]
+fn small_staves_and_ossias() {
+    let mut a = app(View::Page);
+    let lanes = a.editor.movement().unwrap().lanes.len();
+    a.editor.select_bars(1, 1, 1..=1).unwrap();
+    a.editor.toggle_small_staff().unwrap();
+    assert_eq!(a.editor.movement().unwrap().lanes[1].size, 0.75);
+    a.sync();
+    assert!(a.score.pages[0].staves.iter().any(|s| (s.space - 0.75).abs() < 1e-6));
+    // An ossia over bar 2 of the first staff.
+    a.editor.select_bars(2, 2, 0..=0).unwrap();
+    a.editor.add_ossia().unwrap();
+    a.sync();
+    let m = a.editor.movement().unwrap();
+    assert_eq!(m.lanes.len(), lanes + 1);
+    assert!(m.lanes[0].ossia && !m.lanes[1].ossia);
+    let starts = corinzia_edit::bar_starts(m);
+    let notes = |li: usize| m.lanes[li].voices.iter().flat_map(|v| v.events.iter()).filter(|e| !e.is_rest() && e.start >= starts[1] && e.start < starts[2]).map(|e| e.heads.iter().map(|h| h.pitch).collect::<Vec<_>>()).collect::<Vec<_>>();
+    assert_eq!(notes(0), notes(1), "bar 2 copied into the ossia");
+    // Drawn over bar 2 only: a short staff on the first system.
+    let p = &a.score.pages[0];
+    let first_system: Vec<_> = p.staves.iter().filter(|s| s.system == 0).collect();
+    let short = first_system.iter().filter(|s| s.right - s.left < first_system.iter().map(|x| x.right - x.left).fold(0.0, f32::max) * 0.6).count();
+    assert_eq!(short, 1, "{first_system:?}");
+    // Not played: the notes of bar 2 sound once.
+    let perf = corinzia_perform::perform(a.editor.movement().unwrap());
+    let q2 = corinzia_edit::bar_starts(a.editor.movement().unwrap())[1];
+    let start_q = q2.num as f64 * 4.0 / q2.den as f64;
+    let ossia_ids: Vec<u64> = a.editor.movement().unwrap().lanes[0].voices.iter().flat_map(|v| v.events.iter()).flat_map(|e| e.heads.iter().map(|h| h.id)).collect();
+    assert!(perf.notes.iter().all(|n| !ossia_ids.contains(&n.element)), "the ossia is silent (from {start_q})");
+    // Saved and loaded with the project.
+    let dir = std::env::temp_dir().join(format!("corinzia-ossia-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("o.project");
+    corinzia_model::store::save(&a.editor.project, &path).unwrap();
+    let back = corinzia_model::store::load(&path).unwrap();
+    assert!(back.movements[0].lanes[0].ossia && (back.movements[0].lanes[2].size - 0.75).abs() < 1e-6);
+    let _ = std::fs::remove_dir_all(&dir);
+    // Removed again.
+    a.editor.caret_lane = 0;
+    a.editor.clear_selection();
+    a.editor.remove_ossia().unwrap();
+    assert_eq!(a.editor.movement().unwrap().lanes.len(), lanes);
+}
+
+/// With a small staff and an ossia in the orchestra, barlines stay upright
+/// and slurs on full-size staves keep their thickness.
+#[test]
+fn small_staves_and_ossias_leave_barlines_and_slurs_alone() {
+    let thickness = |a: &App| -> std::collections::HashMap<u64, f32> {
+        a.score.pages[0].items.iter().filter_map(|i| match i { Item::Crescent { c1, d1, id, .. } => Some((*id, (c1.y - d1.y).abs())), _ => None }).collect()
+    };
+    let plain = App::new(demo::orchestra(), None, View::Page, String::new());
+    let mut a = App::new(demo::orchestra(), None, View::Page, String::new());
+    a.editor.select_bars(1, 1, 2..=2).unwrap();
+    a.editor.toggle_small_staff().unwrap();
+    a.editor.select_bars(2, 3, 9..=9).unwrap();
+    a.editor.add_ossia().unwrap();
+    a.sync();
+    for i in &a.score.pages[0].items {
+        if let Item::Line { from, to, id: 0, .. } = i {
+            if (to.y - from.y).abs() > 3.0 {
+                assert!((from.x - to.x).abs() < 0.01, "a barline bent: {from:?} {to:?}");
+            }
+        }
+    }
+    let (before, after) = (thickness(&plain), thickness(&a));
+    let violin_slurs: Vec<u64> = a.editor.movement().unwrap().slurs.iter().map(|s| s.id).collect();
+    let mut checked = 0;
+    for id in violin_slurs {
+        if let (Some(b), Some(t)) = (before.get(&id), after.get(&id)) {
+            assert!((b - t).abs() < 0.05, "slur {id}: {b} then {t}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}

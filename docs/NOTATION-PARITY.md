@@ -23,8 +23,7 @@ Corinzia's engraving core (spacing, beams, slurs and ties, collisions,
 vertical spacing, line and page breaking, after LilyPond) is at
 publication quality for the notation it has, and its playback, mixing,
 scripting and the play-along go beyond the others. What keeps it from
-publishing is mostly finish: manual offsets for any element, small
-staves and ossias, and saved house styles. (Hidden empty staves, courtesy signatures and
+publishing is mostly finish: manual offsets for any element and saved house styles. (Hidden empty staves, courtesy signatures and
 accidentals, common and cut time and the full set of clefs are now in.) The priority list is at the end.
 
 ## Score setup and instruments
@@ -37,7 +36,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Doublings and mid-staff instrument changes | yes | yes | Shift+I | yes | Name above the staff, clef and track follow |
 | Player / instrument model (one player, several instruments) | yes | partly | `Player` with instruments | yes | |
 | Staff types: grand staff, one-line, tablature, percussion | yes | yes | yes | yes | One-line staves for percussion are not offered (percussion uses five lines) |
-| Ossia staves | yes | partly | — | no | |
+| Ossia staves | yes | partly | Structure → Ossia above | yes | Small, over the bars written in it only, not played; a selected passage is copied in |
 | Divisi (a staff splitting and joining) | yes (varies) | partly | — | no | Only by separate staves |
 | Brackets, braces, sub-brackets, barlines through groups | yes | yes | family brackets, braces | partly | No sub-brackets; barline grouping not chosen by hand |
 | Staff names full/short, editable | yes | yes | yes | yes | |
@@ -135,7 +134,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 |---|---|---|---|---|---|
 | Page size, orientation, margins, staff size | yes | yes | yes | yes | |
 | Separate layouts for score and parts | yes | yes | yes | yes | |
-| Different staff sizes per staff (small staves) | yes | yes | — | no | |
+| Different staff sizes per staff (small staves) | yes | yes | Structure → Small staff | yes | Three quarters size, on the system's columns |
 | System and page breaks by hand | yes | yes | yes | yes | |
 | Hide empty staves (French score) | yes | yes | Layout → Hide empty staves | yes | From the second system; grand staves and cross-staff pairs hide together |
 | Frames: title page, text, picture, blank pages | yes | yes | Structure → Page | yes | Text frames (retyped by double-click), PNG/JPEG pictures kept in the project, blank pages; a title page in Layout |
@@ -206,5 +205,5 @@ bass, Roman numerals, fretboard and harp pedal diagrams. Next:
 1. **Courtesy accidentals' finer points**: between octaves, in
    parentheses, by hand.
 2. **Manual offsets** for any element, saved with the score.
-3. **House style**: saved styles; small staves and ossias.
+3. **House style**: saved styles shared between scores.
 4. **SVG/PNG export**; **MIDI import**.

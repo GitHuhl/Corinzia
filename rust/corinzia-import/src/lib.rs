@@ -1502,7 +1502,7 @@ fn finish_staff(mut s: StaffMusic, player: Id, inst: Id, length: Frac, p: &mut P
     let clefs = s.clefs.into_iter().map(|(at, clef)| ClefChange { id: p.allocate_id(), at, clef }).collect();
     let texts = s.texts.into_iter().map(|(at, text, above)| TextItem { id: p.allocate_id(), at, text, kind: if above { TextKind::Technique } else { TextKind::Expression }, shown: Shown::Both }).collect();
     let chords = s.chords.into_iter().map(|(at, text, kind)| ChordSymbol { id: p.allocate_id(), at, text, kind }).collect();
-    Lane { player, changes: vec![InstrumentChange { id: change, at: Frac::ZERO, instrument: inst }], clefs, texts, chords, lines: s.lines, voices: lane_voices }
+    Lane { player, changes: vec![InstrumentChange { id: change, at: Frac::ZERO, instrument: inst }], clefs, texts, chords, lines: s.lines, voices: lane_voices, size: 1.0, ossia: false }
 }
 
 fn rest(p: &mut Project, start: Frac, duration: Frac) -> Event {
