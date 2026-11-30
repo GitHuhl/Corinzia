@@ -1481,7 +1481,7 @@ fn let_ring_ties_cresc_in_words_and_rit_lines() {
 fn tremolo_strokes_whole_note_tremolos_and_wavy_glissandi() {
     use corinzia_score::score::{art, span};
     // g'4 (one stroke) g'4 (two) c'4 e'4 (a pair, two strokes) | c''1 (three, no stem) | g'2 (wavy gliss) c''2
-    let mut s = score(&[("treble", &["g'4 g'4 c'4 e'4 c''1 g'2 c''2"])], (4, 4), 0);
+    let mut s = score(&[("treble", &["g'4 g'4 c'4 e'4 c''1 g'2 c''2 d'1 g'1"])], (4, 4), 0);
     let evs = &mut s.parts[0].voices[0].events;
     evs[0].art |= art::TREMOLO;
     evs[0].spans |= span::strokes_bits(1);
@@ -1493,6 +1493,8 @@ fn tremolo_strokes_whole_note_tremolos_and_wavy_glissandi() {
     evs[4].art |= art::TREMOLO;
     let gliss_id = evs[5].id;
     evs[5].spans |= span::GLISS | span::WAVY;
+    let long_id = evs[7].id;
+    evs[7].spans |= span::GLISS;
     let l = layout_line(&s, &Options::default());
     assert_eq!(glyphs(&l, Glyph::Tremolo1).len(), 1);
     assert_eq!(glyphs(&l, Glyph::Tremolo2).len(), 1);
@@ -1508,5 +1510,13 @@ fn tremolo_strokes_whole_note_tremolos_and_wavy_glissandi() {
     let segs: Vec<(f32, f32, f32, f32)> = l.items.iter().filter_map(|i| match i { Item::Line { from, to, id, .. } if *id == gliss_id => Some((from.x, from.y, to.x, to.y)), _ => None }).collect();
     assert!(segs.len() >= 12, "{}", segs.len());
     assert!(segs.last().unwrap().3 < segs[0].1, "rising");
+    // "gliss." along the long one (d' to g'): turned up with it, above it.
+    let words = |id: u64| l.items.iter().filter_map(|i| match i { Item::Text { text, at, angle, id: t, .. } if *t == id && text == "gliss." => Some((at.x, at.y, *angle)), _ => None }).collect::<Vec<_>>();
+    let w = words(long_id);
+    assert_eq!(w.len(), 1);
+    assert!(w[0].2 < -0.05 && w[0].2 > -1.2, "rising: {}", w[0].2);
+    let line = l.items.iter().find_map(|i| match i { Item::Line { from, to, id, .. } if *id == long_id && to.x - from.x > 1.0 => Some((from.y + to.y) / 2.0), _ => None }).unwrap();
+    assert!(w[0].1 < line, "above the line");
+    assert!(words(gliss_id).len() <= 1);
     preview("tremolo-strokes-wavy-gliss", &l);
 }

@@ -257,7 +257,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     // The header, as LilyPond sets it: the title centred and bold, the
     // movement as a subtitle, the composer flush right below them.
     let (title, subtitle) = if score.work_title.is_empty() { (&score.title, None) } else { (&score.work_title, Some(&score.title).filter(|t| !t.is_empty())) };
-    let text = |s: &str, x: f32, y: f32, size: f32, bold: bool, anchor: u8, id: u64| Item::Text { text: s.to_string(), at: pt(x, y), size, italic: false, bold, anchor, id };
+    let text = |s: &str, x: f32, y: f32, size: f32, bold: bool, anchor: u8, id: u64| Item::Text { text: s.to_string(), at: pt(x, y), size, italic: false, bold, anchor, id, angle: 0.0 };
     let title_id = if score.work_title.is_empty() { ids::MOVEMENT_TITLE } else { ids::PROJECT_TITLE };
     if !title.is_empty() {
         cur.items.push(text(title, page.width / 2.0, y + 3.0, 3.2, true, 1, title_id));
@@ -461,14 +461,14 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
             continue;
         }
         let (x, anchor) = if n.is_multiple_of(2) { (page.margin_x, 0) } else { (page.width - page.margin_x, 2) };
-        p.items.push(Item::Text { text: n.to_string(), at: pt(x, page.margin_y * 0.6), size: 2.0, italic: false, bold: false, anchor, id: 0 });
+        p.items.push(Item::Text { text: n.to_string(), at: pt(x, page.margin_y * 0.6), size: 2.0, italic: false, bold: false, anchor, id: 0, angle: 0.0 });
         if !running.is_empty() {
-            p.items.push(Item::Text { text: running.clone(), at: pt(page.width / 2.0, page.margin_y * 0.6), size: 1.8, italic: true, bold: false, anchor: 1, id: 0 });
+            p.items.push(Item::Text { text: running.clone(), at: pt(page.width / 2.0, page.margin_y * 0.6), size: 1.8, italic: true, bold: false, anchor: 1, id: 0, angle: 0.0 });
         }
     }
     // The copyright at the foot of the first page.
     if let (Some(p), false, 1) = (pages.first_mut(), score.copyright.is_empty(), page.first_page) {
-        p.items.push(Item::Text { text: score.copyright.clone(), at: pt(page.width / 2.0, page.height - page.margin_y * 0.45), size: 1.6, italic: false, bold: false, anchor: 1, id: ids::COPYRIGHT });
+        p.items.push(Item::Text { text: score.copyright.clone(), at: pt(page.width / 2.0, page.height - page.margin_y * 0.45), size: 1.6, italic: false, bold: false, anchor: 1, id: ids::COPYRIGHT, angle: 0.0 });
     }
     pages
 }

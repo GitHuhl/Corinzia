@@ -489,7 +489,7 @@ impl<'a> Engraver<'a> {
                 self.push(Item::glyph(clef, left + 1.0, (tab_top + line_y(0)) / 2.0, 0));
             }
             for (fret, x, y, id) in frets {
-                self.push(Item::Text { text: fret.to_string(), at: pt(x, y + 0.55), size: FRET_SIZE, italic: false, bold: false, anchor: 1, id });
+                self.push(Item::Text { text: fret.to_string(), at: pt(x, y + 0.55), size: FRET_SIZE, italic: false, bold: false, anchor: 1, id, angle: 0.0 });
             }
         }
     }

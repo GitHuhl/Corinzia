@@ -242,6 +242,9 @@ impl<'a> Engraver<'a> {
                             if dx > 0.5 {
                                 let t = (0.25 / (dx * dx + dy * dy).sqrt()).min(0.2);
                                 self.gliss_line(right + dx * t, ya + dy * t, left - dx * t, yb - dy * t, n.wavy, n.id);
+                                if k == 0 {
+                                    self.gliss_words(right, ya, left, yb, n.id);
+                                }
                             }
                         }
                     }
@@ -258,6 +261,22 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
+    }
+
+    /// "gliss." along a glissando's line, just above it, where it fits.
+    fn gliss_words(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, id: u64) {
+        const SIZE: f32 = 1.4;
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let len = (dx * dx + dy * dy).sqrt();
+        let w = crate::display::text_width("gliss.", SIZE, false);
+        if len < w + 1.5 {
+            return;
+        }
+        let (ux, uy) = (dx / len, dy / len);
+        // Centred along the line, lifted off it (the normal pointing up).
+        let lift = 0.45;
+        let (cx, cy) = (x0 + dx / 2.0 + uy * lift, y0 + dy / 2.0 - ux * lift);
+        self.push(Item::Text { text: "gliss.".into(), at: pt(cx, cy), size: SIZE, italic: true, bold: false, anchor: 1, id, angle: uy.atan2(ux) });
     }
 
     /// A glissando's line: straight, or a wave along it (a space and a
