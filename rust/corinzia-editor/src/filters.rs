@@ -206,7 +206,11 @@ impl Editor {
             return Ok(());
         }
         let before = self.snapshot();
-        let chord = |c: &mut ChordSymbol| c.text = notation::transpose_chord_text(&c.text, by);
+        let chord = |c: &mut ChordSymbol| {
+            if c.kind.is_chord() {
+                c.text = notation::transpose_chord_text(&c.text, by);
+            }
+        };
         match range {
             Some(r) => {
                 let m = &mut self.project.movements[self.movement];

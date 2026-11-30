@@ -8,6 +8,69 @@ use std::sync::OnceLock;
 
 pub static FONT_DATA: &[u8] = include_bytes!("../../../assets/fonts/bravura/Bravura.otf");
 static METADATA: &str = include_str!("../../../assets/fonts/bravura/bravura_metadata.json");
+static LELAND_DATA: &[u8] = include_bytes!("../../../assets/fonts/leland/Leland.otf");
+static LELAND_METADATA: &str = include_str!("../../../assets/fonts/leland/leland_metadata.json");
+static PETALUMA_DATA: &[u8] = include_bytes!("../../../assets/fonts/petaluma/Petaluma.otf");
+static PETALUMA_METADATA: &str = include_str!("../../../assets/fonts/petaluma/petaluma_metadata.json");
+
+/// The music fonts the engraving can use. Bravura is the reference;
+/// glyphs another lacks are drawn from Bravura.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum MusicFont {
+    #[default]
+    Bravura,
+    /// Leland: rounder, heavier.
+    Leland,
+    /// Petaluma: handwritten (jazz, lead sheets).
+    Petaluma,
+}
+
+/// Bits of a display-list glyph code naming its music font (none:
+/// Bravura).
+pub const FONT_FLAGS: u32 = 0x300_0000;
+
+impl MusicFont {
+    pub const ALL: [MusicFont; 3] = [MusicFont::Bravura, MusicFont::Leland, MusicFont::Petaluma];
+    pub fn name(self) -> &'static str {
+        match self {
+            MusicFont::Bravura => "Bravura",
+            MusicFont::Leland => "Leland",
+            MusicFont::Petaluma => "Petaluma",
+        }
+    }
+    pub fn from_name(n: &str) -> Option<MusicFont> {
+        MusicFont::ALL.into_iter().find(|f| f.name().eq_ignore_ascii_case(n.trim()))
+    }
+    /// The bits its glyph codes carry.
+    pub fn flag(self) -> u32 {
+        match self {
+            MusicFont::Bravura => 0,
+            MusicFont::Leland => 0x100_0000,
+            MusicFont::Petaluma => 0x200_0000,
+        }
+    }
+    pub fn of_code(code: u32) -> MusicFont {
+        match code & FONT_FLAGS {
+            0x100_0000 => MusicFont::Leland,
+            0x200_0000 => MusicFont::Petaluma,
+            _ => MusicFont::Bravura,
+        }
+    }
+    pub fn data(self) -> &'static [u8] {
+        match self {
+            MusicFont::Bravura => FONT_DATA,
+            MusicFont::Leland => LELAND_DATA,
+            MusicFont::Petaluma => PETALUMA_DATA,
+        }
+    }
+    fn metadata(self) -> &'static str {
+        match self {
+            MusicFont::Bravura => METADATA,
+            MusicFont::Leland => LELAND_METADATA,
+            MusicFont::Petaluma => PETALUMA_METADATA,
+        }
+    }
+}
 
 /// The glyphs the engraver uses: (SMuFL name, codepoint).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -33,6 +96,7 @@ pub enum Glyph {
     NoteheadXBlack, NoteheadXHalf, NoteheadXWhole, NoteheadCircleX, NoteheadCircleXHalf, NoteheadCircleXWhole,
     NoteheadDiamondBlack, NoteheadDiamondHalf, NoteheadDiamondWhole, NoteheadTriangleBlack, NoteheadTriangleHalf, NoteheadTriangleWhole,
     Repeat1Bar, Repeat2Bars, Repeat4Bars, NoteheadSlash,
+    FretDot, FretX, FretO, HarpPedalRaised, HarpPedalCentered, HarpPedalLowered, HarpPedalDivider,
 }
 
 impl Glyph {
@@ -108,6 +172,13 @@ impl Glyph {
             Turn => ("ornamentTurn", 0xE567),
             BreathMark => ("breathMarkComma", 0xE4CE),
             Caesura => ("caesura", 0xE4D1),
+            FretDot => ("fretboardFilledCircle", 0xE858),
+            FretX => ("fretboardX", 0xE859),
+            FretO => ("fretboardO", 0xE85A),
+            HarpPedalRaised => ("harpPedalRaised", 0xE680),
+            HarpPedalCentered => ("harpPedalCentered", 0xE681),
+            HarpPedalLowered => ("harpPedalLowered", 0xE682),
+            HarpPedalDivider => ("harpPedalDivider", 0xE683),
             Repeat1Bar => ("repeat1Bar", 0xE500),
             Repeat2Bars => ("repeat2Bars", 0xE501),
             Repeat4Bars => ("repeat4Bars", 0xE502),
@@ -177,6 +248,7 @@ impl Glyph {
             NoteheadXBlack, NoteheadXHalf, NoteheadXWhole, NoteheadCircleX, NoteheadCircleXHalf, NoteheadCircleXWhole,
             NoteheadDiamondBlack, NoteheadDiamondHalf, NoteheadDiamondWhole, NoteheadTriangleBlack, NoteheadTriangleHalf, NoteheadTriangleWhole,
             Repeat1Bar, Repeat2Bars, Repeat4Bars, NoteheadSlash,
+            FretDot, FretX, FretO, HarpPedalRaised, HarpPedalCentered, HarpPedalLowered, HarpPedalDivider,
         ];
         v.extend((0..6).map(Fingering));
         v.extend((0..10).map(TimeSigDigit));
@@ -242,6 +314,9 @@ struct RawMetadata {
 }
 
 pub struct Font {
+    /// Which font, and the glyphs (codepoints) it has itself.
+    pub music: MusicFont,
+    own: std::collections::HashSet<u32>,
     pub defaults: EngravingDefaults,
     boxes: HashMap<String, BBox>,
     by_codepoint: HashMap<u32, BBox>,
@@ -255,33 +330,90 @@ pub type Band = (f32, f32, f32, f32);
 impl Font {
     /// The vendored Bravura, parsed once.
     pub fn bravura() -> &'static Font {
-        static FONT: OnceLock<Font> = OnceLock::new();
-        FONT.get_or_init(|| {
-            let raw: RawMetadata = serde_json::from_str(METADATA).expect("bravura_metadata.json");
-            let face = ttf_parser::Face::parse(FONT_DATA, 0).expect("Bravura.otf");
-            let boxes: HashMap<String, BBox> = raw
-                .glyph_b_boxes
-                .into_iter()
-                .map(|(k, b)| (k, BBox { sw: (b.b_box_sw[0], b.b_box_sw[1]), ne: (b.b_box_ne[0], b.b_box_ne[1]) }))
-                .collect();
-            let by_codepoint = Glyph::all().iter().filter_map(|g| boxes.get(g.name()).map(|b| (g.codepoint(), *b))).collect();
-            Font {
-                defaults: raw.engraving_defaults,
-                boxes,
-                by_codepoint,
-                anchors: raw.glyphs_with_anchors,
-                units_per_space: face.units_per_em() as f32 / 4.0,
+        Font::get(MusicFont::Bravura)
+    }
+
+    /// A music font, parsed once: its boxes, anchors and engraving
+    /// defaults, Bravura's for what it lacks.
+    pub fn get(music: MusicFont) -> &'static Font {
+        static FONTS: [OnceLock<Font>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+        FONTS[music as usize].get_or_init(|| Font::load(music))
+    }
+
+    fn load(music: MusicFont) -> Font {
+        // Its metadata over Bravura's (engraving defaults key by key).
+        let base: serde_json::Value = serde_json::from_str(METADATA).expect("bravura_metadata.json");
+        let mut meta = base.clone();
+        if music != MusicFont::Bravura {
+            let own: serde_json::Value = serde_json::from_str(music.metadata()).expect("music font metadata");
+            for key in ["engravingDefaults", "glyphBBoxes", "glyphsWithAnchors"] {
+                if let (Some(dst), Some(src)) = (meta[key].as_object_mut(), own[key].as_object()) {
+                    // (A glyph's anchors are the font's own or Bravura's, not a mix.)
+                    for (k, v) in src {
+                        dst.insert(k.clone(), v.clone());
+                    }
+                }
             }
-        })
+        }
+        let own_names: std::collections::HashSet<String> = if music == MusicFont::Bravura {
+            Default::default()
+        } else {
+            serde_json::from_str::<serde_json::Value>(music.metadata()).ok().and_then(|v| v["glyphBBoxes"].as_object().map(|o| o.keys().cloned().collect())).unwrap_or_default()
+        };
+        let raw: RawMetadata = serde_json::from_value(meta).expect("music font metadata");
+        let face = ttf_parser::Face::parse(music.data(), 0).expect("music font");
+        let boxes: HashMap<String, BBox> = raw
+            .glyph_b_boxes
+            .into_iter()
+            .map(|(k, b)| (k, BBox { sw: (b.b_box_sw[0], b.b_box_sw[1]), ne: (b.b_box_ne[0], b.b_box_ne[1]) }))
+            .collect();
+        let by_codepoint = Glyph::all().iter().filter_map(|g| boxes.get(g.name()).map(|b| (g.codepoint(), *b))).collect();
+        // The glyphs it draws itself (outline present too).
+        let own = Glyph::all()
+            .iter()
+            .filter(|g| music == MusicFont::Bravura || own_names.contains(g.name()))
+            .filter(|g| char::from_u32(g.codepoint()).and_then(|c| face.glyph_index(c)).is_some())
+            .map(|g| g.codepoint())
+            .collect();
+        Font {
+            music,
+            own,
+            defaults: raw.engraving_defaults,
+            boxes,
+            by_codepoint,
+            anchors: raw.glyphs_with_anchors,
+            units_per_space: face.units_per_em() as f32 / 4.0,
+        }
+    }
+
+    /// Whether this font draws the glyph itself (else Bravura does).
+    pub fn has(&self, g: Glyph) -> bool {
+        self.own.contains(&g.codepoint())
+    }
+
+    /// Marks the music glyphs of `items` with this font, where it has them.
+    pub fn mark(&self, items: &mut [crate::display::Item]) {
+        if self.music == MusicFont::Bravura {
+            return;
+        }
+        for it in items {
+            if let crate::display::Item::Glyph { glyph, .. } = it {
+                if *glyph & (FONT_FLAGS | crate::byz_font::BYZ) == 0 && self.own.contains(glyph) {
+                    *glyph |= self.music.flag();
+                }
+            }
+        }
     }
 
     pub fn bbox(&self, g: Glyph) -> BBox {
         self.boxes.get(g.name()).copied().unwrap_or_default()
     }
 
-    /// Box of a glyph by codepoint (display lists store codepoints).
-    pub fn bbox_of(&self, codepoint: u32) -> BBox {
-        self.by_codepoint.get(&codepoint).copied().unwrap_or_default()
+    /// Box of a glyph by its display-list code (its font named by its
+    /// flag bits).
+    pub fn bbox_of(&self, code: u32) -> BBox {
+        let font = if code & FONT_FLAGS == 0 && self.music == MusicFont::Bravura { self } else { Font::get(MusicFont::of_code(code)) };
+        font.by_codepoint.get(&(code & !FONT_FLAGS)).copied().unwrap_or_default()
     }
 
     /// The glyph's outline as `n` horizontal bands (x0, x1, y0, y1), staff
@@ -291,7 +423,7 @@ impl Font {
         thread_local! {
             static CACHE: std::cell::RefCell<HashMap<(u32, usize), Vec<Band>>> = Default::default();
         }
-        let key = (g.codepoint(), n);
+        let key = (g.codepoint() | if self.has(g) { self.music.flag() } else { 0 }, n);
         if let Some(v) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
             return v;
         }
@@ -344,7 +476,8 @@ impl Font {
         }
         let b = self.bbox(g);
         let fallback = vec![(b.sw.0, b.ne.0, b.sw.1, b.ne.1)];
-        let Ok(face) = ttf_parser::Face::parse(FONT_DATA, 0) else { return fallback };
+        let data = if self.has(g) { self.music.data() } else { FONT_DATA };
+        let Ok(face) = ttf_parser::Face::parse(data, 0) else { return fallback };
         let Some(gid) = char::from_u32(g.codepoint()).and_then(|c| face.glyph_index(c)) else { return fallback };
         let mut flat = Flat { segs: vec![], at: (0.0, 0.0), start: (0.0, 0.0) };
         if face.outline_glyph(gid, &mut flat).is_none() || flat.segs.is_empty() {

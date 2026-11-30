@@ -89,6 +89,47 @@ pub struct DisplayList {
     /// Marks shown on screen only, never printed: where a hidden time
     /// signature stands (to find it again).
     pub signposts: Vec<Item>,
+    /// Pictures (frames), drawn under the marks.
+    pub pictures: Vec<Picture>,
+}
+
+/// A picture on the page: its pixels (8-bit RGBA, straight alpha) and the
+/// box it fills (x0, y0, x1, y1 in staff spaces).
+#[derive(Clone, Debug)]
+pub struct Picture {
+    pub rect: [f32; 4],
+    pub width: u32,
+    pub height: u32,
+    pub rgba: std::sync::Arc<Vec<u8>>,
+    pub id: u64,
+}
+
+impl Picture {
+    pub fn translated(mut self, dx: f32, dy: f32) -> Picture {
+        self.rect = [self.rect[0] + dx, self.rect[1] + dy, self.rect[2] + dx, self.rect[3] + dy];
+        self
+    }
+}
+
+/// A PNG or JPEG file's pixels: (width, height, RGBA), decoded once per
+/// file's bytes. `None` if it cannot be read.
+pub fn decode_picture(data: &std::sync::Arc<Vec<u8>>) -> Option<(u32, u32, std::sync::Arc<Vec<u8>>)> {
+    type Cache = std::collections::HashMap<usize, (std::sync::Weak<Vec<u8>>, Option<(u32, u32, std::sync::Arc<Vec<u8>>)>)>;
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
+    let key = std::sync::Arc::as_ptr(data) as usize;
+    let mut cache = CACHE.get_or_init(Default::default).lock().unwrap();
+    if let Some((w, hit)) = cache.get(&key) {
+        if w.upgrade().is_some_and(|d| std::sync::Arc::ptr_eq(&d, data)) {
+            return hit.clone();
+        }
+    }
+    let img = image::load_from_memory(data).ok().map(|i| {
+        let rgba = i.to_rgba8();
+        (rgba.width(), rgba.height(), std::sync::Arc::new(rgba.into_raw()))
+    });
+    cache.retain(|_, (w, _)| w.strong_count() > 0);
+    cache.insert(key, (std::sync::Arc::downgrade(data), img.clone()));
+    img
 }
 
 static TEXT_FONT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();

@@ -332,6 +332,11 @@ pub fn structure(ed: &Editor, all_movements: bool) -> Element<'_, Action> {
         wide("Lyrics, verse 2…", false, "Ctrl+Shift+L", Action::Lyrics(2)),
         wide("Lyrics, verse 3…", false, "Verse 3", Action::Lyrics(3)),
         pop("Chord symbol…", PopoverKind::Chord, "Ctrl+K: space moves to the next beat"),
+        pop("Chord diagram…", PopoverKind::Fret, "A chord symbol with its guitar diagram: G, Am7; or the frets, Cadd9 x32030"),
+        heading("Analysis and figures"),
+        pop("Figured bass…", PopoverKind::Figures, "Under the bass: 6, 6 4, 7 #, 4/2"),
+        pop("Roman numeral…", PopoverKind::Roman, "Under the staff: I, V7, ii6/5, viio7"),
+        pop("Harp pedals…", PopoverKind::Harp, "A pedal diagram: D C# Bb | E F G A"),
         heading("Repeats"),
         pop("Ending or jump…", PopoverKind::Ending, "Shift+R: 1, 2… segno, coda, D.C. al Fine"),
         wide("1st and 2nd endings", false, "The selected bars and as many after", Action::FirstSecondEndings),
@@ -342,6 +347,9 @@ pub fn structure(ed: &Editor, all_movements: bool) -> Element<'_, Action> {
         wide("Layout…", false, "Page size, staff size, margins, spacing, page texts; score and parts", Action::Layout),
         wide("System break", false, "Enter: before the selected bar, in the score or the part shown (again removes it)", Action::Break { page: false }),
         wide("Page break", false, "Ctrl+Enter: before the selected bar", Action::Break { page: true }),
+        pop("Text frame…", PopoverKind::Frame, "Lines of text before the selected bar (| for a new line); double-click to retype"),
+        wide("Picture frame…", false, "A PNG or JPEG picture before the selected bar, kept in the project", Action::PictureFrame),
+        wide("Blank page", false, "An empty page before the selected bar", Action::BlankPage),
     ]
     .spacing(6)
     .into()

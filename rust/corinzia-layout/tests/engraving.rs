@@ -294,10 +294,10 @@ fn lyrics_and_chord_symbols() {
         0,
     );
     s.parts[0].chords = vec![
-        ChordSymbol { at: Frac::ZERO, text: "G".into(), id: 1 },
-        ChordSymbol { at: Frac::new(1, 2), text: "C♯m7♭5/E".into(), id: 2 },
-        ChordSymbol { at: Frac::new(1, 1), text: "Dmaj7".into(), id: 3 },
-        ChordSymbol { at: Frac::new(3, 2), text: "Bb°7".into(), id: 4 },
+        ChordSymbol { at: Frac::ZERO, text: "G".into(), id: 1, kind: Default::default() },
+        ChordSymbol { at: Frac::new(1, 2), text: "C♯m7♭5/E".into(), id: 2, kind: Default::default() },
+        ChordSymbol { at: Frac::new(1, 1), text: "Dmaj7".into(), id: 3, kind: Default::default() },
+        ChordSymbol { at: Frac::new(3, 2), text: "Bb°7".into(), id: 4, kind: Default::default() },
     ];
     let l = layout_line(&s, &Options::default());
     preview("lyrics_chords", &l);
@@ -1564,4 +1564,134 @@ fn bar_numbers_every_bar_boxed_or_under_and_headers_footers_and_a_title_page() {
     assert_eq!(titled.len(), 3);
     assert!(titled[0].staves.is_empty() && texts(&titled[0]).contains(&"Suite".to_string()));
     assert!(!texts(&titled[1]).contains(&"Suite".to_string()) || texts(&titled[1]).iter().all(|t| t != "Suite"));
+}
+
+#[test]
+fn text_and_picture_frames_and_blank_pages_between_systems() {
+    use corinzia_layout::{layout_pages, PageSpec};
+    use corinzia_score::score::{Frame, FrameKind};
+    use corinzia_score::Frac;
+    let bars: Vec<&str> = std::iter::repeat_n("c'1", 12).collect();
+    let mut s = score(&[("treble", &[bars.join(" ").as_str()])], (4, 4), 0);
+    // A 40 x 20 red PNG.
+    let mut png = Vec::new();
+    let img = image::RgbaImage::from_pixel(40, 20, image::Rgba([200, 20, 20, 255]));
+    image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    s.frames = vec![
+        Frame { id: 501, at: Frac::int(4), kind: FrameKind::Text { text: "Act II\nScene 1".into(), size: 2.2 } },
+        Frame { id: 502, at: Frac::int(4), kind: FrameKind::Picture { data: std::sync::Arc::new(png), height_mm: 20.0 } },
+        Frame { id: 503, at: Frac::int(8), kind: FrameKind::Blank },
+    ];
+    let spec = PageSpec { bars_per_system: 4, ..PageSpec::default() };
+    let pages = layout_pages(&s, &Options::default(), &spec);
+    // Bars 1-4, the frames, bars 5-8 on page 1; a blank page; bars 9-12.
+    assert_eq!(pages.len(), 3, "{}", pages.len());
+    let p = &pages[0];
+    let lines: Vec<(&str, f32)> = p.items.iter().filter_map(|i| match i { Item::Text { text, at, id: 501, .. } => Some((text.as_str(), at.y)), _ => None }).collect();
+    assert_eq!(lines.iter().map(|l| l.0).collect::<Vec<_>>(), ["Act II", "Scene 1"]);
+    let pic = &p.pictures[0];
+    assert_eq!((pic.width, pic.height, pic.id), (40, 20, 502));
+    // Twice as wide as tall, centred, below the text and above system 2.
+    let (w, h) = (pic.rect[2] - pic.rect[0], pic.rect[3] - pic.rect[1]);
+    assert!((w / h - 2.0).abs() < 0.01, "{w} x {h}");
+    assert!((pic.rect[0] + w / 2.0 - p.width / 2.0).abs() < 0.5);
+    let tops: Vec<f32> = p.staves.iter().map(|st| st.top).collect();
+    assert_eq!(tops.len(), 2);
+    assert!(lines[1].1 < pic.rect[1] && pic.rect[1] > tops[0] + 4.0 && pic.rect[3] < tops[1], "{lines:?} {:?} {tops:?}", pic.rect);
+    // The blank page: no staves, no ink, only its (screen) sign.
+    assert!(pages[1].staves.is_empty() && pages[1].items.iter().all(|i| !matches!(i, Item::Glyph { .. } | Item::Line { .. })));
+    assert!(!pages[1].signposts.is_empty());
+    assert!(!pages[2].staves.is_empty());
+    // In the PDF: the picture as an image.
+    #[cfg(feature = "pdf")]
+    {
+        let pdf = corinzia_layout::pdf::to_pdf(&pages, "Frames");
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("/Im0") && text.contains("/XObject") && text.contains("/Image"), "an image XObject");
+    }
+}
+
+#[test]
+fn music_fonts_draw_their_own_glyphs_and_fall_back_to_bravura() {
+    use corinzia_layout::font::{MusicFont, FONT_FLAGS};
+    let s = score(&[("treble", &["c''4-. d''8( e'') fis''4 r4 g'2 a'4. b'8"]), ("bass", &["c1 g,2 r2"])], (4, 4), 2);
+    for f in MusicFont::ALL {
+        let opt = Options { music_font: f, ..Options::default() };
+        let l = layout_line(&s, &opt);
+        let codes: Vec<u32> = l.items.iter().filter_map(|i| match i { Item::Glyph { glyph, .. } => Some(*glyph), _ => None }).collect();
+        assert!(!codes.is_empty());
+        let marked = codes.iter().filter(|c| *c & FONT_FLAGS == f.flag() && f.flag() != 0).count();
+        if f == MusicFont::Bravura {
+            assert!(codes.iter().all(|c| c & FONT_FLAGS == 0));
+        } else {
+            assert!(marked * 10 >= codes.len() * 9, "{f:?}: most glyphs its own ({marked} of {})", codes.len());
+        }
+        // Boxes come from the font drawn with: a notehead's box is that font's.
+        let head = Glyph::NoteheadBlack.codepoint() | if f == MusicFont::Bravura { 0 } else { f.flag() };
+        let b = corinzia_layout::font::Font::bravura().bbox_of(head);
+        assert!(b.ne.0 > 0.9 && b.ne.0 < 1.6, "{f:?} {b:?}");
+        preview(&format!("font-{}", f.name().to_lowercase()), &l);
+    }
+    // Petaluma's notehead differs from Bravura's.
+    let (br, pe) = (corinzia_layout::font::Font::get(MusicFont::Bravura), corinzia_layout::font::Font::get(MusicFont::Petaluma));
+    assert_ne!(br.bbox(Glyph::GClef).ne, pe.bbox(Glyph::GClef).ne);
+}
+
+#[test]
+fn text_styles_set_each_kind_of_texts_size_and_face() {
+    use corinzia_layout::layout::{TextStyle, TextStyles};
+    use corinzia_score::score::Text;
+    use corinzia_score::Frac;
+    let mut s = score(&[("treble", &["c''1"])], (4, 4), 0);
+    s.parts[0].texts.push(Text { id: 900, at: Frac::ZERO, text: "dolce".into(), technique: false });
+    s.parts[0].texts.push(Text { id: 901, at: Frac::ZERO, text: "pizz.".into(), technique: true });
+    let find = |l: &corinzia_layout::DisplayList, id: u64| l.items.iter().find_map(|i| match i { Item::Text { size, italic, bold, id: t, .. } if *t == id => Some((*size, *italic, *bold)), _ => None }).unwrap();
+    let plain = layout_line(&s, &Options::default());
+    let (size, italic, bold) = find(&plain, 900);
+    assert!(italic && !bold, "expression: italic by default");
+    assert!(!find(&plain, 901).1, "technique: upright");
+    let text = TextStyles { expression: TextStyle { scale: 1.5, italic: false, bold: true }, ..TextStyles::default() };
+    let styled = layout_line(&s, &Options { text, ..Options::default() });
+    let (size2, italic2, bold2) = find(&styled, 900);
+    assert!((size2 - size * 1.5).abs() < 1e-4 && !italic2 && bold2);
+}
+
+#[test]
+fn fret_diagrams_figured_bass_roman_numerals_and_harp_pedals() {
+    use corinzia_score::score::{ChordSymbol, SymbolKind};
+    use corinzia_score::Frac;
+    let mut s = score(&[("treble", &["e'2 g'2 c''1"]), ("bass", &["c2 b,2 c1"])], (4, 4), 0);
+    s.parts[0].chords = vec![
+        ChordSymbol { at: Frac::ZERO, text: "C".into(), id: 9001, kind: SymbolKind::Fret },
+        ChordSymbol { at: Frac::new(1, 2), text: "G7".into(), id: 9002, kind: SymbolKind::Fret },
+    ];
+    s.parts[1].chords = vec![
+        ChordSymbol { at: Frac::ZERO, text: "I".into(), id: 9003, kind: SymbolKind::Roman },
+        ChordSymbol { at: Frac::new(1, 2), text: "V6/5".into(), id: 9004, kind: SymbolKind::Roman },
+        ChordSymbol { at: Frac::new(1, 2), text: "6 5".into(), id: 9005, kind: SymbolKind::Figures },
+        ChordSymbol { at: Frac::int(1), text: "D C B | E F G A".into(), id: 9006, kind: SymbolKind::Harp },
+    ];
+    let l = layout_line(&s, &Options::default());
+    let of = |id: u64| l.items.iter().filter(|i| i.id() == id).cloned().collect::<Vec<_>>();
+    // A diagram: six strings, five fret lines, dots, the name above it all.
+    let c = of(9001);
+    let lines = c.iter().filter(|i| matches!(i, Item::Line { .. })).count();
+    assert_eq!(lines, 11);
+    let dots = c.iter().filter(|i| matches!(i, Item::Glyph { glyph, .. } if *glyph == Glyph::FretDot.codepoint())).count();
+    assert_eq!(dots, 3, "C: three fingers");
+    let name_y = c.iter().find_map(|i| match i { Item::Text { text, at, .. } if text == "C" => Some(at.y), _ => None }).unwrap();
+    let grid_top = c.iter().filter_map(|i| match i { Item::Line { from, .. } => Some(from.y), _ => None }).fold(f32::MAX, f32::min);
+    assert!(name_y < grid_top && grid_top < l.staves[0].top, "name over the diagram over the staff");
+    // Under the bass staff: the figures (6 over 5), then the numerals.
+    let bass_bottom = l.staves[1].top + 4.0;
+    let figs: Vec<(String, f32)> = of(9005).iter().filter_map(|i| match i { Item::Text { text, at, .. } => Some((text.clone(), at.y)), _ => None }).collect();
+    assert_eq!(figs.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["6", "5"]);
+    assert!(figs[0].1 > bass_bottom && figs[1].1 > figs[0].1);
+    let v: Vec<(String, f32)> = of(9004).iter().filter_map(|i| match i { Item::Text { text, at, .. } => Some((text.clone(), at.y)), _ => None }).collect();
+    assert_eq!(v[0].0, "V");
+    assert!(v[0].1 > figs[1].1, "numerals under the figures");
+    assert_eq!(v.len(), 3, "V and its 6/5 stacked");
+    // The harp: seven pedals and the divider.
+    assert_eq!(of(9006).iter().filter(|i| matches!(i, Item::Glyph { .. })).count(), 8);
+    preview("symbols", &l);
 }

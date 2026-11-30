@@ -140,8 +140,8 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
                     .iter()
                     .map(|c| {
                         let by = interval_at(c.at);
-                        let text = if by.is_zero() { c.text.clone() } else { transpose_chord_text(&c.text, by) };
-                        sc::ChordSymbol { at: c.at, text, id: c.id }
+                        let text = if by.is_zero() || !c.kind.is_chord() { c.text.clone() } else { transpose_chord_text(&c.text, by) };
+                        sc::ChordSymbol { at: c.at, text, id: c.id, kind: c.kind }
                     })
                     .collect(),
                 voices: lane
@@ -246,6 +246,19 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
         })
         .collect();
     let mut s = sc::Score {
+        frames: m
+            .frames
+            .iter()
+            .map(|f| sc::Frame {
+                id: f.id,
+                at: f.at,
+                kind: match &f.kind {
+                    FrameKind::Text { text, size } => sc::FrameKind::Text { text: text.clone(), size: *size as f32 },
+                    FrameKind::Picture { data, height_mm } => sc::FrameKind::Picture { data: data.clone(), height_mm: *height_mm as f32 },
+                    FrameKind::Blank => sc::FrameKind::Blank,
+                },
+            })
+            .collect(),
         subtitle: project.subtitle.clone(),
         lyricist: project.lyricist.clone(),
         arranger: project.arranger.clone(),

@@ -42,7 +42,7 @@ fn sample() -> Project {
             changes: vec![InstrumentChange { id: 23, at: Frac::ZERO, instrument: 3 }],
             clefs: vec![ClefChange { id: 24, at: Frac::int(3), clef: "bass".into() }],
             texts: vec![TextItem { id: 25, at: Frac::ZERO, text: "dolce".into(), kind: TextKind::Expression, shown: Shown::Parts }],
-            chords: vec![ChordSymbol { id: 77, at: Frac::new(1, 4), text: "F♯m7♭5/E".into() }],
+            chords: vec![ChordSymbol { id: 77, at: Frac::new(1, 4), text: "F♯m7♭5/E".into(), kind: SymbolKind::Fret }],
             lines: vec![LineSpan { id: 40, from: Frac::ZERO, to: Frac::int(1), kind: LineKind::Octave(1) }],
             voices: vec![Voice { id: 26, index: 1, events: Arc::new(events), tuplets: vec![Tuplet { start: Frac::int(5), length: Frac::new(1, 4), actual: 3, normal: 2 }] }],
         },
@@ -55,7 +55,7 @@ fn sample() -> Project {
             chords: vec![],
             lines: vec![LineSpan { id: 43, from: Frac::ZERO, to: Frac::int(2), kind: LineKind::Pedal }],
             voices: vec![Voice { id: 44, index: 1, events: Arc::new(vec![]), tuplets: vec![] }],
-        }], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![],
+        }], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
     });
     p.instruments[0].drums = vec![DrumSound { name: "Snare drum".into(), position: Pitch { step: 0, alter: 0, octave: 5 }, key: 38, head: Notehead::X }];
     p.instruments[0].tuning = GUITAR_TUNING.to_vec();
@@ -70,7 +70,7 @@ fn sample() -> Project {
     p.lyricist = "Words: N.N.".into();
     p.arranger = "arr. X".into();
     p.copyright = "© 2026".into();
-    p.layout = Layout { page_width_mm: 215.9, page_height_mm: 279.4, landscape: true, staff_mm: 5.5, bars_per_system: 4, page_numbers: false, bar_numbers: BarNumbering::Every(5), bar_numbers_boxed: true, bar_numbers_below: true, header: "{title} · {part}".into(), footer: "{page}/{pages}".into(), title_page: true, ..Layout::default() };
+    p.layout = Layout { page_width_mm: 215.9, page_height_mm: 279.4, landscape: true, staff_mm: 5.5, bars_per_system: 4, page_numbers: false, bar_numbers: BarNumbering::Every(5), bar_numbers_boxed: true, bar_numbers_below: true, header: "{title} · {part}".into(), footer: "{page}/{pages}".into(), title_page: true, music_font: "Leland".into(), text: { let mut t = TextStyles::default(); t.0[3] = TextStyle { scale: 1.25, italic: false, bold: true }; t }, ..Layout::default() };
     p.part_layout.spacing = 1.2;
     p.movements[0].cross = vec![(12, 1)];
     p.tracks[0].dynamics_cc = Some(11);
@@ -388,4 +388,22 @@ fn older_formats_open_and_are_upgraded_when_saved() {
     assert_eq!(format_version(&path), Some(FORMAT_VERSION), "saved in the current format");
     assert_eq!(load(&path).unwrap().movements[0].lanes[0].voices[0].events, a.movements[0].lanes[0].voices[0].events);
     std::fs::remove_dir_all(path.parent().unwrap()).ok();
+}
+
+/// Frames (text, a picture's bytes, a blank page) are saved with their
+/// movement.
+#[test]
+fn frames_are_saved_with_their_movement() {
+    let dir = std::env::temp_dir().join(format!("corinzia-frames-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("f.project");
+    let mut p = sample();
+    p.movements[0].frames = vec![
+        Frame { id: 1, at: Frac::ZERO, kind: FrameKind::Text { text: "Act I\nScene 2".into(), size: 2.5 } },
+        Frame { id: 2, at: Frac::int(2), kind: FrameKind::Picture { data: std::sync::Arc::new((0..=255u8).cycle().take(1000).collect()), height_mm: 33.0 } },
+        Frame { id: 3, at: Frac::int(4), kind: FrameKind::Blank },
+    ];
+    save(&p, &path).unwrap();
+    assert_eq!(load(&path).unwrap().movements[0].frames, p.movements[0].frames);
+    let _ = std::fs::remove_dir_all(&dir);
 }

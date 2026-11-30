@@ -907,3 +907,63 @@ fn bar_repeats_and_slashes_from_the_barline_popover() {
     a.editor.select_bars(1, 1, lane..=lane).unwrap();
     assert!(a.editor.apply_popover(PopoverKind::Barline, "%").is_err());
 }
+
+/// A text frame from its popover, retyped by double-click (its text in
+/// the popover) and deleted; a blank page.
+#[test]
+fn frames_are_added_retyped_and_deleted() {
+    let mut a = app(View::Page);
+    let pages = a.score.pages.len();
+    a.editor.select_bars(2, 2, 0..=0).unwrap();
+    a.editor.apply_popover(PopoverKind::Frame, "Act II | Scene 1").unwrap();
+    a.sync();
+    let id = a.editor.selection.unwrap();
+    let shown = |a: &App| a.score.pages.iter().flat_map(|p| p.items.iter()).filter_map(|i| match i { Item::Text { text, id: t, .. } if *t == id => Some(text.clone()), _ => None }).collect::<Vec<_>>();
+    assert_eq!(shown(&a), ["Act II", "Scene 1"]);
+    assert_eq!(a.editor.item_text(id), Some((PopoverKind::Frame, "Act II | Scene 1".into())));
+    a.editor.edit_item(id, "Act III").unwrap();
+    a.sync();
+    assert_eq!(shown(&a), ["Act III"]);
+    a.editor.select(Some(id));
+    a.editor.delete_selection();
+    a.sync();
+    assert!(shown(&a).is_empty() && a.editor.movement().unwrap().frames.is_empty());
+    // A blank page adds a page.
+    a.editor.select_bars(2, 2, 0..=0).unwrap();
+    a.editor.add_blank_page().unwrap();
+    a.sync();
+    assert_eq!(a.score.pages.len(), pages + 2, "the blank page, and the music after it on a new page");
+}
+
+/// Figured bass, a Roman numeral, a chord diagram and harp pedals from
+/// their popovers; a numeral retyped; transposing leaves numerals and
+/// figures alone.
+#[test]
+fn figures_numerals_diagrams_and_harp_pedals_from_their_popovers() {
+    use corinzia_model::SymbolKind;
+    let mut a = app(View::Page);
+    let first = a.editor.movement().unwrap().lanes[0].voices[0].events[0].heads[0].id;
+    a.editor.select(Some(first));
+    a.editor.apply_popover(PopoverKind::Figures, "6 4").unwrap();
+    a.editor.apply_popover(PopoverKind::Roman, "I64").unwrap();
+    a.editor.apply_popover(PopoverKind::Fret, "G").unwrap();
+    a.editor.apply_popover(PopoverKind::Harp, "D C# Bb | E F G A").unwrap();
+    a.sync();
+    let syms = |a: &App| a.editor.movement().unwrap().lanes.iter().flat_map(|l| l.chords.iter()).map(|c| (c.kind, c.text.clone(), c.id)).collect::<Vec<_>>();
+    let s = syms(&a);
+    for k in [SymbolKind::Figures, SymbolKind::Roman, SymbolKind::Fret, SymbolKind::Harp] {
+        assert!(s.iter().any(|x| x.0 == k), "{k:?} in {s:?}");
+    }
+    let roman = s.iter().find(|x| x.0 == SymbolKind::Roman).unwrap().2;
+    assert_eq!(a.editor.item_text(roman), Some((PopoverKind::Roman, "I64".into())));
+    a.editor.edit_item(roman, "V7").unwrap();
+    a.editor.select_all();
+    a.editor.transpose_selection(1);
+    a.sync();
+    let s = syms(&a);
+    assert!(s.iter().any(|x| x.0 == SymbolKind::Roman && x.1 == "V7"));
+    assert!(s.iter().any(|x| x.0 == SymbolKind::Figures && x.1 == "6 4"));
+    // Drawn: the diagram's dots, and the numeral.
+    let items: Vec<&Item> = a.score.pages.iter().flat_map(|p| p.items.iter()).collect();
+    assert!(items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "V")));
+}

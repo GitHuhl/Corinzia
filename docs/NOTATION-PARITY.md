@@ -23,10 +23,8 @@ Corinzia's engraving core (spacing, beams, slurs and ties, collisions,
 vertical spacing, line and page breaking, after LilyPond) is at
 publication quality for the notation it has, and its playback, mixing,
 scripting and the play-along go beyond the others. What keeps it from
-publishing is breadth: a number of everyday elements are missing
-(figured bass, Roman numerals, diagrams) and
-the house-style controls are few (one music font, fixed text styles, one
-staff size per layout). (Hidden empty staves, courtesy signatures and
+publishing is mostly finish: manual offsets for any element, small
+staves and ossias, and saved house styles. (Hidden empty staves, courtesy signatures and
 accidentals, common and cut time and the full set of clefs are now in.) The priority list is at the end.
 
 ## Score setup and instruments
@@ -105,10 +103,10 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Text: expression, technique, staff and system text | yes | yes | expression, technique | partly | No system text distinct from staff text |
 | Chord symbols | yes | yes | yes | yes | |
 | Lyrics: verses, hyphens, extenders, elisions | yes | yes | verses, hyphens, extenders | partly | No elisions |
-| Figured bass | yes | yes | — | no | |
-| Roman numeral analysis | yes | yes | — | partly | Heard live in the play-along; not engraved |
-| Fretboard diagrams | yes | yes | — | no | |
-| Harp pedal diagrams | yes | yes | — | no | |
+| Figured bass | yes | yes | Structure → Figured bass… | yes | Stacked under the bass; # b n accidentals; MusicXML `figured-bass` |
+| Roman numeral analysis | yes | yes | Structure → Roman numeral… | yes | Figures stacked after the numeral (V6/5, I64); MusicXML `numeral` |
+| Fretboard diagrams | yes | yes | Structure → Chord diagram… | yes | Shapes from the chord name (open or barre) or typed frets; MusicXML `frame` |
+| Harp pedal diagrams | yes | yes | Structure → Harp pedals… | yes | "D C# Bb \| E F G A"; MusicXML `harp-pedals` |
 | Byzantine chant (Chrysanthine) | no | no | yes | yes | Beyond the others |
 
 ## Engraving
@@ -140,7 +138,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Different staff sizes per staff (small staves) | yes | yes | — | no | |
 | System and page breaks by hand | yes | yes | yes | yes | |
 | Hide empty staves (French score) | yes | yes | Layout → Hide empty staves | yes | From the second system; grand staves and cross-staff pairs hide together |
-| Frames: title page, text, picture, blank pages | yes | yes | title page | partly | A title page (Layout); no text, picture or blank frames |
+| Frames: title page, text, picture, blank pages | yes | yes | Structure → Page | yes | Text frames (retyped by double-click), PNG/JPEG pictures kept in the project, blank pages; a title page in Layout |
 | Running headers and footers (title, page, part name) | yes | yes | Layout: header and footer | yes | {title}, {movement}, {composer}, {part}, {page}, {pages} |
 | Bar numbers: every system, every n bars, every bar, boxed, under the staff | yes | yes | Layout: bar numbers | yes | Separately for the score and the parts |
 | System dividers, system indents | yes | yes | — | no | |
@@ -161,8 +159,8 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 
 | Feature | Professional editors | MuseScore 4 | Corinzia | Status | Notes |
 |---|---|---|---|---|---|
-| Music fonts (several SMuFL fonts) | yes | yes | Bravura only | partly | |
-| Text styles (font, size, weight per kind of text) | yes | yes | fixed | no | |
+| Music fonts (several SMuFL fonts) | yes | yes | Bravura, Leland, Petaluma | yes | Layout → Font and text, for the score and the parts; glyphs Leland lacks come from Bravura |
+| Text styles (font, size, weight per kind of text) | yes | yes | size, italic, bold for eight kinds | partly | Title, credits, tempo, expression, technique, lyrics, chord symbols, instrument names; one text typeface |
 | Engraving options (thicknesses, gaps, distances) | yes | yes | from the font's metadata | partly | Not editable |
 | Saved house styles shared between scores | yes | yes | — | no | |
 
@@ -201,16 +199,12 @@ common and cut time, the missing clefs, trill lines, glissandi and
 tremolos between two notes, laissez vibrer ties, dashed cresc./dim. and
 rit./accel. lines, tremolo stroke counts and wavy glissandi, "gliss."
 along its line, measure repeats and slash notation, a title page,
-running headers and footers, and bar-number options. Next:
+running headers and footers, bar-number options, and text, picture and
+blank-page frames, music fonts (Leland, Petaluma), text styles, figured
+bass, Roman numerals, fretboard and harp pedal diagrams. Next:
 
 1. **Courtesy accidentals' finer points**: between octaves, in
    parentheses, by hand.
-2. **Frames**: text and picture frames, blank pages.
-3. **Manual offsets** for any element, saved with the score.
-4. **House style**: text styles, a second music font, saved styles; small
-   staves and ossias.
-5. **Figured bass, Roman numerals (engraved), fretboard and harp
-    diagrams**; **SVG/PNG export**; **MIDI import**.
-
-(The play-along's analysis already names chords and numerals; engraving
-them as Roman numeral analysis is a short step.)
+2. **Manual offsets** for any element, saved with the score.
+3. **House style**: saved styles; small staves and ossias.
+4. **SVG/PNG export**; **MIDI import**.

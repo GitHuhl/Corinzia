@@ -88,6 +88,27 @@ pub struct Score {
     pub navigation: Vec<NavMark>,
     pub parts: Vec<Part>,
     pub slurs: Vec<Slur>,
+    /// Text, pictures and blank pages between the systems.
+    pub frames: Vec<Frame>,
+}
+
+/// A frame on the page before the system starting at `at` (after the
+/// last one at the end).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Frame {
+    pub id: u64,
+    pub at: Frac,
+    pub kind: FrameKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum FrameKind {
+    /// Lines of text, centred, this size (staff spaces).
+    Text { text: String, size: f32 },
+    /// A PNG or JPEG file's bytes, this tall in millimetres.
+    Picture { data: std::sync::Arc<Vec<u8>>, height_mm: f32 },
+    /// A page left empty.
+    Blank,
 }
 
 /// A navigation mark: the segno and coda signs at the start of their bar;
@@ -365,7 +386,47 @@ pub struct ChordSymbol {
     pub at: Frac,
     pub text: String,
     pub id: u64,
+    pub kind: SymbolKind,
 }
+
+/// What a chord-symbol-like mark is: a chord symbol, a chord symbol with
+/// its fretboard diagram, figured bass, a Roman numeral, or a harp's
+/// pedal diagram.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
+pub enum SymbolKind {
+    #[default]
+    Chord,
+    Fret,
+    Figures,
+    Roman,
+    Harp,
+}
+
+impl SymbolKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            SymbolKind::Chord => "chord",
+            SymbolKind::Fret => "fret",
+            SymbolKind::Figures => "figures",
+            SymbolKind::Roman => "roman",
+            SymbolKind::Harp => "harp",
+        }
+    }
+    pub fn from_code(c: &str) -> SymbolKind {
+        match c {
+            "fret" => SymbolKind::Fret,
+            "figures" => SymbolKind::Figures,
+            "roman" => SymbolKind::Roman,
+            "harp" => SymbolKind::Harp,
+            _ => SymbolKind::Chord,
+        }
+    }
+    /// A chord name (transposed with the music).
+    pub fn is_chord(self) -> bool {
+        matches!(self, SymbolKind::Chord | SymbolKind::Fret)
+    }
+}
+
 
 /// One syllable of a verse under a note.
 #[derive(Debug, Clone, PartialEq, Default)]

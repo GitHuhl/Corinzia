@@ -4,9 +4,8 @@
 //! them text is left out (as in the raster previews).
 
 use crate::display::{text_fonts, DisplayList, Item};
-use crate::font::FONT_DATA;
 use pdf_writer::types::LineCapStyle;
-use pdf_writer::{Content, Finish, Pdf, Rect, Ref, TextStr};
+use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, TextStr};
 
 /// Points per staff space: the page's own, or as wide as A4.
 fn pt_per_space(page: &DisplayList) -> f32 {
@@ -61,7 +60,7 @@ fn page_content(page: &DisplayList) -> Vec<u8> {
     c.set_line_cap(LineCapStyle::ButtCap);
     c.set_fill_gray(0.0);
     c.set_stroke_gray(0.0);
-    let bravura = ttf_parser::Face::parse(FONT_DATA, 0).expect("Bravura");
+    let faces: Vec<ttf_parser::Face> = crate::font::MusicFont::ALL.iter().map(|f| ttf_parser::Face::parse(f.data(), 0).expect("music font")).collect();
     let byz = ttf_parser::Face::parse(crate::byz_font::BYZ_FONT_DATA, 0).expect("Byzantine font");
     let (regular, bold) = text_fonts();
     let regular = regular.and_then(|b| ttf_parser::Face::parse(b, 0).ok());
@@ -72,6 +71,15 @@ fn page_content(page: &DisplayList) -> Vec<u8> {
         c.line_to(b.0, b.1);
         c.stroke();
     };
+    // Pictures first, under the music: image k is /Im<k> (see `to_pdf`).
+    for (i, p) in page.pictures.iter().enumerate() {
+        let (x0, y1) = to(p.rect[0], p.rect[3]);
+        let (x1, y0) = to(p.rect[2], p.rect[1]);
+        c.save_state();
+        c.transform([x1 - x0, 0.0, 0.0, y0 - y1, x0, y1]);
+        c.x_object(Name(format!("Im{i}").as_bytes()));
+        c.restore_state();
+    }
     for st in &page.staves {
         for y in st.line_ys() {
             stroke(&mut c, to(st.left, y), to(st.right, y), st.line_width);
@@ -80,7 +88,7 @@ fn page_content(page: &DisplayList) -> Vec<u8> {
     for item in &page.items {
         match item {
             Item::Glyph { glyph, at, scale, .. } => {
-                let music = if glyph & crate::byz_font::BYZ != 0 { &byz } else { &bravura };
+                let music = if glyph & crate::byz_font::BYZ != 0 { &byz } else { &faces[crate::font::MusicFont::of_code(*glyph) as usize] };
                 let ups = music.units_per_em() as f32 / 4.0;
                 let Some(gid) = crate::byz_font::glyph_source(*glyph).1.and_then(|ch| music.glyph_index(ch)) else { continue };
                 let s = scale / ups;
@@ -146,15 +154,59 @@ pub fn to_pdf(pages: &[DisplayList], title: &str) -> Vec<u8> {
     let mut pdf = Pdf::new();
     let (catalog, tree, info) = (Ref::new(1), Ref::new(2), Ref::new(3));
     let ids: Vec<(Ref, Ref)> = (0..pages.len() as i32).map(|i| (Ref::new(10 + 2 * i), Ref::new(11 + 2 * i))).collect();
+    // Pictures: an image (RGB) and its alpha (a soft mask) each, compressed.
+    let mut next = 10 + 2 * pages.len() as i32;
+    let mut images: Vec<Vec<Ref>> = Vec::new();
+    for page in pages {
+        let mut refs = Vec::new();
+        for p in &page.pictures {
+            let (img, mask) = (Ref::new(next), Ref::new(next + 1));
+            next += 2;
+            let rgb: Vec<u8> = p.rgba.chunks(4).flat_map(|c| [c[0], c[1], c[2]]).collect();
+            let alpha: Vec<u8> = p.rgba.chunks(4).map(|c| c[3]).collect();
+            let opaque = alpha.iter().all(|&a| a == 255);
+            let rgb = miniz_oxide::deflate::compress_to_vec_zlib(&rgb, 6);
+            let mut x = pdf.image_xobject(img, &rgb);
+            x.filter(Filter::FlateDecode);
+            x.width(p.width as i32);
+            x.height(p.height as i32);
+            x.color_space().device_rgb();
+            x.bits_per_component(8);
+            if !opaque {
+                x.s_mask(mask);
+            }
+            x.finish();
+            if !opaque {
+                let alpha = miniz_oxide::deflate::compress_to_vec_zlib(&alpha, 6);
+                let mut m = pdf.image_xobject(mask, &alpha);
+                m.filter(Filter::FlateDecode);
+                m.width(p.width as i32);
+                m.height(p.height as i32);
+                m.color_space().device_gray();
+                m.bits_per_component(8);
+                m.finish();
+            }
+            refs.push(img);
+        }
+        images.push(refs);
+    }
     pdf.catalog(catalog).pages(tree);
     pdf.pages(tree).kids(ids.iter().map(|p| p.0)).count(pages.len() as i32);
     pdf.document_info(info).title(TextStr(title)).creator(TextStr("Corinzia"));
-    for (page, (page_id, content_id)) in pages.iter().zip(&ids) {
+    for ((page, (page_id, content_id)), imgs) in pages.iter().zip(&ids).zip(&images) {
         let k = pt_per_space(page);
         let mut p = pdf.page(*page_id);
         p.media_box(Rect::new(0.0, 0.0, page.width * k, page.height * k));
         p.parent(tree);
         p.contents(*content_id);
+        if !imgs.is_empty() {
+            let names: Vec<String> = (0..imgs.len()).map(|i| format!("Im{i}")).collect();
+            let mut res = p.resources();
+            let mut xo = res.x_objects();
+            for (n, r) in names.iter().zip(imgs) {
+                xo.pair(Name(n.as_bytes()), *r);
+            }
+        }
         p.finish();
         pdf.stream(*content_id, &page_content(page));
     }

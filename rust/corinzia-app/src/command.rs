@@ -85,7 +85,7 @@ fn variant<T: serde::de::DeserializeOwned>(name: &str, all: &[&str]) -> Option<T
 }
 
 const POPOVERS: &[&str] = &[
-    "Key", "Time", "Clef", "Barline", "Tempo", "Expression", "Technique", "Ending", "Rehearsal", "Ornament", "Lyrics", "Chord", "Tuplet", "MovementTitle", "Fingering", "Dynamic", "Title", "Composer", "Instrument", "Transpose", "Filter", "ChantLyric", "ChantMode", "ChantTitle", "GoTo",
+    "Key", "Time", "Clef", "Barline", "Tempo", "Expression", "Technique", "Ending", "Rehearsal", "Ornament", "Lyrics", "Chord", "Tuplet", "MovementTitle", "Fingering", "Dynamic", "Title", "Composer", "Instrument", "Transpose", "Filter", "ChantLyric", "ChantMode", "ChantTitle", "GoTo", "Frame", "Fret", "Figures", "Roman", "Harp",
 ];
 const NEUMES: &[&str] = &[
     "Ison", "Oligon", "Petasti", "Kentimata", "Kentima", "OligonKentimaAbove", "OligonYpsiliRight", "OligonYpsiliLeft", "Apostrofos", "Elafron", "ElafronApostrofos", "Chamili", "Yporroi", "OligonKentimataBelow", "OligonIsonKentimata",
@@ -154,6 +154,25 @@ impl App {
                 },
                 n => self.run_action(Action::SetVoice(n.parse().map_err(|_| "voice 1..4 | move N | swap A B | rests off | colours on|off")?)),
             },
+            // frame text "Act II | Scene 1" · frame picture logo.png [40] · frame blank
+            "frame" => {
+                match arg(0) {
+                    "text" => {
+                        let t = args.iter().skip(1).cloned().collect::<Vec<_>>().join(" ");
+                        self.editor.add_text_frame(t.trim_matches('"'))?;
+                    }
+                    "picture" => {
+                        let data = std::fs::read(arg(1)).map_err(|e| format!("{}: {e}", arg(1)))?;
+                        self.editor.add_picture_frame(data, arg(2).parse().unwrap_or(40.0))?;
+                    }
+                    "blank" => {
+                        self.editor.add_blank_page()?;
+                    }
+                    _ => return Err("frame text \"…\" | frame picture <file> [height mm] | frame blank".into()),
+                }
+                self.sync();
+                Value::Null
+            }
             "keypad" => match arg(0) {
                 "on" | "off" if (arg(0) == "on") != self.prefs.keypad => self.run_action(Action::Keypad),
                 "on" | "off" => Value::Null,

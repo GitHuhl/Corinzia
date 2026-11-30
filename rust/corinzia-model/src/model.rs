@@ -1,7 +1,7 @@
 //! Model types. Music is immutable-shared per voice (`Arc<Vec<Event>>`), so
 //! snapshots for undo, engraving and playback are cheap.
 
-pub use corinzia_score::score::{LineKind, LineSpan, Lyric, Nav, NavMark, NavTo, Slur};
+pub use corinzia_score::score::{LineKind, LineSpan, Lyric, Nav, NavMark, NavTo, Slur, SymbolKind};
 use corinzia_score::Frac;
 use std::sync::Arc;
 
@@ -250,6 +250,7 @@ pub struct ChordSymbol {
     pub id: Id,
     pub at: Frac,
     pub text: String,
+    pub kind: SymbolKind,
 }
 
 #[derive(Clone, Debug)]
@@ -376,6 +377,28 @@ pub struct Movement {
     /// How notes are played apart from how they are written (the piano
     /// roll): per notehead, sorted by head.
     pub tweaks: Vec<Tweak>,
+    /// Text, pictures and blank pages between the systems.
+    pub frames: Vec<Frame>,
+}
+
+/// A frame on the page, before the system that starts at bar `at` (at the
+/// end of the movement: after its last system).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Frame {
+    pub id: Id,
+    pub at: Frac,
+    pub kind: FrameKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FrameKind {
+    /// Lines of text, centred, at this size (staff spaces).
+    Text { text: String, size: f64 },
+    /// A PNG or JPEG picture (its file, kept in the project), this tall in
+    /// millimetres (narrowed to fit the page's width).
+    Picture { data: std::sync::Arc<Vec<u8>>, height_mm: f64 },
+    /// A page left empty.
+    Blank,
 }
 
 /// A note's performance, changed by hand: kept apart from the notation
@@ -514,6 +537,32 @@ pub struct Layout {
     /// The title, composer and other credits on a page of their own, the
     /// music from the next.
     pub title_page: bool,
+    /// The music font: "Bravura", "Leland" or "Petaluma".
+    pub music_font: String,
+    /// Each kind of text's size and face.
+    pub text: TextStyles,
+}
+
+/// A kind of text's look: size (a factor of its default), italic, bold.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextStyle {
+    pub scale: f64,
+    pub italic: bool,
+    pub bold: bool,
+}
+
+/// The kinds of text with a style of their own, in the order shown.
+pub const TEXT_KINDS: [&str; 8] = ["Title", "Credits", "Tempo", "Expression", "Technique", "Lyrics", "Chord symbols", "Instrument names"];
+
+/// Text styles by kind (in `TEXT_KINDS` order).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextStyles(pub [TextStyle; 8]);
+
+impl Default for TextStyles {
+    fn default() -> Self {
+        let s = |italic, bold| TextStyle { scale: 1.0, italic, bold };
+        TextStyles([s(false, true), s(false, false), s(false, true), s(true, false), s(false, false), s(false, false), s(false, false), s(false, false)])
+    }
 }
 
 /// Which bars carry their number.
@@ -551,7 +600,7 @@ impl BarNumbering {
 impl Default for Layout {
     /// A4 with an 18 pt staff, as LilyPond's default.
     fn default() -> Self {
-        Layout { page_width_mm: 210.0, page_height_mm: 297.0, landscape: false, staff_mm: 6.35, margin_y_mm: 12.7, margin_x_mm: 12.7, spacing: 1.0, staff_distance: 9.0, system_gap: 1.0, bars_per_system: 0, page_numbers: true, condense: false, hide_empty: false, bar_numbers: BarNumbering::Systems, bar_numbers_boxed: false, bar_numbers_below: false, header: "{part}".into(), footer: String::new(), title_page: false }
+        Layout { page_width_mm: 210.0, page_height_mm: 297.0, landscape: false, staff_mm: 6.35, margin_y_mm: 12.7, margin_x_mm: 12.7, spacing: 1.0, staff_distance: 9.0, system_gap: 1.0, bars_per_system: 0, page_numbers: true, condense: false, hide_empty: false, bar_numbers: BarNumbering::Systems, bar_numbers_boxed: false, bar_numbers_below: false, header: "{part}".into(), footer: String::new(), title_page: false, music_font: "Bravura".into(), text: TextStyles::default() }
     }
 }
 

@@ -2,7 +2,6 @@
 //! previews. Glyphs are drawn from the font's outlines, so any scale is sharp.
 
 use crate::display::{DisplayList, Item, Point};
-use crate::font::FONT_DATA;
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
 struct Outline<'a>(&'a mut PathBuilder);
@@ -35,7 +34,7 @@ pub fn render(list: &DisplayList, scale: f32, pad: f32) -> Pixmap {
     paint.anti_alias = true;
     // Staff space -> pixels, leaving room above the first staff for marks.
     let base = Transform::from_scale(scale, scale).pre_translate(pad, pad + 6.0);
-    let face = ttf_parser::Face::parse(FONT_DATA, 0).expect("font");
+    let faces: Vec<ttf_parser::Face> = crate::font::MusicFont::ALL.iter().map(|f| ttf_parser::Face::parse(f.data(), 0).expect("music font")).collect();
     let byz = ttf_parser::Face::parse(crate::byz_font::BYZ_FONT_DATA, 0).expect("Byzantine font");
     let text_font: Option<Vec<u8>> = std::env::var("CORINZIA_TEXT_FONT").ok().and_then(|p| std::fs::read(p).ok());
     let p = |q: &Point| (q.x, q.y);
@@ -43,6 +42,18 @@ pub fn render(list: &DisplayList, scale: f32, pad: f32) -> Pixmap {
         st.line_ys().map(move |y| Item::line(st.left, y, st.right, y, st.line_width, 0))
     });
     let all: Vec<Item> = staff_lines.chain(list.items.iter().cloned()).collect();
+    // Pictures under the music.
+    for pic in &list.pictures {
+        let premul: Vec<u8> = pic.rgba.chunks(4).flat_map(|c| {
+            let a = c[3] as u16;
+            [(c[0] as u16 * a / 255) as u8, (c[1] as u16 * a / 255) as u8, (c[2] as u16 * a / 255) as u8, c[3]]
+        }).collect();
+        if let Some(src) = tiny_skia::IntSize::from_wh(pic.width, pic.height).and_then(|s| Pixmap::from_vec(premul, s)) {
+            let r = pic.rect;
+            let t = base.pre_translate(r[0], r[1]).pre_scale((r[2] - r[0]) / pic.width.max(1) as f32, (r[3] - r[1]) / pic.height.max(1) as f32);
+            pm.draw_pixmap(0, 0, src.as_ref(), &tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() }, t, None);
+        }
+    }
     for item in &all {
         match item {
             Item::Text { text, at, size, anchor, angle, .. } => {
@@ -66,7 +77,7 @@ pub fn render(list: &DisplayList, scale: f32, pad: f32) -> Pixmap {
                 }
             }
             Item::Glyph { glyph, at, scale, .. } => {
-                let face = if glyph & crate::byz_font::BYZ != 0 { &byz } else { &face };
+                let face = if glyph & crate::byz_font::BYZ != 0 { &byz } else { &faces[crate::font::MusicFont::of_code(*glyph) as usize] };
                 let ups = face.units_per_em() as f32 / 4.0;
                 let Some(ch) = crate::byz_font::glyph_source(*glyph).1 else { continue };
                 let Some(gid) = face.glyph_index(ch) else { continue };

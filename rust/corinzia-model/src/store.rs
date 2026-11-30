@@ -459,7 +459,7 @@ fn load_movements(db: &Connection, p: &mut Project) -> Result<()> {
             navigation: vec![],
             slurs: vec![],
             endings: vec![],
-            lanes: vec![], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![],
+            lanes: vec![], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
         };
         for t in serde_json::from_str::<Vec<Value>>(&tempo)? {
             m.tempo.push(Tempo {
@@ -552,6 +552,15 @@ fn load_notation(n: &Value, m: &mut Movement) {
         m.breaks.push(Break { id: b["id"].as_u64().unwrap_or(0), at: frac(&b["at"]), page: b["page"].as_bool().unwrap_or(false), part: b["part"].as_u64() });
     }
     m.automation.extend(n["automation"].as_array().into_iter().flatten().map(automation_from));
+    for f in n["frames"].as_array().into_iter().flatten() {
+        let kind = match f["kind"].as_str() {
+            Some("text") => FrameKind::Text { text: f["text"].as_str().unwrap_or("").to_string(), size: f["size"].as_f64().unwrap_or(2.2) },
+            Some("picture") => FrameKind::Picture { data: Arc::new(unbase64(f["data"].as_str().unwrap_or(""))), height_mm: f["height_mm"].as_f64().unwrap_or(40.0) },
+            Some("blank") => FrameKind::Blank,
+            _ => continue,
+        };
+        m.frames.push(Frame { id: f["id"].as_u64().unwrap_or(0), at: frac(&f["at"]), kind });
+    }
     for t in n["tweaks"].as_array().into_iter().flatten() {
         let Some(head) = t["h"].as_u64() else { continue };
         m.tweaks.push(Tweak { head, velocity: t["v"].as_f64(), shift: t["s"].as_f64().unwrap_or(0.0), length: t["l"].as_f64() });
@@ -596,7 +605,7 @@ fn load_notation(n: &Value, m: &mut Movement) {
     }
     for c in n["chords"].as_array().into_iter().flatten() {
         if let Some(l) = lane_of(&mut m.lanes, c) {
-            l.chords.push(ChordSymbol { id: c["id"].as_u64().unwrap_or(0), at: frac(&c["at"]), text: c["c"].as_str().unwrap_or("").into() });
+            l.chords.push(ChordSymbol { id: c["id"].as_u64().unwrap_or(0), at: frac(&c["at"]), text: c["c"].as_str().unwrap_or("").into(), kind: SymbolKind::from_code(c["k"].as_str().unwrap_or("chord")) });
         }
     }
     for c in n["lines"].as_array().into_iter().flatten() {
@@ -776,6 +785,17 @@ fn layout_from(v: &Value, d: Layout) -> Layout {
         header: v["header"].as_str().map(String::from).unwrap_or(d.header),
         footer: v["footer"].as_str().map(String::from).unwrap_or(d.footer),
         title_page: v["title_page"].as_bool().unwrap_or(d.title_page),
+        music_font: v["music_font"].as_str().map(String::from).unwrap_or(d.music_font),
+        text: {
+            let mut t = d.text;
+            for (k, st) in t.0.iter_mut().enumerate() {
+                let s = &v["text"][TEXT_KINDS[k]];
+                st.scale = s["scale"].as_f64().unwrap_or(st.scale);
+                st.italic = s["italic"].as_bool().unwrap_or(st.italic);
+                st.bold = s["bold"].as_bool().unwrap_or(st.bold);
+            }
+            t
+        },
     }
 }
 
@@ -787,6 +807,8 @@ fn layout_json(l: &Layout) -> Value {
         "bars_per_system": l.bars_per_system, "page_numbers": l.page_numbers, "condense": l.condense, "hide_empty": l.hide_empty,
         "bar_numbers": l.bar_numbers.code(), "bar_numbers_boxed": l.bar_numbers_boxed, "bar_numbers_below": l.bar_numbers_below,
         "header": l.header, "footer": l.footer, "title_page": l.title_page,
+        "music_font": l.music_font,
+        "text": TEXT_KINDS.iter().zip(l.text.0.iter()).map(|(k, s)| (k.to_string(), json!({"scale": s.scale, "italic": s.italic, "bold": s.bold}))).collect::<serde_json::Map<_, _>>(),
     })
 }
 
@@ -1040,7 +1062,7 @@ fn notation_json(m: &Movement) -> String {
     let mut chords = Vec::new();
     let mut lines = Vec::new();
     for (li, l) in m.lanes.iter().enumerate() {
-        chords.extend(l.chords.iter().map(|c| json!({"id": c.id, "li": li, "at": jfrac(c.at), "c": c.text})));
+        chords.extend(l.chords.iter().map(|c| json!({"id": c.id, "li": li, "at": jfrac(c.at), "c": c.text, "k": c.kind.code()})));
         clefs.extend(l.clefs.iter().map(|c| json!({"id": c.id, "li": li, "at": jfrac(c.at), "c": c.clef})));
         texts.extend(l.texts.iter().map(|t| {
             json!({
@@ -1059,6 +1081,11 @@ fn notation_json(m: &Movement) -> String {
         "slurs": m.slurs.iter().map(|s| json!({"id": s.id, "from": s.from, "to": s.to, "dir": s.dir})).collect::<Vec<_>>(),
         "automation": m.automation.iter().map(automation_json).collect::<Vec<_>>(),
         "cross": m.cross.iter().map(|c| json!({"e": c.0, "d": c.1})).collect::<Vec<_>>(),
+        "frames": m.frames.iter().map(|f| match &f.kind {
+            FrameKind::Text { text, size } => json!({"id": f.id, "at": jfrac(f.at), "kind": "text", "text": text, "size": size}),
+            FrameKind::Picture { data, height_mm } => json!({"id": f.id, "at": jfrac(f.at), "kind": "picture", "data": base64(data), "height_mm": height_mm}),
+            FrameKind::Blank => json!({"id": f.id, "at": jfrac(f.at), "kind": "blank"}),
+        }).collect::<Vec<_>>(),
         "tweaks": m.tweaks.iter().filter(|t| !t.is_empty()).map(|t| json!({"h": t.head, "v": t.velocity, "s": t.shift, "l": t.length})).collect::<Vec<_>>(),
         "breaks": m.breaks.iter().map(|b| json!({"id": b.id, "at": jfrac(b.at), "page": b.page, "part": b.part})).collect::<Vec<_>>(),
         "clefs": clefs,
@@ -1119,4 +1146,46 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 
 fn node_exists(tx: &rusqlite::Transaction, id: u64) -> bool {
     tx.query_row("SELECT 1 FROM audio_node WHERE id = ?", [id as i64], |_| Ok(())).optional().ok().flatten().is_some()
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Bytes as base64 (a picture in the project's JSON).
+fn base64(data: &[u8]) -> String {
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            out.push(if k <= c.len() { B64[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+/// Base64 back to bytes (what is not base64 is skipped).
+fn unbase64(text: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut acc, mut bits) = (0u32, 0);
+    for c in text.bytes() {
+        let Some(v) = B64.iter().position(|&b| b == c) else { continue };
+        acc = acc << 6 | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod base64_tests {
+    #[test]
+    fn round_trips() {
+        for data in [&b""[..], b"a", b"ab", b"abc", b"abcd", &[0, 255, 7, 128, 64]] {
+            assert_eq!(super::unbase64(&super::base64(data)), data);
+        }
+        assert_eq!(super::base64(b"Man"), "TWFu");
+        assert_eq!(super::base64(b"Ma"), "TWE=");
+    }
 }

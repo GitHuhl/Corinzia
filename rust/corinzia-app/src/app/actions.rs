@@ -289,6 +289,12 @@ impl App {
                 self.score.engraved = None;
             }
             Action::Help => self.dialogs.help = !self.dialogs.help,
+            Action::PictureFrame => return self.pick_file_for(browser::Purpose::Picture, false),
+            Action::BlankPage => {
+                if let Err(e) = ed.add_blank_page() {
+                    ed.status = e;
+                }
+            }
             Action::Keypad => {
                 self.prefs.keypad = !self.prefs.keypad;
                 self.save_prefs();
@@ -346,6 +352,7 @@ impl App {
             Action::Layout => {
                 let p = &ed.project;
                 self.dialogs.layout = Some(LayoutDialog {
+                    styles: false,
                     parts: self.score.part.is_some(),
                     fields: [LayoutFields::of(&p.layout), LayoutFields::of(&p.part_layout)],
                     texts: [p.subtitle.clone(), p.lyricist.clone(), p.arranger.clone(), p.copyright.clone()],

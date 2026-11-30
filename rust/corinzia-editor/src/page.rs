@@ -31,12 +31,15 @@ impl Editor {
             let l = e.lyrics.iter().find(|l| l.verse == verse)?;
             return Some((PopoverKind::Lyrics, format!("{}{}", l.text, if l.hyphen { "-" } else if l.extend { "_" } else { "" })));
         }
+        if let Some(FrameKind::Text { text, .. }) = m.frames.iter().find(|f| f.id == id).map(|f| &f.kind) {
+            return Some((PopoverKind::Frame, text.lines().collect::<Vec<_>>().join(" | ")));
+        }
         for l in &m.lanes {
             if let Some(t) = l.texts.iter().find(|t| t.id == id) {
                 return Some((if t.kind == TextKind::Expression { PopoverKind::Expression } else { PopoverKind::Technique }, edit::shown_text(t)));
             }
             if let Some(c) = l.chords.iter().find(|c| c.id == id) {
-                return Some((PopoverKind::Chord, c.text.clone()));
+                return Some((PopoverKind::of_symbol(c.kind), c.text.clone()));
             }
         }
         None
@@ -48,6 +51,19 @@ impl Editor {
         let text = input.trim().to_string();
         let Some((kind, _)) = self.item_text(id) else { return Err("It is no longer there".into()) };
         match kind {
+            PopoverKind::Frame => {
+                if text.is_empty() {
+                    self.selection = Some(id);
+                    self.delete_structure_item();
+                    return Ok(());
+                }
+                let lines = frame_lines(&text);
+                self.transact("Text frame", |m, _| {
+                    let Some(FrameKind::Text { text, .. }) = m.frames.iter_mut().find(|f| f.id == id).map(|f| &mut f.kind) else { return false };
+                    *text = lines;
+                    true
+                });
+            }
             PopoverKind::Title | PopoverKind::Composer => self.set_header(kind, &text),
             PopoverKind::MovementTitle => self.rename_movement(&text),
             PopoverKind::Dynamic => {
@@ -76,6 +92,21 @@ impl Editor {
                     old.text = t.text.clone();
                     old.bpm = t.bpm;
                     true
+                });
+            }
+            PopoverKind::Fret | PopoverKind::Figures | PopoverKind::Roman | PopoverKind::Harp => {
+                if text.is_empty() {
+                    self.selection = Some(id);
+                    self.delete_structure_item();
+                    return Ok(());
+                }
+                self.transact(kind.title(), |m, _| {
+                    let mut found = false;
+                    for c in m.lanes.iter_mut().flat_map(|l| l.chords.iter_mut()).filter(|c| c.id == id) {
+                        c.text = text.clone();
+                        found = true;
+                    }
+                    found
                 });
             }
             PopoverKind::Expression | PopoverKind::Technique | PopoverKind::Chord => {
@@ -186,11 +217,64 @@ impl Editor {
     pub(super) fn describe_page_item(&self, id: Id) -> Option<String> {
         let (kind, text) = self.item_text(id)?;
         let what = match kind {
-            PopoverKind::Expression | PopoverKind::Technique | PopoverKind::Chord => return None, // edit::describe_item
+            PopoverKind::Expression | PopoverKind::Technique | PopoverKind::Chord | PopoverKind::Fret | PopoverKind::Figures | PopoverKind::Roman | PopoverKind::Harp => return None, // edit::describe_item
             PopoverKind::Lyrics => format!("Lyric \"{text}\" · verse {}", ids::as_lyric(id)?.1),
             PopoverKind::Tempo => format!("Tempo {text}"),
             k => format!("{} {text}", k.title()),
         };
         Some(format!("{what} · double-click to edit"))
+    }
+}
+
+/// A text frame's lines as typed in a popover: "|" starts a new line.
+pub(crate) fn frame_lines(typed: &str) -> String {
+    typed.split('|').map(str::trim).collect::<Vec<_>>().join("\n")
+}
+
+impl Editor {
+    /// Where a new frame goes: before the selected bar (or the caret's);
+    /// at the end of the movement if that is where the caret is.
+    fn frame_at(&self) -> Option<Frac> {
+        let m = self.movement()?;
+        let at = self.range.map(|r| r.from).or_else(|| self.selection.and_then(|id| self.event_of(id)).map(|(_, e)| e.start)).unwrap_or(self.caret);
+        Some(if at >= m.length { m.length } else { edit::bar_start_at_or_before(m, at) })
+    }
+
+    fn add_frame(&mut self, label: &str, kind: FrameKind) -> Result<Id, String> {
+        let at = self.frame_at().ok_or("No movement")?;
+        let mut made = 0;
+        self.transact(label, |m, ids| {
+            made = ids.next();
+            m.frames.push(Frame { id: made, at, kind });
+            m.frames.sort_by_key(|f| f.at);
+            true
+        });
+        self.selection = Some(made);
+        self.status = format!("{label} before bar {}", self.movement().map_or(0, |m| edit::bar_number(m, at).0));
+        Ok(made)
+    }
+
+    /// A text frame before the selected bar ("|" starts a new line).
+    pub fn add_text_frame(&mut self, typed: &str) -> Result<Id, String> {
+        let text = frame_lines(typed);
+        if text.trim().is_empty() {
+            return Err("Type the frame's text".into());
+        }
+        self.add_frame("Text frame", FrameKind::Text { text, size: 2.2 })
+    }
+
+    /// A picture (a PNG or JPEG file's bytes) before the selected bar,
+    /// this tall in millimetres.
+    pub fn add_picture_frame(&mut self, data: Vec<u8>, height_mm: f64) -> Result<Id, String> {
+        let ok = data.starts_with(&[0x89, b'P', b'N', b'G']) || data.starts_with(&[0xFF, 0xD8]);
+        if !ok {
+            return Err("Not a PNG or JPEG picture".into());
+        }
+        self.add_frame("Picture", FrameKind::Picture { data: std::sync::Arc::new(data), height_mm: height_mm.clamp(5.0, 250.0) })
+    }
+
+    /// A blank page before the selected bar.
+    pub fn add_blank_page(&mut self) -> Result<Id, String> {
+        self.add_frame("Blank page", FrameKind::Blank)
     }
 }

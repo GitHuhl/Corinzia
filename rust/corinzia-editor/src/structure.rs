@@ -328,6 +328,9 @@ impl Editor {
             self.apply_tuplet(a, n);
             return Ok(());
         }
+        if kind == PopoverKind::Frame {
+            return self.add_text_frame(&text).map(|_| ());
+        }
         if kind == PopoverKind::Ornament && line_text(kind, &text).is_none() {
             if let Some(strokes) = edit::parse_tremolo(&text) {
                 if self.range.is_none() && self.selection.is_none() {
@@ -418,6 +421,7 @@ impl Editor {
                 label = "Clef".into();
                 Box::new(move |m, ids| edit::set_clef(m, player, target, c, ids))
             }
+            PopoverKind::Frame => return Err("A frame".into()),
             PopoverKind::Barline if edit::parse_bar_style(&text).is_some() => {
                 // Bar repeats and slashes over whole bars: the passage's,
                 // else the bar here (a group's worth for 2- and 4-bar repeats).
@@ -512,6 +516,15 @@ impl Editor {
                 let c = edit::parse_chord(&text).ok_or("Chord symbol not understood: try C, F#m7, Bbmaj7, Dsus4, G7/B")?;
                 label = format!("Chord symbol {c}");
                 Box::new(move |m, ids| edit::set_chord(m, player, target, &c, ids))
+            }
+            PopoverKind::Fret | PopoverKind::Figures | PopoverKind::Roman | PopoverKind::Harp => {
+                let kind_of = kind.symbol().unwrap();
+                if text.trim().is_empty() {
+                    return Err("Type it first".into());
+                }
+                label = format!("{} {}", kind.title(), text.trim());
+                let t = text.clone();
+                Box::new(move |m, ids| edit::set_symbol(m, player, target, &t, kind_of, ids))
             }
             PopoverKind::Lyrics => {
                 let verse = self.lyric_verse;

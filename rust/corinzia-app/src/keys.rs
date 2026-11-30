@@ -137,6 +137,10 @@ pub enum Action {
     Help,
     /// The floating keypad shown or put away.
     Keypad,
+    /// A picture frame (choose the file) or a blank page before the
+    /// selected bar.
+    PictureFrame,
+    BlankPage,
     /// Flip the selected slur to the other side.
     Flip,
     // Panel-only actions.

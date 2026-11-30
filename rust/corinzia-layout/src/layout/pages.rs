@@ -252,7 +252,8 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     let squeeze: Vec<f32> = natural_line.ms.iter().map(|m| m.squeeze).collect();
     // Breaks by hand: before the bars starting there.
     let bar_of = |t: Frac| ms.iter().position(|m| m.start == t);
-    let forced: Vec<usize> = score.breaks.iter().filter_map(|b| bar_of(b.0)).collect();
+    // (A frame breaks the system before its bar too.)
+    let forced: Vec<usize> = score.breaks.iter().map(|b| b.0).chain(score.frames.iter().map(|f| f.at)).filter_map(bar_of).collect();
     let page_breaks: Vec<usize> = score.breaks.iter().filter(|b| b.1).filter_map(|b| bar_of(b.0)).collect();
     let systems = break_systems(&natural, &stretch, &squeeze, |a| if a == 0 { first_prefix } else { later_prefix }, line, &forced, page.bars_per_system);
 
@@ -264,7 +265,12 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     // The header, as LilyPond sets it: the title centred and bold, the
     // movement as a subtitle, the composer flush right below them.
     let (title, subtitle) = if score.work_title.is_empty() { (&score.title, None) } else { (&score.work_title, Some(&score.title).filter(|t| !t.is_empty())) };
-    let text = |s: &str, x: f32, y: f32, size: f32, bold: bool, anchor: u8, id: u64| Item::Text { text: s.to_string(), at: pt(x, y), size, italic: false, bold, anchor, id, angle: 0.0 };
+    // (Title and credits in their styles.)
+    let (ts, cs) = (opt.text.title, opt.text.credits);
+    let text = |s: &str, x: f32, y: f32, size: f32, bold: bool, anchor: u8, id: u64| {
+        let st = if bold { ts } else { cs };
+        Item::Text { text: s.to_string(), at: pt(x, y), size: size * st.scale, italic: st.italic, bold: st.bold, anchor, id, angle: 0.0 }
+    };
     let title_id = if score.work_title.is_empty() { ids::MOVEMENT_TITLE } else { ids::PROJECT_TITLE };
     // A title page: the credits a third of the way down a page of their own.
     let title_page = page.title_page && !title.is_empty() && page.first_page == 1;
@@ -272,16 +278,16 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
         y = page.height * 0.3;
     }
     if !title.is_empty() {
-        cur.items.push(text(title, page.width / 2.0, y + 3.0, 3.2, true, 1, title_id));
-        y += 5.0;
+        cur.items.push(text(title, page.width / 2.0, y + 3.0 * ts.scale, 3.2, true, 1, title_id));
+        y += 5.0 * ts.scale;
         // The work's subtitle (first movement only), then the movement's.
         if !score.subtitle.is_empty() && page.first_page == 1 {
-            cur.items.push(text(&score.subtitle, page.width / 2.0, y + 2.0, 2.4, false, 1, ids::SUBTITLE));
-            y += 3.5;
+            cur.items.push(text(&score.subtitle, page.width / 2.0, y + 2.0 * cs.scale, 2.4, false, 1, ids::SUBTITLE));
+            y += 3.5 * cs.scale;
         }
         if let Some(sub) = subtitle {
-            cur.items.push(text(sub, page.width / 2.0, y + 2.0, 2.4, false, 1, ids::MOVEMENT_TITLE));
-            y += 3.5;
+            cur.items.push(text(sub, page.width / 2.0, y + 2.0 * cs.scale, 2.4, false, 1, ids::MOVEMENT_TITLE));
+            y += 3.5 * cs.scale;
         }
         // Flush left: a part's instrument, the lyricist; flush right: the
         // composer, the arranger.
@@ -294,7 +300,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
             if let Some((t, id)) = right.get(row) {
                 cur.items.push(text(t, page.width - page.margin_x, y + 1.6, 2.0, false, 2, *id));
             }
-            y += 2.5;
+            y += 2.5 * cs.scale;
         }
         y += 2.0;
     }
@@ -319,7 +325,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
         y0: f32,      // highest ink
         y1: f32,      // lowest ink
     }
-    let built: Vec<(usize, Sys)> = systems
+    let built_systems: Vec<(usize, Sys)> = systems
         .iter()
         .map(|&(a, b)| {
             let list = system(score, opt, &ms, &notes, a, b, Some(line + opt.margin));
@@ -332,6 +338,80 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
             (a, Sys { list, boxes, top_ref, bot_ref, y0, y1 })
         })
         .collect();
+    // Frames go in before the system starting at their bar (at the end:
+    // after the last), stacked and spaced like systems. A frame before a
+    // page break takes the break; a blank page is a page to itself.
+    let avail_height = page.height - 2.0 * page.margin_y;
+    let centre = page.width / 2.0 - (page.margin_x - opt.margin);
+    let mm_per_space = if page.space_pt > 0.0 { page.space_pt * 25.4 / 72.0 } else { 1.5875 };
+    let frame_sys = |f: &Frame| -> (Sys, bool) {
+        let mut list = DisplayList { width: line + opt.margin, ..Default::default() };
+        let mut h = 0.0f32;
+        let blank = matches!(f.kind, FrameKind::Blank);
+        match &f.kind {
+            FrameKind::Text { text, size } => {
+                let size = size.max(0.8);
+                for l in text.lines() {
+                    h += size * 1.25;
+                    list.items.push(Item::Text { text: l.to_string(), at: pt(centre, h - size * 0.3), size, italic: false, bold: false, anchor: 1, id: f.id, angle: 0.0 });
+                }
+                h += size * 0.3;
+            }
+            FrameKind::Picture { data, height_mm } => {
+                if let Some((w, ph, rgba)) = crate::display::decode_picture(data) {
+                    let mut ht = (height_mm / mm_per_space).max(1.0).min(avail_height - 2.0);
+                    let mut wd = ht * w as f32 / ph.max(1) as f32;
+                    if wd > line {
+                        ht *= line / wd;
+                        wd = line;
+                    }
+                    list.pictures.push(crate::display::Picture { rect: [centre - wd / 2.0, 0.0, centre + wd / 2.0, ht], width: w, height: ph, rgba, id: f.id });
+                    h = ht;
+                }
+            }
+            FrameKind::Blank => {
+                h = avail_height - 2.0;
+                // On screen: what the page is, to find and remove it.
+                list.signposts.push(Item::Text { text: "(blank page)".into(), at: pt(centre, h / 3.0), size: 2.0, italic: true, bold: false, anchor: 1, id: f.id, angle: 0.0 });
+            }
+        }
+        let boxes = vec![[centre - line / 2.0, 0.0, centre + line / 2.0, h.max(0.5)]];
+        (Sys { list, boxes, top_ref: 0.0, bot_ref: h.max(0.5), y0: 0.0, y1: h.max(0.5) }, blank)
+    };
+    let mut frames: Vec<&Frame> = score.frames.iter().collect();
+    frames.sort_by_key(|f| f.at);
+    let mut built: Vec<(usize, Sys)> = Vec::new();
+    let mut breaks_before: Vec<bool> = Vec::new();
+    let mut used = vec![false; frames.len()];
+    for (a, sys) in built_systems {
+        let start = ms[a].start;
+        let mut brk = page_breaks.contains(&a);
+        let mut after_blank = false;
+        for (fi, f) in frames.iter().enumerate() {
+            if used[fi] || f.at > start {
+                continue;
+            }
+            used[fi] = true;
+            let (fs, blank) = frame_sys(f);
+            built.push((a, fs));
+            breaks_before.push(brk || blank || after_blank);
+            brk = false;
+            after_blank = blank;
+        }
+        built.push((a, sys));
+        breaks_before.push(brk || after_blank);
+    }
+    // Frames at the end (after the last system).
+    let mut after_blank = false;
+    for (fi, f) in frames.iter().enumerate() {
+        if used[fi] {
+            continue;
+        }
+        let (fs, blank) = frame_sys(f);
+        built.push((usize::MAX, fs));
+        breaks_before.push(blank || after_blank);
+        after_blank = blank;
+    }
     // How far apart two systems' reference points must be for their ink to
     // keep `padding` apart where it overlaps horizontally.
     let skyline = |u: &Sys, l: &Sys, padding: f32| -> f32 {
@@ -390,7 +470,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     // Page breaks as LilyPond's optimal page breaker weighs them: each page
     // costs its force squared, stretched or squeezed (the last page only if
     // squeezed: it may stay short), and the cheapest set of pages wins.
-    let starts_page = |k: usize| k > 0 && page_breaks.contains(&built[k].0);
+    let starts_page = |k: usize| k > 0 && breaks_before[k];
     let n = built.len();
     let fits = |lo: usize, hi: usize| -> Option<f32> {
         if (lo + 1..hi).any(starts_page) {
@@ -451,6 +531,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
             let sys_index = cur.staves.last().map(|s| s.system + 1).unwrap_or(0);
             cur.items.extend(sys.list.items.iter().cloned().map(|i| i.translated(dx, dy)));
             cur.signposts.extend(sys.list.signposts.iter().cloned().map(|i| i.translated(dx, dy)));
+            cur.pictures.extend(sys.list.pictures.iter().cloned().map(|p| p.translated(dx, dy)));
             cur.staves.extend(sys.list.staves.iter().cloned().map(|mut st| {
                 st.top += dy;
                 st.left += dx;

@@ -174,7 +174,7 @@ struct StaffMusic {
     clefs: Vec<(Frac, String)>,
     /// Words: (at, text, written above the staff).
     texts: Vec<(Frac, String, bool)>,
-    chords: Vec<(Frac, String)>,
+    chords: Vec<(Frac, String, corinzia_model::SymbolKind)>,
     /// MusicXML voice name -> events (in time order).
     voices: BTreeMap<String, Vec<Event>>,
     /// MusicXML voice name -> its tuplets, and those still open
@@ -274,7 +274,7 @@ pub fn musicxml_str(xml: &str) -> Result<Project, String> {
         navigation: vec![],
         slurs: vec![],
         endings: vec![],
-        lanes: vec![], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![],
+        lanes: vec![], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
     };
     for (pi, part) in parts.iter().enumerate() {
         let music = PartReader::read(*part, pi == 0, &bars, &mut movement, &mut p);
@@ -473,9 +473,53 @@ impl PartReader {
                         direction(e, at, (bar, bar_end), first, staff, movement, p);
                     }
                     "harmony" => {
-                        if let Some(t) = harmony_text(e) {
-                            let t = if r.to_concert.is_zero() { t } else { corinzia_model::notation::transpose_chord_text(&t, r.to_concert) };
-                            r.staff(staff_index(num::<usize>(e, "staff"))).chords.push((at, t));
+                        use corinzia_model::SymbolKind;
+                        let staff = staff_index(num::<usize>(e, "staff"));
+                        if let Some(n) = child(e, "numeral") {
+                            // A Roman numeral: as written, else from its number.
+                            let root = child(n, "numeral-root");
+                            let text = root.and_then(|r| r.attribute("text").map(String::from)).or_else(|| root.and_then(|r| r.text()).and_then(|t| t.trim().parse::<usize>().ok()).and_then(|k| ["I", "II", "III", "IV", "V", "VI", "VII"].get(k.wrapping_sub(1)).map(|s| s.to_string())));
+                            if let Some(t) = text {
+                                r.staff(staff).chords.push((at, t, SymbolKind::Roman));
+                            }
+                        } else if let Some(t) = harmony_text(e).or_else(|| child(e, "frame").map(|_| String::new())) {
+                            let t = if r.to_concert.is_zero() || t.is_empty() { t } else { corinzia_model::notation::transpose_chord_text(&t, r.to_concert) };
+                            match child(e, "frame") {
+                                Some(f) => {
+                                    // Its frets, low string to high (x: not played).
+                                    let mut frets = ["x".to_string(), "x".into(), "x".into(), "x".into(), "x".into(), "x".into()];
+                                    for fnode in children(f, "frame-note") {
+                                        if let (Some(st), Some(fr)) = (int(fnode, "string"), int(fnode, "fret")) {
+                                            if (1..=6).contains(&st) {
+                                                frets[(6 - st) as usize] = fr.to_string();
+                                            }
+                                        }
+                                    }
+                                    let frets = if frets.iter().all(|f| f.len() == 1) { frets.concat() } else { frets.join("-") };
+                                    let printed = e.attribute("print-object") != Some("no");
+                                    let text = if printed && !t.is_empty() { format!("{t} {frets}") } else { frets };
+                                    r.staff(staff).chords.push((at, text, SymbolKind::Fret));
+                                }
+                                None => r.staff(staff).chords.push((at, t, SymbolKind::Chord)),
+                            }
+                        }
+                    }
+                    "figured-bass" => {
+                        let mut figs = Vec::new();
+                        for f in children(e, "figure") {
+                            let acc = |n: &str| match text_of(f, n).as_deref() {
+                                Some("sharp") => "#",
+                                Some("flat") => "b",
+                                Some("natural") => "n",
+                                _ => "",
+                            };
+                            figs.push(format!("{}{}{}", acc("prefix"), text_of(f, "figure-number").unwrap_or_default(), acc("suffix")));
+                        }
+                        let figs: Vec<String> = figs.into_iter().filter(|f| !f.is_empty()).collect();
+                        if !figs.is_empty() {
+                            // Under the bass: the part's lowest staff.
+                            let last = r.staves.len().saturating_sub(1);
+                            r.staff(last).chords.push((at, figs.join(" "), corinzia_model::SymbolKind::Figures));
                         }
                     }
                     "print" if first && mi > 0 => {
@@ -942,6 +986,24 @@ fn direction(e: Node, at: Frac, (bar, bar_end): (Frac, Frac), first: bool, staff
                     Some("stop") => staff.wedges.push((at, span::HAIRPIN_END)),
                     _ => {}
                 },
+                "harp-pedals" => {
+                    let mut notes = Vec::new();
+                    for (k, t) in children(c, "pedal-tuning").enumerate() {
+                        let step = text_of(t, "pedal-step").unwrap_or_default();
+                        let acc = match int(t, "pedal-alter") {
+                            Some(a) if a > 0 => "#",
+                            Some(a) if a < 0 => "b",
+                            _ => "",
+                        };
+                        if k == 3 {
+                            notes.push("|".to_string());
+                        }
+                        notes.push(format!("{step}{acc}"));
+                    }
+                    if notes.len() == 8 {
+                        staff.chords.push((at, notes.join(" "), corinzia_model::SymbolKind::Harp));
+                    }
+                }
                 "words" => {
                     if let Some(t) = c.text().map(str::trim).filter(|t| !t.is_empty()) {
                         words.push(t.to_string());
@@ -1439,7 +1501,7 @@ fn finish_staff(mut s: StaffMusic, player: Id, inst: Id, length: Frac, p: &mut P
     let change = p.allocate_id();
     let clefs = s.clefs.into_iter().map(|(at, clef)| ClefChange { id: p.allocate_id(), at, clef }).collect();
     let texts = s.texts.into_iter().map(|(at, text, above)| TextItem { id: p.allocate_id(), at, text, kind: if above { TextKind::Technique } else { TextKind::Expression }, shown: Shown::Both }).collect();
-    let chords = s.chords.into_iter().map(|(at, text)| ChordSymbol { id: p.allocate_id(), at, text }).collect();
+    let chords = s.chords.into_iter().map(|(at, text, kind)| ChordSymbol { id: p.allocate_id(), at, text, kind }).collect();
     Lane { player, changes: vec![InstrumentChange { id: change, at: Frac::ZERO, instrument: inst }], clefs, texts, chords, lines: s.lines, voices: lane_voices }
 }
 
