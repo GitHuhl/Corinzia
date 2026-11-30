@@ -60,13 +60,19 @@ pub struct StaffGeom {
     pub system: u32, // index of the system on its page
     /// One line (an audio track's staff, on the middle line) rather than five.
     pub single: bool,
+    /// The distance between its lines (1, less for a small staff).
+    pub space: f32,
 }
 
 impl StaffGeom {
     /// The heights of the staff's lines.
     pub fn line_ys(&self) -> impl Iterator<Item = f32> + '_ {
         let ys: &[f32] = if self.single { &[2.0] } else { &[0.0, 1.0, 2.0, 3.0, 4.0] };
-        ys.iter().map(|k| self.top + k)
+        ys.iter().map(|k| self.top + k * self.space)
+    }
+    /// The staff's height (four spaces).
+    pub fn height(&self) -> f32 {
+        4.0 * self.space
     }
 }
 

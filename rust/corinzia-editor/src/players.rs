@@ -68,8 +68,7 @@ impl Editor {
                                 texts: vec![],
                                 chords: vec![],
                                 lines: vec![],
-                                voices: vec![Voice { id: voice, index: 1, events: Arc::new(rests), tuplets: vec![] }],
-                            });
+                                voices: vec![Voice { id: voice, index: 1, events: Arc::new(rests), tuplets: vec![] }], size: 1.0, ossia: false });
                         }
                     }
                     player

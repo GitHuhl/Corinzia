@@ -301,6 +301,12 @@ pub struct Part {
     /// its clips are its texts (each a file's name, boxed, where the clip
     /// starts) with a [`LineKind::Cue`] line each to where it ends.
     pub audio: bool,
+    /// The staff's size: 1 full, less for a small staff (its staff space
+    /// this much of the others').
+    pub scale: f32,
+    /// An ossia: a small staff over the next one, shown only over the bars
+    /// it has notes in.
+    pub ossia: bool,
 }
 
 /// A line over `[from, to)` of a staff.

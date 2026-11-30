@@ -12,6 +12,17 @@ static LELAND_DATA: &[u8] = include_bytes!("../../../assets/fonts/leland/Leland.
 static LELAND_METADATA: &str = include_str!("../../../assets/fonts/leland/leland_metadata.json");
 static PETALUMA_DATA: &[u8] = include_bytes!("../../../assets/fonts/petaluma/Petaluma.otf");
 static PETALUMA_METADATA: &str = include_str!("../../../assets/fonts/petaluma/petaluma_metadata.json");
+static GOOTVILLE_DATA: &[u8] = include_bytes!("../../../assets/fonts/gootville/Gootville.otf");
+static MUSEJAZZ_DATA: &[u8] = include_bytes!("../../../assets/fonts/musejazz/MuseJazz.otf");
+static EMMENTALER_DATA: &[u8] = include_bytes!("../../../assets/fonts/emmentaler/MScore.otf");
+static EMMENTALER_METADATA: &str = include_str!("../../../assets/fonts/emmentaler/emmentaler_metadata.json");
+static MAESTRO_DATA: &[u8] = include_bytes!("../../../assets/fonts/finale/FinaleMaestro.otf");
+static MAESTRO_METADATA: &str = include_str!("../../../assets/fonts/finale/FinaleMaestro_metadata.json");
+static BROADWAY_DATA: &[u8] = include_bytes!("../../../assets/fonts/finale/FinaleBroadway.otf");
+static BROADWAY_METADATA: &str = include_str!("../../../assets/fonts/finale/FinaleBroadway_metadata.json");
+static JAZZ_DATA: &[u8] = include_bytes!("../../../assets/fonts/finale/FinaleJazz.otf");
+static ASH_DATA: &[u8] = include_bytes!("../../../assets/fonts/finale/FinaleAsh.otf");
+static MUSEJAZZ_METADATA: &str = include_str!("../../../assets/fonts/musejazz/musejazz_metadata.json");
 
 /// The music fonts the engraving can use. Bravura is the reference;
 /// glyphs another lacks are drawn from Bravura.
@@ -23,51 +34,96 @@ pub enum MusicFont {
     Leland,
     /// Petaluma: handwritten (jazz, lead sheets).
     Petaluma,
+    /// Gootville (after Gonville): lighter, LilyPond-like shapes.
+    Gootville,
+    /// MuseJazz: handwritten.
+    MuseJazz,
+    /// Emmentaler (LilyPond's shapes, as MuseScore maps them to SMuFL).
+    Emmentaler,
+    /// MakeMusic's fonts, under their own names: engraved (Maestro),
+    /// handwritten (Broadway, Jazz), and Ash.
+    FinaleMaestro,
+    FinaleBroadway,
+    FinaleJazz,
+    FinaleAsh,
 }
 
 /// Bits of a display-list glyph code naming its music font (none:
 /// Bravura).
-pub const FONT_FLAGS: u32 = 0x300_0000;
+pub const FONT_FLAGS: u32 = 0xF00_0000;
 
 impl MusicFont {
-    pub const ALL: [MusicFont; 3] = [MusicFont::Bravura, MusicFont::Leland, MusicFont::Petaluma];
+    pub const ALL: [MusicFont; 10] = [
+        MusicFont::Bravura,
+        MusicFont::Leland,
+        MusicFont::Emmentaler,
+        MusicFont::Gootville,
+        MusicFont::FinaleMaestro,
+        MusicFont::Petaluma,
+        MusicFont::MuseJazz,
+        MusicFont::FinaleBroadway,
+        MusicFont::FinaleJazz,
+        MusicFont::FinaleAsh,
+    ];
+    /// The fonts' outlines parsed, indexed by `font as usize` (not in the
+    /// order of `ALL`, which is the order shown).
+    pub fn faces() -> Vec<ttf_parser::Face<'static>> {
+        let mut fs = MusicFont::ALL.to_vec();
+        fs.sort_by_key(|f| *f as usize);
+        fs.iter().map(|f| ttf_parser::Face::parse(f.data(), 0).expect("music font")).collect()
+    }
     pub fn name(self) -> &'static str {
         match self {
             MusicFont::Bravura => "Bravura",
             MusicFont::Leland => "Leland",
             MusicFont::Petaluma => "Petaluma",
+            MusicFont::Gootville => "Gootville",
+            MusicFont::MuseJazz => "MuseJazz",
+            MusicFont::Emmentaler => "Emmentaler",
+            MusicFont::FinaleMaestro => "Finale Maestro",
+            MusicFont::FinaleBroadway => "Finale Broadway",
+            MusicFont::FinaleJazz => "Finale Jazz",
+            MusicFont::FinaleAsh => "Finale Ash",
         }
     }
     pub fn from_name(n: &str) -> Option<MusicFont> {
         MusicFont::ALL.into_iter().find(|f| f.name().eq_ignore_ascii_case(n.trim()))
     }
-    /// The bits its glyph codes carry.
+    /// The bits its glyph codes carry: its number (Bravura none).
     pub fn flag(self) -> u32 {
-        match self {
-            MusicFont::Bravura => 0,
-            MusicFont::Leland => 0x100_0000,
-            MusicFont::Petaluma => 0x200_0000,
-        }
+        (self as u32) << 24
     }
     pub fn of_code(code: u32) -> MusicFont {
-        match code & FONT_FLAGS {
-            0x100_0000 => MusicFont::Leland,
-            0x200_0000 => MusicFont::Petaluma,
-            _ => MusicFont::Bravura,
-        }
+        let n = (code & FONT_FLAGS) >> 24;
+        MusicFont::ALL.into_iter().find(|f| *f as u32 == n).unwrap_or_default()
     }
     pub fn data(self) -> &'static [u8] {
         match self {
             MusicFont::Bravura => FONT_DATA,
             MusicFont::Leland => LELAND_DATA,
             MusicFont::Petaluma => PETALUMA_DATA,
+            MusicFont::Gootville => GOOTVILLE_DATA,
+            MusicFont::MuseJazz => MUSEJAZZ_DATA,
+            MusicFont::Emmentaler => EMMENTALER_DATA,
+            MusicFont::FinaleMaestro => MAESTRO_DATA,
+            MusicFont::FinaleBroadway => BROADWAY_DATA,
+            MusicFont::FinaleJazz => JAZZ_DATA,
+            MusicFont::FinaleAsh => ASH_DATA,
         }
     }
-    fn metadata(self) -> &'static str {
+    /// Its SMuFL metadata, if it comes with any (else its glyphs are
+    /// measured from their outlines).
+    fn metadata(self) -> Option<&'static str> {
         match self {
-            MusicFont::Bravura => METADATA,
-            MusicFont::Leland => LELAND_METADATA,
-            MusicFont::Petaluma => PETALUMA_METADATA,
+            MusicFont::Bravura => Some(METADATA),
+            MusicFont::Leland => Some(LELAND_METADATA),
+            MusicFont::Petaluma => Some(PETALUMA_METADATA),
+            MusicFont::Gootville => None,
+            MusicFont::MuseJazz => Some(MUSEJAZZ_METADATA),
+            MusicFont::Emmentaler => Some(EMMENTALER_METADATA),
+            MusicFont::FinaleMaestro => Some(MAESTRO_METADATA),
+            MusicFont::FinaleBroadway => Some(BROADWAY_METADATA),
+            MusicFont::FinaleJazz | MusicFont::FinaleAsh => None,
         }
     }
 }
@@ -336,32 +392,43 @@ impl Font {
     /// A music font, parsed once: its boxes, anchors and engraving
     /// defaults, Bravura's for what it lacks.
     pub fn get(music: MusicFont) -> &'static Font {
-        static FONTS: [OnceLock<Font>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+        static FONTS: [OnceLock<Font>; MusicFont::ALL.len()] = [const { OnceLock::new() }; MusicFont::ALL.len()];
         FONTS[music as usize].get_or_init(|| Font::load(music))
     }
 
     fn load(music: MusicFont) -> Font {
         // Its metadata over Bravura's (engraving defaults key by key).
         let base: serde_json::Value = serde_json::from_str(METADATA).expect("bravura_metadata.json");
+        let face = ttf_parser::Face::parse(music.data(), 0).expect("music font");
+        let ups = face.units_per_em() as f32 / 4.0;
+        // Its own metadata, or boxes measured from its outlines.
+        let own: serde_json::Value = match music.metadata() {
+            Some(m) if music != MusicFont::Bravura => serde_json::from_str(m).expect("music font metadata"),
+            Some(_) => serde_json::Value::Null,
+            None => {
+                let boxes: serde_json::Map<String, serde_json::Value> = Glyph::all()
+                    .iter()
+                    .filter_map(|g| {
+                        let gid = char::from_u32(g.codepoint()).and_then(|c| face.glyph_index(c))?;
+                        let b = face.glyph_bounding_box(gid)?;
+                        let f = |v: i16| v as f32 / ups;
+                        Some((g.name().to_string(), serde_json::json!({"bBoxSW": [f(b.x_min), f(b.y_min)], "bBoxNE": [f(b.x_max), f(b.y_max)]})))
+                    })
+                    .collect();
+                serde_json::json!({ "glyphBBoxes": boxes })
+            }
+        };
         let mut meta = base.clone();
-        if music != MusicFont::Bravura {
-            let own: serde_json::Value = serde_json::from_str(music.metadata()).expect("music font metadata");
-            for key in ["engravingDefaults", "glyphBBoxes", "glyphsWithAnchors"] {
-                if let (Some(dst), Some(src)) = (meta[key].as_object_mut(), own[key].as_object()) {
-                    // (A glyph's anchors are the font's own or Bravura's, not a mix.)
-                    for (k, v) in src {
-                        dst.insert(k.clone(), v.clone());
-                    }
+        for key in ["engravingDefaults", "glyphBBoxes", "glyphsWithAnchors"] {
+            if let (Some(dst), Some(src)) = (meta[key].as_object_mut(), own[key].as_object()) {
+                // (A glyph's anchors are the font's own or Bravura's, not a mix.)
+                for (k, v) in src {
+                    dst.insert(k.clone(), v.clone());
                 }
             }
         }
-        let own_names: std::collections::HashSet<String> = if music == MusicFont::Bravura {
-            Default::default()
-        } else {
-            serde_json::from_str::<serde_json::Value>(music.metadata()).ok().and_then(|v| v["glyphBBoxes"].as_object().map(|o| o.keys().cloned().collect())).unwrap_or_default()
-        };
+        let own_names: std::collections::HashSet<String> = own["glyphBBoxes"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
         let raw: RawMetadata = serde_json::from_value(meta).expect("music font metadata");
-        let face = ttf_parser::Face::parse(music.data(), 0).expect("music font");
         let boxes: HashMap<String, BBox> = raw
             .glyph_b_boxes
             .into_iter()
@@ -590,5 +657,76 @@ mod tests {
         assert!(f.outline_bands(Glyph::DoubleSharp, 10).len() >= 8);
         // The bands cover the box's height, without gaps.
         assert!((bands[0].2 - b.sw.1).abs() < 1e-4 && (bands[bands.len() - 1].3 - b.ne.1).abs() < 1e-4);
+    }
+}
+
+#[cfg(test)]
+mod music_font_tests {
+    use super::*;
+    #[test]
+    fn faces_are_found_by_their_font_whatever_the_order_shown() {
+        let faces = MusicFont::faces();
+        for f in MusicFont::ALL {
+            let face = &faces[f as usize];
+            assert_eq!(face.number_of_glyphs(), ttf_parser::Face::parse(f.data(), 0).unwrap().number_of_glyphs(), "{f:?}");
+            assert_eq!(MusicFont::of_code(Glyph::GClef.codepoint() | f.flag()), f);
+        }
+    }
+}
+
+/// The music fonts page of the docs: for each font, the glyphs the
+/// engraver uses that it lacks (drawn from Bravura instead), so they can
+/// be drawn and donated.
+pub fn missing_glyphs_doc() -> String {
+    let mut out = String::from(
+        "# Music fonts and their missing glyphs\n\n\
+         <!-- Generated by corinzia-layout (font::missing_glyphs_doc); \
+         regenerate with CORINZIA_UPDATE_DOCS=1 cargo test -p corinzia-layout music_fonts_doc. -->\n\n\
+         Corinzia engraves with any of the music fonts below (Layout → Font and text). Each follows \
+         [SMuFL](https://www.smufl.org/); where a font has no glyph for a symbol the engraver uses, \
+         that symbol is drawn from Bravura, so a score never misses it, but it does not match the \
+         font's style.\n\n\
+         These are the gaps. If you would like to draw any of them in a font's style and donate \
+         them to the project, the SMuFL name and code point say exactly which glyph is meant; the \
+         font's licence (in `assets/fonts/`) says what a contribution may be. Fonts with Reserved \
+         Font Names keep them only unmodified, so a font with donated glyphs added ships under a \
+         name of its own.\n\n",
+    );
+    out.push_str("| Font | Glyphs of its own (of those used) | Drawn from Bravura |\n|---|---|---|\n");
+    let used = Glyph::all();
+    for f in MusicFont::ALL.iter().filter(|f| **f != MusicFont::Bravura) {
+        let font = Font::get(*f);
+        let missing = used.iter().filter(|g| !font.has(**g)).count();
+        out.push_str(&format!("| {} | {} | {} |\n", f.name(), used.len() - missing, missing));
+    }
+    for f in MusicFont::ALL.iter().filter(|f| **f != MusicFont::Bravura) {
+        let font = Font::get(*f);
+        let mut missing: Vec<Glyph> = used.iter().copied().filter(|g| !font.has(*g)).collect();
+        missing.sort_by_key(|g| g.codepoint());
+        out.push_str(&format!("\n## {}\n\n", f.name()));
+        if missing.is_empty() {
+            out.push_str("Nothing missing: every symbol the engraver uses is the font's own.\n");
+            continue;
+        }
+        out.push_str("| SMuFL name | Code point | Used for |\n|---|---|---|\n");
+        for g in missing {
+            out.push_str(&format!("| `{}` | U+{:04X} | {:?} |\n", g.name(), g.codepoint(), g));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod music_fonts_doc_tests {
+    /// docs/MUSIC-FONTS.md is what the fonts lack now.
+    #[test]
+    fn music_fonts_doc_is_current() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/MUSIC-FONTS.md");
+        let doc = super::missing_glyphs_doc();
+        if std::env::var("CORINZIA_UPDATE_DOCS").is_ok() {
+            std::fs::write(path, &doc).unwrap();
+        }
+        let on_disk = std::fs::read_to_string(path).unwrap_or_default();
+        assert!(on_disk == doc, "docs/MUSIC-FONTS.md is out of date: run CORINZIA_UPDATE_DOCS=1 cargo test -p corinzia-layout music_fonts_doc");
     }
 }

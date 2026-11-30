@@ -1695,3 +1695,43 @@ fn fret_diagrams_figured_bass_roman_numerals_and_harp_pedals() {
     assert_eq!(of(9006).iter().filter(|i| matches!(i, Item::Glyph { .. })).count(), 8);
     preview("symbols", &l);
 }
+
+#[test]
+fn small_staves_shrink_about_their_columns_and_an_ossia_shows_only_its_bars() {
+    let full = score(&[("treble", &["c''4 d'' e'' f'' g''1"]), ("treble", &["c'4 d' e' f' g'1"])], (4, 4), 0);
+    let mut small = full.clone();
+    small.parts[1].scale = 0.75;
+    let (a, b) = (layout_line(&full, &Options::default()), layout_line(&small, &Options::default()));
+    // The small staff: lines 0.75 apart; the other unchanged.
+    assert_eq!(b.staves[0].space, 1.0);
+    assert!((b.staves[1].space - 0.75).abs() < 1e-6);
+    let lines: Vec<f32> = b.staves[1].line_ys().collect();
+    assert!((lines[4] - lines[0] - 3.0).abs() < 1e-4);
+    // Its heads: smaller, at the same columns as the full staff above.
+    let heads = |l: &corinzia_layout::DisplayList, lo: f32, hi: f32| -> Vec<(f32, f32)> {
+        l.items.iter().filter_map(|i| match i { Item::Glyph { glyph, at, scale, .. } if *glyph == Glyph::NoteheadBlack.codepoint() && at.y > lo && at.y < hi => Some((at.x, *scale)), _ => None }).collect()
+    };
+    let mid = (b.staves[0].top + 4.0 + b.staves[1].top) / 2.0;
+    let top_heads = heads(&b, -100.0, mid);
+    let small_heads = heads(&b, mid, 100.0);
+    assert_eq!(small_heads.len(), 4);
+    assert!(small_heads.iter().all(|h| (h.1 - 0.75).abs() < 1e-6));
+    for (t, s) in top_heads.iter().zip(&small_heads) {
+        assert!((t.0 - s.0).abs() < 0.01, "same columns: {t:?} {s:?}");
+    }
+    // The full-size staff is as before.
+    assert_eq!(heads(&a, -100.0, (a.staves[0].top + 4.0 + a.staves[1].top) / 2.0), top_heads);
+    // An ossia over bar 2 only: its staff lines just there, nothing in bar 1.
+    let mut o = score(&[("treble", &["r1 a''2 b''2"]), ("treble", &["c''4 d'' e'' f'' g''1"])], (4, 4), 0);
+    o.parts[0].ossia = true;
+    o.parts[0].scale = 0.75;
+    let l = layout_line(&o, &Options::default());
+    let ossia: Vec<&corinzia_layout::display::StaffGeom> = l.staves.iter().filter(|s| s.part == 0).collect();
+    assert_eq!(ossia.len(), 1);
+    let main = l.staves.iter().find(|s| s.part == 1).unwrap();
+    assert!(ossia[0].left > main.left + 5.0 && (ossia[0].right - main.right).abs() < 0.5, "{:?} vs {:?}", (ossia[0].left, ossia[0].right), (main.left, main.right));
+    let in_ossia_band = |y: f32| y < (ossia[0].top + 3.0 + main.top) / 2.0;
+    assert!(!l.items.iter().any(|i| matches!(i, Item::Glyph { glyph, at, .. } if *glyph == Glyph::RestWhole.codepoint() && in_ossia_band(at.y))), "no rest in bar 1");
+    preview("small-staff", &b);
+    preview("ossia", &l);
+}

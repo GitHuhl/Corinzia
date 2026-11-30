@@ -34,7 +34,7 @@ pub fn render(list: &DisplayList, scale: f32, pad: f32) -> Pixmap {
     paint.anti_alias = true;
     // Staff space -> pixels, leaving room above the first staff for marks.
     let base = Transform::from_scale(scale, scale).pre_translate(pad, pad + 6.0);
-    let faces: Vec<ttf_parser::Face> = crate::font::MusicFont::ALL.iter().map(|f| ttf_parser::Face::parse(f.data(), 0).expect("music font")).collect();
+    let faces = crate::font::MusicFont::faces();
     let byz = ttf_parser::Face::parse(crate::byz_font::BYZ_FONT_DATA, 0).expect("Byzantine font");
     let text_font: Option<Vec<u8>> = std::env::var("CORINZIA_TEXT_FONT").ok().and_then(|p| std::fs::read(p).ok());
     let p = |q: &Point| (q.x, q.y);

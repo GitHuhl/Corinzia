@@ -497,7 +497,7 @@ fn load_lanes(db: &Connection, movement: i64) -> Result<Vec<Lane>> {
     let mut sl = db.prepare("SELECT lane_index, player_id FROM lane WHERE movement_id = ? ORDER BY lane_index")?;
     let lanes: Vec<(i64, i64)> = sl.query_map([movement], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<_, _>>()?;
     for (li, pid) in lanes {
-        let mut lane = Lane { player: pid as u64, changes: vec![], clefs: vec![], texts: vec![], chords: vec![], lines: vec![], voices: vec![] };
+        let mut lane = Lane { player: pid as u64, changes: vec![], clefs: vec![], texts: vec![], chords: vec![], lines: vec![], voices: vec![], size: 1.0, ossia: false };
         let mut sc = db.prepare(
             "SELECT id, at_num, at_den, instrument_id FROM instrument_change WHERE movement_id = ? AND lane_index = ? \
              ORDER BY at_num * 1.0 / at_den",
@@ -601,6 +601,13 @@ fn load_notation(n: &Value, m: &mut Movement) {
                     _ => Shown::Both,
                 },
             });
+        }
+    }
+    // Small staves and ossias (only the lanes that are either).
+    for st in n["staves"].as_array().into_iter().flatten() {
+        if let Some(l) = lane_of(&mut m.lanes, st) {
+            l.size = st["size"].as_f64().unwrap_or(1.0).clamp(0.4, 1.0) as f32;
+            l.ossia = st["ossia"].as_bool().unwrap_or(false);
         }
     }
     for c in n["chords"].as_array().into_iter().flatten() {
@@ -1091,6 +1098,7 @@ fn notation_json(m: &Movement) -> String {
         "clefs": clefs,
         "texts": texts,
         "chords": chords,
+        "staves": m.lanes.iter().enumerate().filter(|(_, l)| l.size != 1.0 || l.ossia).map(|(li, l)| json!({"li": li, "size": l.size, "ossia": l.ossia})).collect::<Vec<_>>(),
         "lines": lines,
     })
     .to_string()

@@ -74,7 +74,7 @@ impl<'a> Engraver<'a> {
         for pi in 0..self.score.parts.len() {
             let top = self.top(pi);
             let audio = self.score.parts[pi].audio;
-            self.out.staves.push(StaffGeom { part: pi, top, left: self.left, right, line_width: t, system: 0, single: audio });
+            self.out.staves.push(StaffGeom { part: pi, top, left: self.left, right, line_width: t, system: 0, single: audio, space: 1.0 });
             // Clef at the system start (the one in force; an audio staff has
             // none); the instrument name left of the staff.
             if !audio {
@@ -86,7 +86,7 @@ impl<'a> Engraver<'a> {
             let braced = self.score.parts[pi].brace && pi + 1 < self.score.parts.len();
             let second = pi > 0 && self.score.parts[pi - 1].brace;
             let name = self.part_name(pi);
-            if self.opt.names && !name.is_empty() && !second {
+            if self.opt.names && !name.is_empty() && !second && !self.score.parts[pi].ossia {
                 let y = if braced { (top + self.top(pi + 1) + 4.0) / 2.0 + 0.7 } else { top + 2.7 };
                 let x = self.left - decoration_width(self.score) - 1.0;
                 let st = self.opt.text.names;

@@ -197,7 +197,7 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
                             .collect(),
                     })
                     .collect(),
-                brace: m.lanes.get(li + 1).is_some_and(|next| next.player == lane.player),
+                brace: !lane.ossia && m.lanes.get(li + 1).is_some_and(|next| next.player == lane.player && !next.ossia),
                 head_shapes: lane
                     .changes
                     .iter()
@@ -238,10 +238,12 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
                     }
                     out
                 },
-                group: groups[li],
+                group: if lane.ossia { 0 } else { groups[li] },
                 lines: lane.lines.clone(),
                 transposition: first.map(|i| (i.transposition.steps, i.transposition.semitones)).unwrap_or((0, 0)),
                 audio: false,
+                scale: if lane.ossia { lane.size.min(0.75) } else { lane.size },
+                ossia: lane.ossia,
             }
         })
         .collect();

@@ -260,7 +260,7 @@ fn locate_staff<'a>(pages: &'a [DisplayList], origins: &[Vector], at: Point) -> 
                 a.quarter + (b.quarter - a.quarter) * ((local.x - a.x) / (b.x - a.x).max(1e-6)) as f64
             }
         };
-        return Some((StaffPoint { page, part: st.part, quarter, step_below_top: ((local.y - st.top) * 2.0).round() as i32 }, st));
+        return Some((StaffPoint { page, part: st.part, quarter, step_below_top: ((local.y - st.top) * 2.0 / st.space.max(0.1)).round() as i32 }, st));
     }
     None
 }
@@ -683,7 +683,7 @@ pub fn ghost_spot(pages: &[DisplayList], origins: &[Vector], active: &std::ops::
     let k = (sp.quarter / g.grid + 0.35).floor().max(0.0);
     let x = column_x(page, st.system, k * g.grid)?;
     let top = o.y + st.top;
-    Some((Point::new(o.x + x, top + sp.step_below_top as f32 * 0.5), top, sp.step_below_top, st.line_width))
+    Some((Point::new(o.x + x, top + sp.step_below_top as f32 * 0.5 * st.space), top, sp.step_below_top, st.line_width))
 }
 
 /// The note-input shadow: where a click at `desk` would write the note

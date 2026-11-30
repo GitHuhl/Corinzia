@@ -141,6 +141,10 @@ pub enum Action {
     /// selected bar.
     PictureFrame,
     BlankPage,
+    /// The staff here small or full size; an ossia over it, or removed.
+    SmallStaff,
+    AddOssia,
+    RemoveOssia,
     /// Flip the selected slur to the other side.
     Flip,
     // Panel-only actions.

@@ -340,6 +340,12 @@ the output), automation playback and saving plugin settings.
   "^-v|v--^"). Each goes where the caret or the selected note is; double-
   click to retype, empty removes. Transposing leaves numerals and figures
   as they are.
+* **Small staves and ossias** (Structure → Staves): Small staff draws
+  the selected staff at three quarters size, on the same columns as the
+  others. Ossia above adds a small staff over the selected one, drawn only
+  over the bars you write in it and not played (with a passage selected,
+  that passage is copied in to start from); Remove ossia takes it away.
+  Commands: `staff small`, `ossia add`, `ossia remove`.
 * **Frames** (Structure → Page): a text frame (lines split by "|";
   double-click it to retype, empty removes it), a picture (PNG or JPEG,
   kept inside the project, 40 mm tall unless the page is narrower) or a
@@ -353,7 +359,7 @@ the output), automation playback and saving plugin settings.
   under the staff), a running header (from page 2) and a footer (every
   page) with {title}, {movement}, {composer}, {part}, {page} and {pages}
   filled in, and a title page of its own; under "Font and text", the
-  music font (Bravura, Leland or Petaluma) and each kind of text's size,
+  music font (Bravura, Leland, Emmentaler, Gootville, Finale Maestro, Petaluma, MuseJazz, Finale Broadway, Finale Jazz or Finale Ash; what each lacks, drawn from Bravura, is listed in MUSIC-FONTS.md) and each kind of text's size,
   italic and bold (title, credits, tempo, expression, technique, lyrics,
   chord symbols, instrument names),
   for the full score and, separately, for the parts; and the page texts:

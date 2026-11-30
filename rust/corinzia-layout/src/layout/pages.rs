@@ -104,10 +104,13 @@ pub(super) fn system(score: &Score, opt: &Options, ms: &[Measure], notes: &[Note
         .collect();
     // The next system's change of key or time, shown at this one's end.
     let courtesy = ms.get(b).filter(|n| n.key.is_some() || n.show_time).cloned();
-    // From the second system on, staves with nothing to play may go.
-    if opt.hide_empty && a > 0 {
-        let shown = staves_shown(score, &sm, &sn);
-        if shown.len() < score.parts.len() {
+    // From the second system on, staves with nothing to play may go; an
+    // ossia shows only in systems it has notes in.
+    let ossia = score.parts.iter().any(|p| p.ossia);
+    if (opt.hide_empty && a > 0) || ossia {
+        let mut shown = if opt.hide_empty && a > 0 { staves_shown(score, &sm, &sn) } else { (0..score.parts.len()).collect() };
+        shown.retain(|&p| !score.parts[p].ossia || sn.iter().any(|n| n.part == p && !n.rest));
+        if shown.len() < score.parts.len() && !shown.is_empty() {
             let mut sub = score.clone();
             sub.parts = shown.iter().map(|&p| score.parts[p].clone()).collect();
             let sn: Vec<Note> = sn

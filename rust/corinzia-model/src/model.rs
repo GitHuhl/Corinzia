@@ -263,6 +263,11 @@ pub struct Lane {
     /// Octave lines and pedal (sorted by start).
     pub lines: Vec<LineSpan>,
     pub voices: Vec<Voice>,
+    /// The staff's size (1 full; a small staff less, as 0.75).
+    pub size: f32,
+    /// An ossia staff: small, over the staff below it, shown only over
+    /// the bars it has notes in, not played.
+    pub ossia: bool,
 }
 impl Lane {
     pub fn instrument_at(&self, at: Frac) -> Option<Id> {

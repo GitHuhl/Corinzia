@@ -620,6 +620,10 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
         let base = spans[si].performed_q;
         let to_q = |f: Frac| base + q(f - a);
         for (li, lane) in m.lanes.iter().enumerate() {
+            // An ossia is an alternative written above: not played.
+            if lane.ossia {
+                continue;
+            }
             for (vi, voice) in lane.voices.iter().enumerate() {
                 let evs = &voice.events;
                 let mut consumed: HashSet<Id> = HashSet::new(); // tie continuations
@@ -911,6 +915,8 @@ pub fn audio_staves(project: &Project, m: &Movement) -> Vec<corinzia_score::scor
                 instruments: vec![],
                 transposition: (0, 0),
                 audio: true,
+                scale: 1.0,
+                ossia: false,
             })
         })
         .collect()

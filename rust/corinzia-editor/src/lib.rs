@@ -31,6 +31,7 @@ mod page;
 mod chant;
 mod motifs;
 mod voices;
+mod staves;
 
 
 /// A passage: staves `lane_from..=lane_to`, time `[from, to)`.
@@ -467,8 +468,7 @@ impl Editor {
                 texts: vec![],
                 chords: vec![],
                 lines: vec![],
-                voices: vec![Voice { id: id(), index: 1, events: Arc::new(Vec::new()), tuplets: vec![] }],
-            })
+                voices: vec![Voice { id: id(), index: 1, events: Arc::new(Vec::new()), tuplets: vec![] }], size: 1.0, ossia: false })
             .collect();
         let new = Movement {
             id: id(),

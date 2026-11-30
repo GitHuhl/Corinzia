@@ -44,8 +44,7 @@ fn movement(bars: i64, lanes: Vec<(Id, Vec<Vec<Pitch>>, Frac)>) -> Movement {
                     texts: vec![],
                     chords: vec![],
                     lines: vec![],
-                    voices: vec![Voice { id: 30 + k as Id, index: 1, events: Arc::new(events), tuplets: vec![] }],
-                }
+                    voices: vec![Voice { id: 30 + k as Id, index: 1, events: Arc::new(events), tuplets: vec![] }], size: 1.0, ossia: false }
             })
             .collect(),
     }
