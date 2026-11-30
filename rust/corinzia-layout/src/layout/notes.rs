@@ -293,18 +293,21 @@ impl<'a> Engraver<'a> {
             for h in &n.heads {
                 let x = n.x + h.shift * s;
                 let y = self.y(n.part, h.pos);
-                // Ledger lines out to the head.
+                // Ledger lines out to the head (as wide as this font's head:
+                // a whole note's is wider than a black one's).
                 let ext = d.leger_line_extension * s;
+                let hb = self.font.bbox(shaped_head(hg, h.shape));
+                let (hl, hr) = (x + hb.sw.0 * s, x + hb.ne.0 * s);
                 let mut lp = 6;
                 while lp <= h.pos {
                     let ly = self.y(n.part, lp);
-                    self.push(Item::line(x - ext, ly, x + HEAD_W * s + ext, ly, d.leger_line_thickness, n.id));
+                    self.push(Item::line(hl - ext, ly, hr + ext, ly, d.leger_line_thickness, n.id));
                     lp += 2;
                 }
                 let mut lp = -6;
                 while lp >= h.pos {
                     let ly = self.y(n.part, lp);
-                    self.push(Item::line(x - ext, ly, x + HEAD_W * s + ext, ly, d.leger_line_thickness, n.id));
+                    self.push(Item::line(hl - ext, ly, hr + ext, ly, d.leger_line_thickness, n.id));
                     lp -= 2;
                 }
                 self.push(Item::glyph_scaled(shaped_head(hg, h.shape), x, y, s, h.id));
@@ -312,7 +315,7 @@ impl<'a> Engraver<'a> {
                     self.push(Item::glyph_scaled(a, n.x + h.acc_x + self.width(a) * (1.0 - s), y, s, h.id));
                 }
             }
-            let right = n.x + HEAD_W * s + n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max);
+            let right = n.x + self.width(hg) * s + n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max);
             let positions: Vec<i32> = n.heads.iter().map(|h| h.pos).collect();
             self.dots(&n, right, &positions);
             if !n.has_stem() {
