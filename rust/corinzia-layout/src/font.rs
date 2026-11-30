@@ -14,6 +14,8 @@ static PETALUMA_DATA: &[u8] = include_bytes!("../../../assets/fonts/petaluma/Pet
 static PETALUMA_METADATA: &str = include_str!("../../../assets/fonts/petaluma/petaluma_metadata.json");
 static GOOTVILLE_DATA: &[u8] = include_bytes!("../../../assets/fonts/gootville/Gootville.otf");
 static MUSEJAZZ_DATA: &[u8] = include_bytes!("../../../assets/fonts/musejazz/MuseJazz.otf");
+static EMMENTALER_DATA: &[u8] = include_bytes!("../../../assets/fonts/emmentaler/MScore.otf");
+static EMMENTALER_METADATA: &str = include_str!("../../../assets/fonts/emmentaler/emmentaler_metadata.json");
 static MUSEJAZZ_METADATA: &str = include_str!("../../../assets/fonts/musejazz/musejazz_metadata.json");
 
 /// The music fonts the engraving can use. Bravura is the reference;
@@ -30,6 +32,8 @@ pub enum MusicFont {
     Gootville,
     /// MuseJazz: handwritten.
     MuseJazz,
+    /// Emmentaler (LilyPond's shapes, as MuseScore maps them to SMuFL).
+    Emmentaler,
 }
 
 /// Bits of a display-list glyph code naming its music font (none:
@@ -37,7 +41,14 @@ pub enum MusicFont {
 pub const FONT_FLAGS: u32 = 0x700_0000;
 
 impl MusicFont {
-    pub const ALL: [MusicFont; 5] = [MusicFont::Bravura, MusicFont::Leland, MusicFont::Petaluma, MusicFont::Gootville, MusicFont::MuseJazz];
+    pub const ALL: [MusicFont; 6] = [MusicFont::Bravura, MusicFont::Leland, MusicFont::Emmentaler, MusicFont::Gootville, MusicFont::Petaluma, MusicFont::MuseJazz];
+    /// The fonts' outlines parsed, indexed by `font as usize` (not in the
+    /// order of `ALL`, which is the order shown).
+    pub fn faces() -> Vec<ttf_parser::Face<'static>> {
+        let mut fs = MusicFont::ALL.to_vec();
+        fs.sort_by_key(|f| *f as usize);
+        fs.iter().map(|f| ttf_parser::Face::parse(f.data(), 0).expect("music font")).collect()
+    }
     pub fn name(self) -> &'static str {
         match self {
             MusicFont::Bravura => "Bravura",
@@ -45,6 +56,7 @@ impl MusicFont {
             MusicFont::Petaluma => "Petaluma",
             MusicFont::Gootville => "Gootville",
             MusicFont::MuseJazz => "MuseJazz",
+            MusicFont::Emmentaler => "Emmentaler",
         }
     }
     pub fn from_name(n: &str) -> Option<MusicFont> {
@@ -58,6 +70,7 @@ impl MusicFont {
             MusicFont::Petaluma => 0x200_0000,
             MusicFont::Gootville => 0x300_0000,
             MusicFont::MuseJazz => 0x400_0000,
+            MusicFont::Emmentaler => 0x500_0000,
         }
     }
     pub fn of_code(code: u32) -> MusicFont {
@@ -66,6 +79,7 @@ impl MusicFont {
             0x200_0000 => MusicFont::Petaluma,
             0x300_0000 => MusicFont::Gootville,
             0x400_0000 => MusicFont::MuseJazz,
+            0x500_0000 => MusicFont::Emmentaler,
             _ => MusicFont::Bravura,
         }
     }
@@ -76,6 +90,7 @@ impl MusicFont {
             MusicFont::Petaluma => PETALUMA_DATA,
             MusicFont::Gootville => GOOTVILLE_DATA,
             MusicFont::MuseJazz => MUSEJAZZ_DATA,
+            MusicFont::Emmentaler => EMMENTALER_DATA,
         }
     }
     /// Its SMuFL metadata, if it comes with any (else its glyphs are
@@ -87,6 +102,7 @@ impl MusicFont {
             MusicFont::Petaluma => Some(PETALUMA_METADATA),
             MusicFont::Gootville => None,
             MusicFont::MuseJazz => Some(MUSEJAZZ_METADATA),
+            MusicFont::Emmentaler => Some(EMMENTALER_METADATA),
         }
     }
 }
@@ -355,7 +371,7 @@ impl Font {
     /// A music font, parsed once: its boxes, anchors and engraving
     /// defaults, Bravura's for what it lacks.
     pub fn get(music: MusicFont) -> &'static Font {
-        static FONTS: [OnceLock<Font>; 5] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
+        static FONTS: [OnceLock<Font>; 6] = [const { OnceLock::new() }; 6];
         FONTS[music as usize].get_or_init(|| Font::load(music))
     }
 
@@ -620,5 +636,19 @@ mod tests {
         assert!(f.outline_bands(Glyph::DoubleSharp, 10).len() >= 8);
         // The bands cover the box's height, without gaps.
         assert!((bands[0].2 - b.sw.1).abs() < 1e-4 && (bands[bands.len() - 1].3 - b.ne.1).abs() < 1e-4);
+    }
+}
+
+#[cfg(test)]
+mod music_font_tests {
+    use super::*;
+    #[test]
+    fn faces_are_found_by_their_font_whatever_the_order_shown() {
+        let faces = MusicFont::faces();
+        for f in MusicFont::ALL {
+            let face = &faces[f as usize];
+            assert_eq!(face.number_of_glyphs(), ttf_parser::Face::parse(f.data(), 0).unwrap().number_of_glyphs(), "{f:?}");
+            assert_eq!(MusicFont::of_code(Glyph::GClef.codepoint() | f.flag()), f);
+        }
     }
 }

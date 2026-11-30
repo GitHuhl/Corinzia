@@ -60,7 +60,7 @@ fn page_content(page: &DisplayList) -> Vec<u8> {
     c.set_line_cap(LineCapStyle::ButtCap);
     c.set_fill_gray(0.0);
     c.set_stroke_gray(0.0);
-    let faces: Vec<ttf_parser::Face> = crate::font::MusicFont::ALL.iter().map(|f| ttf_parser::Face::parse(f.data(), 0).expect("music font")).collect();
+    let faces = crate::font::MusicFont::faces();
     let byz = ttf_parser::Face::parse(crate::byz_font::BYZ_FONT_DATA, 0).expect("Byzantine font");
     let (regular, bold) = text_fonts();
     let regular = regular.and_then(|b| ttf_parser::Face::parse(b, 0).ok());
