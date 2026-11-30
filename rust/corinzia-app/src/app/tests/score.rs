@@ -934,3 +934,36 @@ fn frames_are_added_retyped_and_deleted() {
     a.sync();
     assert_eq!(a.score.pages.len(), pages + 2, "the blank page, and the music after it on a new page");
 }
+
+/// Figured bass, a Roman numeral, a chord diagram and harp pedals from
+/// their popovers; a numeral retyped; transposing leaves numerals and
+/// figures alone.
+#[test]
+fn figures_numerals_diagrams_and_harp_pedals_from_their_popovers() {
+    use corinzia_model::SymbolKind;
+    let mut a = app(View::Page);
+    let first = a.editor.movement().unwrap().lanes[0].voices[0].events[0].heads[0].id;
+    a.editor.select(Some(first));
+    a.editor.apply_popover(PopoverKind::Figures, "6 4").unwrap();
+    a.editor.apply_popover(PopoverKind::Roman, "I64").unwrap();
+    a.editor.apply_popover(PopoverKind::Fret, "G").unwrap();
+    a.editor.apply_popover(PopoverKind::Harp, "D C# Bb | E F G A").unwrap();
+    a.sync();
+    let syms = |a: &App| a.editor.movement().unwrap().lanes.iter().flat_map(|l| l.chords.iter()).map(|c| (c.kind, c.text.clone(), c.id)).collect::<Vec<_>>();
+    let s = syms(&a);
+    for k in [SymbolKind::Figures, SymbolKind::Roman, SymbolKind::Fret, SymbolKind::Harp] {
+        assert!(s.iter().any(|x| x.0 == k), "{k:?} in {s:?}");
+    }
+    let roman = s.iter().find(|x| x.0 == SymbolKind::Roman).unwrap().2;
+    assert_eq!(a.editor.item_text(roman), Some((PopoverKind::Roman, "I64".into())));
+    a.editor.edit_item(roman, "V7").unwrap();
+    a.editor.select_all();
+    a.editor.transpose_selection(1);
+    a.sync();
+    let s = syms(&a);
+    assert!(s.iter().any(|x| x.0 == SymbolKind::Roman && x.1 == "V7"));
+    assert!(s.iter().any(|x| x.0 == SymbolKind::Figures && x.1 == "6 4"));
+    // Drawn: the diagram's dots, and the numeral.
+    let items: Vec<&Item> = a.score.pages.iter().flat_map(|p| p.items.iter()).collect();
+    assert!(items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == "V")));
+}

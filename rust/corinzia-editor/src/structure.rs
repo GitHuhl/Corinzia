@@ -517,6 +517,15 @@ impl Editor {
                 label = format!("Chord symbol {c}");
                 Box::new(move |m, ids| edit::set_chord(m, player, target, &c, ids))
             }
+            PopoverKind::Fret | PopoverKind::Figures | PopoverKind::Roman | PopoverKind::Harp => {
+                let kind_of = kind.symbol().unwrap();
+                if text.trim().is_empty() {
+                    return Err("Type it first".into());
+                }
+                label = format!("{} {}", kind.title(), text.trim());
+                let t = text.clone();
+                Box::new(move |m, ids| edit::set_symbol(m, player, target, &t, kind_of, ids))
+            }
             PopoverKind::Lyrics => {
                 let verse = self.lyric_verse;
                 let (word, hyphen, extend) = match text.strip_suffix('-').map(|w| (w, true, false)).or(text.strip_suffix('_').map(|w| (w, false, true))) {

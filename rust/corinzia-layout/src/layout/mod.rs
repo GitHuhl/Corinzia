@@ -24,6 +24,7 @@ mod tuplets;
 mod dynamics;
 mod text;
 mod pages;
+pub mod symbols;
 
 use music::*;
 use spacing::*;
@@ -37,7 +38,7 @@ pub use pages::{layout_pages, PageSpec};
 use crate::display::{pt, text_width, Column, DisplayList, Item, StaffGeom};
 use crate::skyline::Skyline;
 use crate::font::{Font, Glyph};
-use corinzia_score::score::{art, ids, span, BarKind, Frame, FrameKind, Key, LineKind, Nav, Part, Pitch, Score};
+use corinzia_score::score::{art, ids, span, BarKind, Frame, FrameKind, Key, LineKind, Nav, Part, Pitch, Score, SymbolKind};
 use corinzia_score::values::{decompose, decompose_rest, NoteValue};
 use corinzia_score::beams::beam_beat;
 use corinzia_score::Frac;
@@ -410,6 +411,7 @@ impl<'a> Engraver<'a> {
         self.draw_lines(true);
         self.draw_texts(false);
         self.draw_lyrics();
+        self.draw_symbols_below();
         self.draw_tempo_marks_endings();
         let staves = self.score.parts.len().max(1);
         self.out.height = self.top(staves - 1) + 4.0;

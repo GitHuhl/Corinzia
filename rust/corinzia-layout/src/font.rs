@@ -96,6 +96,7 @@ pub enum Glyph {
     NoteheadXBlack, NoteheadXHalf, NoteheadXWhole, NoteheadCircleX, NoteheadCircleXHalf, NoteheadCircleXWhole,
     NoteheadDiamondBlack, NoteheadDiamondHalf, NoteheadDiamondWhole, NoteheadTriangleBlack, NoteheadTriangleHalf, NoteheadTriangleWhole,
     Repeat1Bar, Repeat2Bars, Repeat4Bars, NoteheadSlash,
+    FretDot, FretX, FretO, HarpPedalRaised, HarpPedalCentered, HarpPedalLowered, HarpPedalDivider,
 }
 
 impl Glyph {
@@ -171,6 +172,13 @@ impl Glyph {
             Turn => ("ornamentTurn", 0xE567),
             BreathMark => ("breathMarkComma", 0xE4CE),
             Caesura => ("caesura", 0xE4D1),
+            FretDot => ("fretboardFilledCircle", 0xE858),
+            FretX => ("fretboardX", 0xE859),
+            FretO => ("fretboardO", 0xE85A),
+            HarpPedalRaised => ("harpPedalRaised", 0xE680),
+            HarpPedalCentered => ("harpPedalCentered", 0xE681),
+            HarpPedalLowered => ("harpPedalLowered", 0xE682),
+            HarpPedalDivider => ("harpPedalDivider", 0xE683),
             Repeat1Bar => ("repeat1Bar", 0xE500),
             Repeat2Bars => ("repeat2Bars", 0xE501),
             Repeat4Bars => ("repeat4Bars", 0xE502),
@@ -240,6 +248,7 @@ impl Glyph {
             NoteheadXBlack, NoteheadXHalf, NoteheadXWhole, NoteheadCircleX, NoteheadCircleXHalf, NoteheadCircleXWhole,
             NoteheadDiamondBlack, NoteheadDiamondHalf, NoteheadDiamondWhole, NoteheadTriangleBlack, NoteheadTriangleHalf, NoteheadTriangleWhole,
             Repeat1Bar, Repeat2Bars, Repeat4Bars, NoteheadSlash,
+            FretDot, FretX, FretO, HarpPedalRaised, HarpPedalCentered, HarpPedalLowered, HarpPedalDivider,
         ];
         v.extend((0..6).map(Fingering));
         v.extend((0..10).map(TimeSigDigit));

@@ -605,7 +605,7 @@ fn load_notation(n: &Value, m: &mut Movement) {
     }
     for c in n["chords"].as_array().into_iter().flatten() {
         if let Some(l) = lane_of(&mut m.lanes, c) {
-            l.chords.push(ChordSymbol { id: c["id"].as_u64().unwrap_or(0), at: frac(&c["at"]), text: c["c"].as_str().unwrap_or("").into() });
+            l.chords.push(ChordSymbol { id: c["id"].as_u64().unwrap_or(0), at: frac(&c["at"]), text: c["c"].as_str().unwrap_or("").into(), kind: SymbolKind::from_code(c["k"].as_str().unwrap_or("chord")) });
         }
     }
     for c in n["lines"].as_array().into_iter().flatten() {
@@ -1062,7 +1062,7 @@ fn notation_json(m: &Movement) -> String {
     let mut chords = Vec::new();
     let mut lines = Vec::new();
     for (li, l) in m.lanes.iter().enumerate() {
-        chords.extend(l.chords.iter().map(|c| json!({"id": c.id, "li": li, "at": jfrac(c.at), "c": c.text})));
+        chords.extend(l.chords.iter().map(|c| json!({"id": c.id, "li": li, "at": jfrac(c.at), "c": c.text, "k": c.kind.code()})));
         clefs.extend(l.clefs.iter().map(|c| json!({"id": c.id, "li": li, "at": jfrac(c.at), "c": c.clef})));
         texts.extend(l.texts.iter().map(|t| {
             json!({

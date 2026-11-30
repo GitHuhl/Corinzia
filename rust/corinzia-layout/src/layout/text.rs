@@ -213,14 +213,27 @@ impl<'a> Engraver<'a> {
     /// qualities, on a common baseline above each staff of the system.
     pub(super) fn draw_chord_symbols(&mut self) {
         for pi in 0..self.score.parts.len() {
-            let chords: Vec<_> = self.score.parts[pi].chords.iter().filter(|c| c.at >= self.range.0 && c.at < self.range.1).cloned().collect();
+            let chords: Vec<_> = self.score.parts[pi].chords.iter().filter(|c| c.at >= self.range.0 && c.at < self.range.1 && c.kind.is_chord()).cloned().collect();
             if chords.is_empty() {
                 continue;
             }
-            let runs: Vec<(f32, Vec<ChordRun>, u64)> = chords.iter().map(|c| (self.col_x(c.at), chord_runs(&c.text), c.id)).collect();
+            // Fret diagrams (from the chord's name) stand between the
+            // names and the staff.
+            let shapes: Vec<Option<[i8; 6]>> = chords.iter().map(|c| if c.kind == SymbolKind::Fret { symbols::fret_shape(&c.text) } else { None }).collect();
+            let diagram = shapes.iter().any(Option::is_some);
+            let runs: Vec<(f32, Vec<ChordRun>, u64)> = chords.iter().map(|c| (self.col_x(c.at), chord_runs(&symbols::chord_name(&c.text)), c.id)).collect();
             let width = |r: &[ChordRun]| r.iter().map(|x| self.chord_run_width(x)).sum::<f32>();
-            let top = runs.iter().map(|(x, r, _)| self.sky[pi].top_over(*x, x + width(r))).fold(self.top(pi), f32::min);
-            let y = top - 0.8;
+            let reach = |x: f32, w: f32| if diagram { (x - 0.6, x + w.max(symbols::FRET_W) + 0.6) } else { (x, x + w) };
+            let top = runs.iter().map(|(x, r, _)| {
+                let (a, b) = reach(*x, width(r));
+                self.sky[pi].top_over(a, b)
+            }).fold(self.top(pi), f32::min);
+            let y = if diagram { top - 1.0 - symbols::FRET_H - 1.1 } else { top - 0.8 };
+            for ((x, _, id), shape) in runs.iter().zip(&shapes) {
+                if let Some(s) = shape {
+                    self.draw_fret_diagram(pi, *x, top - 1.0 - symbols::FRET_H, s, *id);
+                }
+            }
             for (x0, r, id) in runs {
                 let mut x = x0;
                 for run in r {

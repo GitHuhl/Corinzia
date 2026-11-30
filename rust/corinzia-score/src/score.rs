@@ -386,7 +386,47 @@ pub struct ChordSymbol {
     pub at: Frac,
     pub text: String,
     pub id: u64,
+    pub kind: SymbolKind,
 }
+
+/// What a chord-symbol-like mark is: a chord symbol, a chord symbol with
+/// its fretboard diagram, figured bass, a Roman numeral, or a harp's
+/// pedal diagram.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
+pub enum SymbolKind {
+    #[default]
+    Chord,
+    Fret,
+    Figures,
+    Roman,
+    Harp,
+}
+
+impl SymbolKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            SymbolKind::Chord => "chord",
+            SymbolKind::Fret => "fret",
+            SymbolKind::Figures => "figures",
+            SymbolKind::Roman => "roman",
+            SymbolKind::Harp => "harp",
+        }
+    }
+    pub fn from_code(c: &str) -> SymbolKind {
+        match c {
+            "fret" => SymbolKind::Fret,
+            "figures" => SymbolKind::Figures,
+            "roman" => SymbolKind::Roman,
+            "harp" => SymbolKind::Harp,
+            _ => SymbolKind::Chord,
+        }
+    }
+    /// A chord name (transposed with the music).
+    pub fn is_chord(self) -> bool {
+        matches!(self, SymbolKind::Chord | SymbolKind::Fret)
+    }
+}
+
 
 /// One syllable of a verse under a note.
 #[derive(Debug, Clone, PartialEq, Default)]

@@ -332,6 +332,14 @@ the output), automation playback and saving plugin settings.
   drum set a key picks the drum mapped to it. Keys also sound on the
   caret's instrument. On Linux the raw MIDI ports (`/dev/snd/midiC*D*`)
   are read directly, with no library needed; Windows uses WinMM.
+* **Analysis and diagrams** (Structure): a chord symbol with its guitar
+  diagram (the shape from the name, open or barre, or typed after it:
+  "Cadd9 x32030"); figured bass under the lowest staff ("6 4", "7 #",
+  "4/2", top down); Roman numerals under them ("I", "V7", "ii6/5",
+  "viio7", "I64"); a harp pedal diagram ("D C# Bb | E F G A", or
+  "^-v|v--^"). Each goes where the caret or the selected note is; double-
+  click to retype, empty removes. Transposing leaves numerals and figures
+  as they are.
 * **Frames** (Structure → Page): a text frame (lines split by "|";
   double-click it to retype, empty removes it), a picture (PNG or JPEG,
   kept inside the project, 40 mm tall unless the page is narrower) or a

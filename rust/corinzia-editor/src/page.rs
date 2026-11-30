@@ -39,7 +39,7 @@ impl Editor {
                 return Some((if t.kind == TextKind::Expression { PopoverKind::Expression } else { PopoverKind::Technique }, edit::shown_text(t)));
             }
             if let Some(c) = l.chords.iter().find(|c| c.id == id) {
-                return Some((PopoverKind::Chord, c.text.clone()));
+                return Some((PopoverKind::of_symbol(c.kind), c.text.clone()));
             }
         }
         None
@@ -92,6 +92,21 @@ impl Editor {
                     old.text = t.text.clone();
                     old.bpm = t.bpm;
                     true
+                });
+            }
+            PopoverKind::Fret | PopoverKind::Figures | PopoverKind::Roman | PopoverKind::Harp => {
+                if text.is_empty() {
+                    self.selection = Some(id);
+                    self.delete_structure_item();
+                    return Ok(());
+                }
+                self.transact(kind.title(), |m, _| {
+                    let mut found = false;
+                    for c in m.lanes.iter_mut().flat_map(|l| l.chords.iter_mut()).filter(|c| c.id == id) {
+                        c.text = text.clone();
+                        found = true;
+                    }
+                    found
                 });
             }
             PopoverKind::Expression | PopoverKind::Technique | PopoverKind::Chord => {
@@ -202,7 +217,7 @@ impl Editor {
     pub(super) fn describe_page_item(&self, id: Id) -> Option<String> {
         let (kind, text) = self.item_text(id)?;
         let what = match kind {
-            PopoverKind::Expression | PopoverKind::Technique | PopoverKind::Chord => return None, // edit::describe_item
+            PopoverKind::Expression | PopoverKind::Technique | PopoverKind::Chord | PopoverKind::Fret | PopoverKind::Figures | PopoverKind::Roman | PopoverKind::Harp => return None, // edit::describe_item
             PopoverKind::Lyrics => format!("Lyric \"{text}\" · verse {}", ids::as_lyric(id)?.1),
             PopoverKind::Tempo => format!("Tempo {text}"),
             k => format!("{} {text}", k.title()),

@@ -637,3 +637,36 @@ fn bar_repeats_and_slashes_survive_a_round_trip() {
     assert!(out.contains(r#"<measure-repeat type="start" slashes="1">1</measure-repeat>"#) && out.contains(r#"<slash type="stop"/>"#), "{out}");
     check(&musicxml(out.as_bytes()).unwrap());
 }
+
+/// Chord diagrams, figured bass, Roman numerals and harp pedals survive
+/// MusicXML both ways.
+#[test]
+fn fret_diagrams_figures_numerals_and_harp_pedals_survive_a_round_trip() {
+    use corinzia_model::SymbolKind;
+    let note = r#"<note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>"#;
+    let xml = format!(
+        r#"<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>V</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>{}{}{}{}{note}</measure></part></score-partwise>"#,
+        r#"<harmony><root><root-step>C</root-step></root><kind>major</kind><frame><frame-strings>6</frame-strings><frame-frets>4</frame-frets><frame-note><string>5</string><fret>3</fret></frame-note><frame-note><string>4</string><fret>2</fret></frame-note><frame-note><string>3</string><fret>0</fret></frame-note><frame-note><string>2</string><fret>1</fret></frame-note><frame-note><string>1</string><fret>0</fret></frame-note></frame></harmony>"#,
+        r#"<harmony><numeral><numeral-root text="V6/5">5</numeral-root></numeral><kind>none</kind></harmony>"#,
+        r#"<figured-bass><figure><figure-number>6</figure-number></figure><figure><prefix>sharp</prefix><figure-number>4</figure-number></figure></figured-bass>"#,
+        r#"<direction placement="below"><direction-type><harp-pedals><pedal-tuning><pedal-step>D</pedal-step><pedal-alter>0</pedal-alter></pedal-tuning><pedal-tuning><pedal-step>C</pedal-step><pedal-alter>1</pedal-alter></pedal-tuning><pedal-tuning><pedal-step>B</pedal-step><pedal-alter>-1</pedal-alter></pedal-tuning><pedal-tuning><pedal-step>E</pedal-step><pedal-alter>0</pedal-alter></pedal-tuning><pedal-tuning><pedal-step>F</pedal-step><pedal-alter>0</pedal-alter></pedal-tuning><pedal-tuning><pedal-step>G</pedal-step><pedal-alter>0</pedal-alter></pedal-tuning><pedal-tuning><pedal-step>A</pedal-step><pedal-alter>0</pedal-alter></pedal-tuning></harp-pedals></direction-type></direction>"#,
+    );
+    let check = |p: &Project| {
+        let mut got: Vec<(SymbolKind, String)> = p.movements[0].lanes[0].chords.iter().map(|c| (c.kind, c.text.clone())).collect();
+        got.sort_by_key(|g| g.0.code());
+        assert_eq!(
+            got,
+            [
+                (SymbolKind::Figures, "6 #4".to_string()),
+                (SymbolKind::Fret, "C x32010".to_string()),
+                (SymbolKind::Harp, "D C# Bb | E F G A".to_string()),
+                (SymbolKind::Roman, "V6/5".to_string()),
+            ]
+        );
+    };
+    let p = musicxml(xml.as_bytes()).unwrap();
+    check(&p);
+    let out = corinzia_perform::musicxml(&p, &p.movements[0]).unwrap();
+    assert!(out.contains("<frame>") && out.contains("<figured-bass>") && out.contains("<numeral-root text=\"V6/5\">5</numeral-root>") && out.contains("<harp-pedals>"), "{out}");
+    check(&musicxml(out.as_bytes()).unwrap());
+}

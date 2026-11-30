@@ -85,7 +85,7 @@ fn variant<T: serde::de::DeserializeOwned>(name: &str, all: &[&str]) -> Option<T
 }
 
 const POPOVERS: &[&str] = &[
-    "Key", "Time", "Clef", "Barline", "Tempo", "Expression", "Technique", "Ending", "Rehearsal", "Ornament", "Lyrics", "Chord", "Tuplet", "MovementTitle", "Fingering", "Dynamic", "Title", "Composer", "Instrument", "Transpose", "Filter", "ChantLyric", "ChantMode", "ChantTitle", "GoTo",
+    "Key", "Time", "Clef", "Barline", "Tempo", "Expression", "Technique", "Ending", "Rehearsal", "Ornament", "Lyrics", "Chord", "Tuplet", "MovementTitle", "Fingering", "Dynamic", "Title", "Composer", "Instrument", "Transpose", "Filter", "ChantLyric", "ChantMode", "ChantTitle", "GoTo", "Frame", "Fret", "Figures", "Roman", "Harp",
 ];
 const NEUMES: &[&str] = &[
     "Ison", "Oligon", "Petasti", "Kentimata", "Kentima", "OligonKentimaAbove", "OligonYpsiliRight", "OligonYpsiliLeft", "Apostrofos", "Elafron", "ElafronApostrofos", "Chamili", "Yporroi", "OligonKentimataBelow", "OligonIsonKentimata",

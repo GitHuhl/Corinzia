@@ -294,10 +294,10 @@ fn lyrics_and_chord_symbols() {
         0,
     );
     s.parts[0].chords = vec![
-        ChordSymbol { at: Frac::ZERO, text: "G".into(), id: 1 },
-        ChordSymbol { at: Frac::new(1, 2), text: "C♯m7♭5/E".into(), id: 2 },
-        ChordSymbol { at: Frac::new(1, 1), text: "Dmaj7".into(), id: 3 },
-        ChordSymbol { at: Frac::new(3, 2), text: "Bb°7".into(), id: 4 },
+        ChordSymbol { at: Frac::ZERO, text: "G".into(), id: 1, kind: Default::default() },
+        ChordSymbol { at: Frac::new(1, 2), text: "C♯m7♭5/E".into(), id: 2, kind: Default::default() },
+        ChordSymbol { at: Frac::new(1, 1), text: "Dmaj7".into(), id: 3, kind: Default::default() },
+        ChordSymbol { at: Frac::new(3, 2), text: "Bb°7".into(), id: 4, kind: Default::default() },
     ];
     let l = layout_line(&s, &Options::default());
     preview("lyrics_chords", &l);
@@ -1654,4 +1654,44 @@ fn text_styles_set_each_kind_of_texts_size_and_face() {
     let styled = layout_line(&s, &Options { text, ..Options::default() });
     let (size2, italic2, bold2) = find(&styled, 900);
     assert!((size2 - size * 1.5).abs() < 1e-4 && !italic2 && bold2);
+}
+
+#[test]
+fn fret_diagrams_figured_bass_roman_numerals_and_harp_pedals() {
+    use corinzia_score::score::{ChordSymbol, SymbolKind};
+    use corinzia_score::Frac;
+    let mut s = score(&[("treble", &["e'2 g'2 c''1"]), ("bass", &["c2 b,2 c1"])], (4, 4), 0);
+    s.parts[0].chords = vec![
+        ChordSymbol { at: Frac::ZERO, text: "C".into(), id: 9001, kind: SymbolKind::Fret },
+        ChordSymbol { at: Frac::new(1, 2), text: "G7".into(), id: 9002, kind: SymbolKind::Fret },
+    ];
+    s.parts[1].chords = vec![
+        ChordSymbol { at: Frac::ZERO, text: "I".into(), id: 9003, kind: SymbolKind::Roman },
+        ChordSymbol { at: Frac::new(1, 2), text: "V6/5".into(), id: 9004, kind: SymbolKind::Roman },
+        ChordSymbol { at: Frac::new(1, 2), text: "6 5".into(), id: 9005, kind: SymbolKind::Figures },
+        ChordSymbol { at: Frac::int(1), text: "D C B | E F G A".into(), id: 9006, kind: SymbolKind::Harp },
+    ];
+    let l = layout_line(&s, &Options::default());
+    let of = |id: u64| l.items.iter().filter(|i| i.id() == id).cloned().collect::<Vec<_>>();
+    // A diagram: six strings, five fret lines, dots, the name above it all.
+    let c = of(9001);
+    let lines = c.iter().filter(|i| matches!(i, Item::Line { .. })).count();
+    assert_eq!(lines, 11);
+    let dots = c.iter().filter(|i| matches!(i, Item::Glyph { glyph, .. } if *glyph == Glyph::FretDot.codepoint())).count();
+    assert_eq!(dots, 3, "C: three fingers");
+    let name_y = c.iter().find_map(|i| match i { Item::Text { text, at, .. } if text == "C" => Some(at.y), _ => None }).unwrap();
+    let grid_top = c.iter().filter_map(|i| match i { Item::Line { from, .. } => Some(from.y), _ => None }).fold(f32::MAX, f32::min);
+    assert!(name_y < grid_top && grid_top < l.staves[0].top, "name over the diagram over the staff");
+    // Under the bass staff: the figures (6 over 5), then the numerals.
+    let bass_bottom = l.staves[1].top + 4.0;
+    let figs: Vec<(String, f32)> = of(9005).iter().filter_map(|i| match i { Item::Text { text, at, .. } => Some((text.clone(), at.y)), _ => None }).collect();
+    assert_eq!(figs.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["6", "5"]);
+    assert!(figs[0].1 > bass_bottom && figs[1].1 > figs[0].1);
+    let v: Vec<(String, f32)> = of(9004).iter().filter_map(|i| match i { Item::Text { text, at, .. } => Some((text.clone(), at.y)), _ => None }).collect();
+    assert_eq!(v[0].0, "V");
+    assert!(v[0].1 > figs[1].1, "numerals under the figures");
+    assert_eq!(v.len(), 3, "V and its 6/5 stacked");
+    // The harp: seven pedals and the divider.
+    assert_eq!(of(9006).iter().filter(|i| matches!(i, Item::Glyph { .. })).count(), 8);
+    preview("symbols", &l);
 }

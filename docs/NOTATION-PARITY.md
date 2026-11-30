@@ -23,10 +23,8 @@ Corinzia's engraving core (spacing, beams, slurs and ties, collisions,
 vertical spacing, line and page breaking, after LilyPond) is at
 publication quality for the notation it has, and its playback, mixing,
 scripting and the play-along go beyond the others. What keeps it from
-publishing is breadth: a number of everyday elements are missing
-(figured bass, Roman numerals, diagrams) and
-the house-style controls are still short of the others' (one staff size
-per layout, no saved house styles). (Hidden empty staves, courtesy signatures and
+publishing is mostly finish: manual offsets for any element, small
+staves and ossias, and saved house styles. (Hidden empty staves, courtesy signatures and
 accidentals, common and cut time and the full set of clefs are now in.) The priority list is at the end.
 
 ## Score setup and instruments
@@ -105,10 +103,10 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Text: expression, technique, staff and system text | yes | yes | expression, technique | partly | No system text distinct from staff text |
 | Chord symbols | yes | yes | yes | yes | |
 | Lyrics: verses, hyphens, extenders, elisions | yes | yes | verses, hyphens, extenders | partly | No elisions |
-| Figured bass | yes | yes | — | no | |
-| Roman numeral analysis | yes | yes | — | partly | Heard live in the play-along; not engraved |
-| Fretboard diagrams | yes | yes | — | no | |
-| Harp pedal diagrams | yes | yes | — | no | |
+| Figured bass | yes | yes | Structure → Figured bass… | yes | Stacked under the bass; # b n accidentals; MusicXML `figured-bass` |
+| Roman numeral analysis | yes | yes | Structure → Roman numeral… | yes | Figures stacked after the numeral (V6/5, I64); MusicXML `numeral` |
+| Fretboard diagrams | yes | yes | Structure → Chord diagram… | yes | Shapes from the chord name (open or barre) or typed frets; MusicXML `frame` |
+| Harp pedal diagrams | yes | yes | Structure → Harp pedals… | yes | "D C# Bb \| E F G A"; MusicXML `harp-pedals` |
 | Byzantine chant (Chrysanthine) | no | no | yes | yes | Beyond the others |
 
 ## Engraving
@@ -202,14 +200,11 @@ tremolos between two notes, laissez vibrer ties, dashed cresc./dim. and
 rit./accel. lines, tremolo stroke counts and wavy glissandi, "gliss."
 along its line, measure repeats and slash notation, a title page,
 running headers and footers, bar-number options, and text, picture and
-blank-page frames, music fonts (Leland, Petaluma) and text styles. Next:
+blank-page frames, music fonts (Leland, Petaluma), text styles, figured
+bass, Roman numerals, fretboard and harp pedal diagrams. Next:
 
 1. **Courtesy accidentals' finer points**: between octaves, in
    parentheses, by hand.
 2. **Manual offsets** for any element, saved with the score.
 3. **House style**: saved styles; small staves and ossias.
-4. **Figured bass, Roman numerals (engraved), fretboard and harp
-    diagrams**; **SVG/PNG export**; **MIDI import**.
-
-(The play-along's analysis already names chords and numerals; engraving
-them as Roman numeral analysis is a short step.)
+4. **SVG/PNG export**; **MIDI import**.

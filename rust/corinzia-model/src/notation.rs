@@ -140,8 +140,8 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
                     .iter()
                     .map(|c| {
                         let by = interval_at(c.at);
-                        let text = if by.is_zero() { c.text.clone() } else { transpose_chord_text(&c.text, by) };
-                        sc::ChordSymbol { at: c.at, text, id: c.id }
+                        let text = if by.is_zero() || !c.kind.is_chord() { c.text.clone() } else { transpose_chord_text(&c.text, by) };
+                        sc::ChordSymbol { at: c.at, text, id: c.id, kind: c.kind }
                     })
                     .collect(),
                 voices: lane

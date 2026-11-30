@@ -717,6 +717,35 @@ pub enum PopoverKind {
     GoTo,
     /// A text frame's lines.
     Frame,
+    /// A chord symbol with its fretboard diagram; figured bass; a Roman
+    /// numeral; a harp pedal diagram.
+    Fret,
+    Figures,
+    Roman,
+    Harp,
+}
+
+impl PopoverKind {
+    /// The kind of symbol a popover writes (chord symbols and their kin).
+    pub fn symbol(self) -> Option<SymbolKind> {
+        Some(match self {
+            PopoverKind::Chord => SymbolKind::Chord,
+            PopoverKind::Fret => SymbolKind::Fret,
+            PopoverKind::Figures => SymbolKind::Figures,
+            PopoverKind::Roman => SymbolKind::Roman,
+            PopoverKind::Harp => SymbolKind::Harp,
+            _ => return None,
+        })
+    }
+    fn of_symbol(k: SymbolKind) -> PopoverKind {
+        match k {
+            SymbolKind::Chord => PopoverKind::Chord,
+            SymbolKind::Fret => PopoverKind::Fret,
+            SymbolKind::Figures => PopoverKind::Figures,
+            SymbolKind::Roman => PopoverKind::Roman,
+            SymbolKind::Harp => PopoverKind::Harp,
+        }
+    }
 }
 impl PopoverKind {
     pub fn title(self) -> &'static str {
@@ -747,6 +776,10 @@ impl PopoverKind {
             PopoverKind::ChantMode => "Mode (ἦχος)",
             PopoverKind::ChantTitle => "Chant title",
             PopoverKind::Frame => "Text frame",
+            PopoverKind::Fret => "Chord diagram",
+            PopoverKind::Figures => "Figured bass",
+            PopoverKind::Roman => "Roman numeral",
+            PopoverKind::Harp => "Harp pedals",
         }
     }
     pub fn placeholder(self) -> &'static str {
@@ -777,6 +810,10 @@ impl PopoverKind {
             PopoverKind::ChantTitle => "Κύριε ἐκέκραξα",
             PopoverKind::GoTo => "a bar number (25), or a rehearsal mark (B)",
             PopoverKind::Frame => "Lines of text; | starts a new line; empty removes",
+            PopoverKind::Fret => "G, Am7, F#m; or frets: Cadd9 x32030",
+            PopoverKind::Figures => "6, 6 4, 7 #, 4/2 (top down; # b n accidentals)",
+            PopoverKind::Roman => "I, V7, ii6/5, viio7, I64, V/V",
+            PopoverKind::Harp => "D C# Bb | E F G A, or ^-v|v--^",
         }
     }
 }

@@ -460,8 +460,8 @@ impl<'a> Writer<'a> {
                 }
             }
             for c in part.chords.iter().filter(|c| c.at >= m.start && c.at < end) {
-                if let Some(h) = harmony_xml(&c.text) {
-                    directions.push((c.at, h));
+                if let Some(x) = symbol_xml(c) {
+                    directions.push((c.at, x));
                 }
             }
             for c in part.clefs.iter().filter(|c| c.at >= m.start && c.at < end && c.at > Frac::ZERO) {
@@ -1014,6 +1014,77 @@ fn key_spelling(key: i32) -> (char, i32, i32) {
     const NAMES: [(char, i32); 12] = [('C', 0), ('C', 1), ('D', 0), ('D', 1), ('E', 0), ('F', 0), ('F', 1), ('G', 0), ('G', 1), ('A', 0), ('A', 1), ('B', 0)];
     let (step, alter) = NAMES[key.rem_euclid(12) as usize];
     (step, alter, key.div_euclid(12) - 1)
+}
+
+/// A chord symbol (with its fret diagram), figured bass, a Roman numeral
+/// or a harp pedal diagram as MusicXML.
+fn symbol_xml(c: &corinzia_score::score::ChordSymbol) -> Option<String> {
+    use corinzia_score::score::SymbolKind;
+    use corinzia_score::symbols;
+    Some(match c.kind {
+        SymbolKind::Chord => harmony_xml(&c.text)?,
+        SymbolKind::Fret => {
+            let name = symbols::chord_name(&c.text);
+            let frets = symbols::fret_shape(&c.text)?;
+            let played: Vec<i8> = frets.iter().copied().filter(|f| *f > 0).collect();
+            let first = if played.iter().copied().max().unwrap_or(1) <= 4 { 1 } else { played.iter().copied().min().unwrap_or(1) };
+            let mut frame = format!("<frame><frame-strings>6</frame-strings><frame-frets>4</frame-frets>{}", if first > 1 { format!("<first-fret>{first}</first-fret>") } else { String::new() });
+            // Strings numbered from the highest (1) to the lowest (6).
+            for (k, f) in frets.iter().enumerate() {
+                let string = 6 - k;
+                // (A string not played is left out.)
+                if *f >= 0 {
+                    let _ = write!(frame, "<frame-note><string>{string}</string><fret>{f}</fret></frame-note>");
+                }
+            }
+            frame.push_str("</frame>");
+            let h = if name.is_empty() { "      <harmony print-object=\"no\"><root><root-step>C</root-step></root><kind>none</kind></harmony>".to_string() } else { harmony_xml(&name)? };
+            h.replacen("</harmony>", &format!("{frame}</harmony>"), 1)
+        }
+        SymbolKind::Figures => {
+            let mut x = String::from("      <figured-bass>");
+            for f in symbols::figures(&c.text) {
+                let acc = |ch: char| match ch {
+                    '♯' => "sharp",
+                    '♭' => "flat",
+                    '♮' => "natural",
+                    _ => "",
+                };
+                let digits: String = f.chars().filter(|ch| ch.is_ascii_digit()).collect();
+                let pre = f.chars().next().map(acc).filter(|a| !a.is_empty() && !digits.is_empty() && !f.starts_with(|ch: char| ch.is_ascii_digit()));
+                let post = f.chars().last().map(acc).filter(|a| !a.is_empty() && (digits.is_empty() || f.ends_with(|ch: char| !ch.is_ascii_digit())));
+                x.push_str("<figure>");
+                if let Some(p) = pre {
+                    let _ = write!(x, "<prefix>{p}</prefix>");
+                }
+                if !digits.is_empty() {
+                    let _ = write!(x, "<figure-number>{digits}</figure-number>");
+                }
+                if let Some(p) = post {
+                    let tag = if digits.is_empty() { "prefix" } else { "suffix" };
+                    let _ = write!(x, "<{tag}>{p}</{tag}>");
+                }
+                x.push_str("</figure>");
+            }
+            x.push_str("</figured-bass>");
+            x
+        }
+        SymbolKind::Roman => {
+            let (numeral, _) = symbols::roman(&c.text);
+            let letters: String = numeral.chars().filter(|ch| matches!(ch.to_ascii_uppercase(), 'I' | 'V')).collect::<String>().to_uppercase();
+            let n = ["I", "II", "III", "IV", "V", "VI", "VII"].iter().position(|r| *r == letters).map_or(1, |k| k + 1);
+            format!("      <harmony print-frame=\"no\"><numeral><numeral-root text=\"{}\">{n}</numeral-root></numeral><kind>none</kind></harmony>", esc(&c.text))
+        }
+        SymbolKind::Harp => {
+            let p = symbols::harp_pedals(&c.text)?;
+            let mut x = String::from("      <direction placement=\"below\"><direction-type><harp-pedals>");
+            for (k, step) in ['D', 'C', 'B', 'E', 'F', 'G', 'A'].iter().enumerate() {
+                let _ = write!(x, "<pedal-tuning><pedal-step>{step}</pedal-step><pedal-alter>{}</pedal-alter></pedal-tuning>", p[k]);
+            }
+            x.push_str("</harp-pedals></direction-type></direction>");
+            x
+        }
+    })
 }
 
 fn harmony_xml(text: &str) -> Option<String> {

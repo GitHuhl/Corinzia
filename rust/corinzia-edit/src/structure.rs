@@ -833,8 +833,24 @@ pub fn set_clef(m: &mut Movement, player: Id, at: Frac, clef: &str, ids: &mut Id
 }
 /// Sets (replaces) the chord symbol of a staff at a position.
 pub fn set_chord(m: &mut Movement, player: Id, at: Frac, text: &str, ids: &mut Ids) {
-    for l in m.lanes.iter_mut().filter(|l| l.player == player) {
-        replace_at(&mut l.chords, at, ChordSymbol { id: ids.next(), at, text: text.to_string() }, |c| c.at);
+    set_symbol(m, player, at, text, SymbolKind::Chord, ids);
+}
+
+/// Sets (replaces) a symbol of a kind (chord, fret diagram, figures, Roman
+/// numeral, harp pedals) at a position, on the player's first staff
+/// (figures and numerals on its last: under the bass). A chord symbol and
+/// its fret diagram take each other's place. Empty text removes it.
+pub fn set_symbol(m: &mut Movement, player: Id, at: Frac, text: &str, kind: SymbolKind, ids: &mut Ids) {
+    let staves: Vec<usize> = (0..m.lanes.len()).filter(|&i| m.lanes[i].player == player).collect();
+    let Some(&li) = (if matches!(kind, SymbolKind::Figures | SymbolKind::Roman | SymbolKind::Harp) { staves.last() } else { staves.first() }) else { return };
+    let same = |k: SymbolKind| k == kind || (k.is_chord() && kind.is_chord());
+    for &i in &staves {
+        m.lanes[i].chords.retain(|c| !(c.at == at && same(c.kind)));
+    }
+    if !text.trim().is_empty() {
+        let l = &mut m.lanes[li];
+        l.chords.push(ChordSymbol { id: ids.next(), at, text: text.trim().to_string(), kind });
+        l.chords.sort_by_key(|c| c.at);
     }
 }
 

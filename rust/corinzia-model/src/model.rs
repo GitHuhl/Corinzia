@@ -1,7 +1,7 @@
 //! Model types. Music is immutable-shared per voice (`Arc<Vec<Event>>`), so
 //! snapshots for undo, engraving and playback are cheap.
 
-pub use corinzia_score::score::{LineKind, LineSpan, Lyric, Nav, NavMark, NavTo, Slur};
+pub use corinzia_score::score::{LineKind, LineSpan, Lyric, Nav, NavMark, NavTo, Slur, SymbolKind};
 use corinzia_score::Frac;
 use std::sync::Arc;
 
@@ -250,6 +250,7 @@ pub struct ChordSymbol {
     pub id: Id,
     pub at: Frac,
     pub text: String,
+    pub kind: SymbolKind,
 }
 
 #[derive(Clone, Debug)]
