@@ -1760,3 +1760,26 @@ fn ledger_lines_are_centred_on_every_fonts_heads() {
         assert!(checked >= 3, "{f:?}: {checked} ledger lines checked");
     }
 }
+
+#[test]
+fn fermatas_and_other_marks_centre_on_every_fonts_heads() {
+    use corinzia_layout::font::{Font, MusicFont};
+    use corinzia_score::score::art;
+    let mut s = score(&[("treble", &["<fis'' a'' c'''>1 c''2 c''4 c''4"])], (4, 4), 0);
+    for e in s.parts[0].voices[0].events.iter_mut() {
+        e.art |= art::FERMATA;
+    }
+    for f in MusicFont::ALL {
+        let l = layout_line(&s, &Options { music_font: f, ..Options::default() });
+        let font = Font::get(f);
+        let heads: Vec<(u64, [f32; 4])> = l.items.iter().filter_map(|i| match i { Item::Glyph { glyph, id, .. } if [Glyph::NoteheadWhole, Glyph::NoteheadHalf, Glyph::NoteheadBlack].iter().any(|g| g.codepoint() == glyph & !corinzia_layout::font::FONT_FLAGS) => Some((*id, i.bounds(font))), _ => None }).collect();
+        let fermatas: Vec<[f32; 4]> = l.items.iter().filter(|i| matches!(i, Item::Glyph { glyph, .. } if [Glyph::FermataAbove, Glyph::FermataBelow].iter().any(|g| g.codepoint() == glyph & !corinzia_layout::font::FONT_FLAGS))).map(|i| i.bounds(font)).collect();
+        assert_eq!(fermatas.len(), 4, "{f:?}");
+        for r in &fermatas {
+            let c = (r[0] + r[2]) / 2.0;
+            // The nearest head in x: the fermata is over its middle.
+            let h = heads.iter().map(|h| h.1).min_by(|a, b| (c - (a[0] + a[2]) / 2.0).abs().total_cmp(&(c - (b[0] + b[2]) / 2.0).abs())).unwrap();
+            assert!((c - (h[0] + h[2]) / 2.0).abs() < 0.08, "{f:?}: fermata centre {c}, head {}..{}", h[0], h[2]);
+        }
+    }
+}

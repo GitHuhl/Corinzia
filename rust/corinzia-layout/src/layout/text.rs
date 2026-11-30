@@ -277,7 +277,7 @@ impl<'a> Engraver<'a> {
                 syl.sort_by(|a, b| (self.notes[a.0].voice, self.notes[a.0].start).cmp(&(self.notes[b.0].voice, self.notes[b.0].start)));
                 for (k, (i, l)) in syl.iter().enumerate() {
                     let n = &self.notes[*i];
-                    let cx = n.x + HEAD_W / 2.0;
+                    let cx = self.head_mid(n);
                     let st = self.opt.text.lyrics;
                     let w = text_width(&l.text, LYRIC_SIZE * st.scale, st.bold);
                     let right = cx + w / 2.0;
@@ -285,7 +285,7 @@ impl<'a> Engraver<'a> {
                     boxes.push(item.bounds(self.font));
                     self.out.items.push(item);
                     let next = syl.get(k + 1).filter(|(j, _)| self.notes[*j].voice == n.voice);
-                    let next_left = next.map(|(j, nl)| self.notes[*j].x + HEAD_W / 2.0 - text_width(&nl.text, LYRIC_SIZE * self.opt.text.lyrics.scale, self.opt.text.lyrics.bold) / 2.0);
+                    let next_left = next.map(|(j, nl)| self.head_mid(&self.notes[*j]) - text_width(&nl.text, LYRIC_SIZE * self.opt.text.lyrics.scale, self.opt.text.lyrics.bold) / 2.0);
                     if l.hyphen {
                         // Centred in the gap; at the end of the system when the word goes on in the next one.
                         let hx = match next_left {

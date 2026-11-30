@@ -1064,3 +1064,15 @@ fn time_signatures_answer_right_clicks_in_every_music_font() {
         assert!(matches!(score_view::context_target(&a.score.pages, &origins, at), Some(score_view::ContextTarget::Time(_))), "{f:?}");
     }
 }
+
+/// The Panorama strip holds everything on it: nothing is drawn outside it.
+#[test]
+fn the_panorama_strip_holds_all_its_marks() {
+    let a = App::new(demo::orchestra(), None, View::Panorama, String::new());
+    let l = &a.score.pages[0];
+    let font = corinzia_layout::font::Font::bravura();
+    for it in l.items.iter().chain(&l.signposts) {
+        let r = it.bounds(font);
+        assert!(r[0] >= -0.01 && r[1] >= -0.01 && r[2] <= l.width + 0.01 && r[3] <= l.height + 0.01, "outside the strip ({} x {}): {it:?}", l.width, l.height);
+    }
+}
