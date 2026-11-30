@@ -141,11 +141,18 @@ pub struct PageSpec {
     pub page_numbers: bool,
     /// Points per staff space when printed (0: as wide as A4).
     pub space_pt: f32,
+    /// The running header (pages after the first) and the footer (every
+    /// page): {title}, {movement}, {composer}, {part}, {page} and {pages}
+    /// filled in.
+    pub header: String,
+    pub footer: String,
+    /// The title block on a page of its own, the music from the next.
+    pub title_page: bool,
 }
 
 impl Default for PageSpec {
     fn default() -> Self {
-        PageSpec { width: 132.3, height: 187.1, margin_x: 8.0, margin_y: 8.0, system_gap: 1.0, first_page: 1, bars_per_system: 0, page_numbers: true, space_pt: 0.0 }
+        PageSpec { width: 132.3, height: 187.1, margin_x: 8.0, margin_y: 8.0, system_gap: 1.0, first_page: 1, bars_per_system: 0, page_numbers: true, space_pt: 0.0, header: "{part}".into(), footer: String::new(), title_page: false }
     }
 }
 
@@ -259,6 +266,11 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     let (title, subtitle) = if score.work_title.is_empty() { (&score.title, None) } else { (&score.work_title, Some(&score.title).filter(|t| !t.is_empty())) };
     let text = |s: &str, x: f32, y: f32, size: f32, bold: bool, anchor: u8, id: u64| Item::Text { text: s.to_string(), at: pt(x, y), size, italic: false, bold, anchor, id, angle: 0.0 };
     let title_id = if score.work_title.is_empty() { ids::MOVEMENT_TITLE } else { ids::PROJECT_TITLE };
+    // A title page: the credits a third of the way down a page of their own.
+    let title_page = page.title_page && !title.is_empty() && page.first_page == 1;
+    if title_page {
+        y = page.height * 0.3;
+    }
     if !title.is_empty() {
         cur.items.push(text(title, page.width / 2.0, y + 3.0, 3.2, true, 1, title_id));
         y += 5.0;
@@ -285,6 +297,10 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
             y += 2.5;
         }
         y += 2.0;
+    }
+    if title_page {
+        pages.push(std::mem::replace(&mut cur, new_page()));
+        y = page.margin_y;
     }
     // Engrave every system, then break pages and space the systems with
     // LilyPond's flexible vertical spacing (in staff spaces, between the
@@ -453,17 +469,39 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     // (The last page stays ragged at the bottom, as in LilyPond.)
     pages.push(cur);
     // From page 2: the page number in the outer corner of the top margin,
-    // and in a part its instrument centred (as LilyPond's headers).
-    let running = score.instrument.clone();
+    // and the running header centred (in a part, by default, its
+    // instrument, as LilyPond's headers); on every page, the footer.
+    let total = pages.len() + page.first_page - 1;
+    let fill = |t: &str, n: usize| {
+        t.replace("{title}", title)
+            .replace("{movement}", &score.title)
+            .replace("{composer}", &score.composer)
+            .replace("{part}", &score.instrument)
+            .replace("{page}", &n.to_string())
+            .replace("{pages}", &total.to_string())
+            .split(" · ")
+            .filter(|s| !s.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ")
+            .trim()
+            .to_string()
+    };
     for (k, p) in pages.iter_mut().enumerate() {
         let n = k + page.first_page;
-        if n < 2 || !page.page_numbers {
+        let footer = fill(&page.footer, n);
+        if !(footer.is_empty() || title_page && k == 0) {
+            p.items.push(Item::Text { text: footer, at: pt(page.width / 2.0, page.height - page.margin_y * 0.45), size: 1.6, italic: false, bold: false, anchor: 1, id: 0, angle: 0.0 });
+        }
+        if n < 2 {
             continue;
         }
-        let (x, anchor) = if n.is_multiple_of(2) { (page.margin_x, 0) } else { (page.width - page.margin_x, 2) };
-        p.items.push(Item::Text { text: n.to_string(), at: pt(x, page.margin_y * 0.6), size: 2.0, italic: false, bold: false, anchor, id: 0, angle: 0.0 });
+        if page.page_numbers {
+            let (x, anchor) = if n.is_multiple_of(2) { (page.margin_x, 0) } else { (page.width - page.margin_x, 2) };
+            p.items.push(Item::Text { text: n.to_string(), at: pt(x, page.margin_y * 0.6), size: 2.0, italic: false, bold: false, anchor, id: 0, angle: 0.0 });
+        }
+        let running = fill(&page.header, n);
         if !running.is_empty() {
-            p.items.push(Item::Text { text: running.clone(), at: pt(page.width / 2.0, page.margin_y * 0.6), size: 1.8, italic: true, bold: false, anchor: 1, id: 0, angle: 0.0 });
+            p.items.push(Item::Text { text: running, at: pt(page.width / 2.0, page.margin_y * 0.6), size: 1.8, italic: true, bold: false, anchor: 1, id: 0, angle: 0.0 });
         }
     }
     // The copyright at the foot of the first page.

@@ -335,17 +335,7 @@ impl<'a> Engraver<'a> {
         // Rehearsal marks: boxed letters at their barline.
         let mut marks = self.score.marks.clone();
         marks.sort();
-        // The bar number at the start of every system but the first, above
-        // the clef.
-        if !self.first_system {
-            if let Some(m) = self.ms.first() {
-                let text = m.number.to_string();
-                let w = text_width(&text, BAR_NUMBER_SIZE, false);
-                let x = self.left;
-                let y = (self.sky[0].top_over(x, x + w) - 0.5).min(self.top(0) - 1.0);
-                self.place(0, Item::Text { text, at: pt(x, y), size: BAR_NUMBER_SIZE, italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
-            }
-        }
+        self.draw_bar_numbers();
         for (k, at) in marks.iter().enumerate().filter(|(_, at)| **at >= r0 && **at < r1) {
             let letter: String = std::iter::repeat_n((b'A' + (k % 26) as u8) as char, k / 26 + 1).collect();
             let size = 2.4;
@@ -480,5 +470,47 @@ pub(super) fn dashes(e: &mut Engraver, x0: f32, x1: f32, y: f32, id: u64) {
         let end = (x + 0.6).min(x1);
         e.place(0, Item::line(x, y, end, y, 0.12, id));
         x += 1.0;
+    }
+}
+
+impl<'a> Engraver<'a> {
+
+    /// Bar numbers as the options ask: at a system's start above the clef
+    /// (or under the bottom staff), elsewhere centred on the bar's barline;
+    /// in a box if asked.
+    fn draw_bar_numbers(&mut self) {
+        let style = self.opt.bar_numbers;
+        let bottom = self.score.parts.len().saturating_sub(1);
+        for i in 0..self.ms.len() {
+            let (n, x0) = (self.ms[i].number, self.ms[i].x0);
+            let starts_system = i == 0;
+            let shown = match style.show {
+                BarNumbers::None => false,
+                BarNumbers::Systems => starts_system && !self.first_system,
+                BarNumbers::Every(k) => k > 0 && n > 1 && n % k as usize == 0,
+                BarNumbers::All => n > 1,
+            };
+            if !shown {
+                continue;
+            }
+            let text = n.to_string();
+            let w = text_width(&text, BAR_NUMBER_SIZE, false);
+            let x = if starts_system { self.left } else { x0 - w / 2.0 };
+            let pad = if style.boxed { 0.35 } else { 0.0 };
+            let (part, y) = if style.below {
+                let under = self.sky[bottom].bottom_over(x - pad, x + w + pad);
+                (bottom, (under + 0.6 + pad + 0.72 * BAR_NUMBER_SIZE).max(self.top(bottom) + 5.5))
+            } else {
+                (0, (self.sky[0].top_over(x - pad, x + w + pad) - 0.5 - pad - 0.22 * BAR_NUMBER_SIZE).min(self.top(0) - 1.0))
+            };
+            if style.boxed {
+                let (a, b) = (x - pad, x + w + pad);
+                let (t, u) = (y - 0.72 * BAR_NUMBER_SIZE - pad, y + 0.22 * BAR_NUMBER_SIZE + pad);
+                for (x0, y0, x1, y1) in [(a, t, b, t), (b, t, b, u), (b, u, a, u), (a, u, a, t)] {
+                    self.place(part, Item::line(x0, y0, x1, y1, 0.12, 0));
+                }
+            }
+            self.place(part, Item::Text { text, at: pt(x, y), size: BAR_NUMBER_SIZE, italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
+        }
     }
 }

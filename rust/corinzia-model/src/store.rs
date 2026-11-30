@@ -770,6 +770,12 @@ fn layout_from(v: &Value, d: Layout) -> Layout {
         page_numbers: v["page_numbers"].as_bool().unwrap_or(d.page_numbers),
         condense: v["condense"].as_bool().unwrap_or(d.condense),
         hide_empty: v["hide_empty"].as_bool().unwrap_or(d.hide_empty),
+        bar_numbers: v["bar_numbers"].as_str().and_then(BarNumbering::from_code).unwrap_or(d.bar_numbers),
+        bar_numbers_boxed: v["bar_numbers_boxed"].as_bool().unwrap_or(d.bar_numbers_boxed),
+        bar_numbers_below: v["bar_numbers_below"].as_bool().unwrap_or(d.bar_numbers_below),
+        header: v["header"].as_str().map(String::from).unwrap_or(d.header),
+        footer: v["footer"].as_str().map(String::from).unwrap_or(d.footer),
+        title_page: v["title_page"].as_bool().unwrap_or(d.title_page),
     }
 }
 
@@ -779,6 +785,8 @@ fn layout_json(l: &Layout) -> Value {
         "staff_mm": l.staff_mm, "margin_y_mm": l.margin_y_mm, "margin_x_mm": l.margin_x_mm,
         "spacing": l.spacing, "staff_distance": l.staff_distance, "system_gap": l.system_gap,
         "bars_per_system": l.bars_per_system, "page_numbers": l.page_numbers, "condense": l.condense, "hide_empty": l.hide_empty,
+        "bar_numbers": l.bar_numbers.code(), "bar_numbers_boxed": l.bar_numbers_boxed, "bar_numbers_below": l.bar_numbers_below,
+        "header": l.header, "footer": l.footer, "title_page": l.title_page,
     })
 }
 

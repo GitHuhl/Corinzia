@@ -1520,3 +1520,48 @@ fn tremolo_strokes_whole_note_tremolos_and_wavy_glissandi() {
     assert!(words(gliss_id).len() <= 1);
     preview("tremolo-strokes-wavy-gliss", &l);
 }
+
+#[test]
+fn bar_numbers_every_bar_boxed_or_under_and_headers_footers_and_a_title_page() {
+    use corinzia_layout::layout::{BarNumberStyle, BarNumbers};
+    use corinzia_layout::{layout_pages, PageSpec};
+    let bars: Vec<&str> = std::iter::repeat_n("c'1", 16).collect();
+    let mut s = score(&[("treble", &[bars.join(" ").as_str()])], (4, 4), 0);
+    s.title = "Suite".into();
+    s.composer = "A. Composer".into();
+    let four = PageSpec { bars_per_system: 4, ..PageSpec::default() };
+    let numbers = |opt: &Options, spec: &PageSpec| -> Vec<(u32, f32, f32)> {
+        layout_pages(&s, opt, spec)
+            .iter()
+            .flat_map(|p| p.items.iter())
+            .filter_map(|i| match i { Item::Text { text, at, size, .. } if (*size - 1.6).abs() < 1e-6 => text.parse().ok().map(|n| (n, at.x, at.y)), _ => None })
+            .collect()
+    };
+    let with = |show, boxed, below| Options { bar_numbers: BarNumberStyle { show, boxed, below }, ..Options::default() };
+    let nums = |v: Vec<(u32, f32, f32)>| v.into_iter().map(|x| x.0).collect::<Vec<_>>();
+    // Each system (the default): bars 5, 9, 13.
+    assert_eq!(nums(numbers(&Options::default(), &four)), [5, 9, 13]);
+    assert!(numbers(&with(BarNumbers::None, false, false), &four).is_empty());
+    assert_eq!(nums(numbers(&with(BarNumbers::Every(5), false, false), &four)), [5, 10, 15]);
+    assert_eq!(nums(numbers(&with(BarNumbers::All, false, false), &four)), (2..=16).collect::<Vec<_>>());
+    // Under the staff: below its bottom line; boxed: four sides drawn.
+    let above = numbers(&with(BarNumbers::All, false, false), &four);
+    let under = numbers(&with(BarNumbers::All, false, true), &four);
+    assert!(under[0].2 > above[0].2 + 5.0, "{under:?} {above:?}");
+    let lines = |opt: &Options| layout_pages(&s, opt, &four).iter().flat_map(|p| p.items.iter()).filter(|i| matches!(i, Item::Line { width, id: 0, .. } if (*width - 0.12).abs() < 1e-6)).count();
+    assert_eq!(lines(&with(BarNumbers::Every(5), true, false)) - lines(&with(BarNumbers::Every(5), false, false)), 12);
+    // Header and footer with their fields; a title page.
+    let texts = |p: &corinzia_layout::DisplayList| p.items.iter().filter_map(|i| if let Item::Text { text, .. } = i { Some(text.clone()) } else { None }).collect::<Vec<_>>();
+    let one_a_page = PageSpec { bars_per_system: 4, header: "{title} · {composer} · {part}".into(), footer: "{title} — {page}/{pages}".into(), ..four.clone() };
+    let mut broken = s.clone();
+    broken.breaks = vec![(corinzia_score::Frac::int(8), true)];
+    let pages = layout_pages(&broken, &Options::default(), &one_a_page);
+    assert_eq!(pages.len(), 2);
+    assert!(texts(&pages[0]).contains(&"Suite — 1/2".to_string()));
+    assert!(texts(&pages[1]).contains(&"Suite · A. Composer".to_string()), "no part: its field dropped: {:?}", texts(&pages[1]));
+    assert!(texts(&pages[1]).contains(&"Suite — 2/2".to_string()));
+    let titled = layout_pages(&broken, &Options::default(), &PageSpec { title_page: true, ..one_a_page });
+    assert_eq!(titled.len(), 3);
+    assert!(titled[0].staves.is_empty() && texts(&titled[0]).contains(&"Suite".to_string()));
+    assert!(!texts(&titled[1]).contains(&"Suite".to_string()) || texts(&titled[1]).iter().all(|t| t != "Suite"));
+}

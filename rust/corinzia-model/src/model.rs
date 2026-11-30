@@ -501,12 +501,57 @@ pub struct Layout {
     /// The score (not the parts) leaves out, from its second system on,
     /// the staves with nothing to play there.
     pub hide_empty: bool,
+    /// Which bars are numbered; in a box; under the bottom staff (else
+    /// over the top one).
+    pub bar_numbers: BarNumbering,
+    pub bar_numbers_boxed: bool,
+    pub bar_numbers_below: bool,
+    /// The running header (pages after the first) and the footer (every
+    /// page): text with {title}, {movement}, {composer}, {part}, {page}
+    /// and {pages} filled in.
+    pub header: String,
+    pub footer: String,
+    /// The title, composer and other credits on a page of their own, the
+    /// music from the next.
+    pub title_page: bool,
+}
+
+/// Which bars carry their number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum BarNumbering {
+    None,
+    /// At the start of every system but the first.
+    #[default]
+    Systems,
+    /// Every bar whose number is a multiple of this.
+    Every(u32),
+    /// Every bar but the first.
+    All,
+}
+
+impl BarNumbering {
+    pub fn code(self) -> String {
+        match self {
+            BarNumbering::None => "none".into(),
+            BarNumbering::Systems => "systems".into(),
+            BarNumbering::All => "all".into(),
+            BarNumbering::Every(n) => format!("every:{n}"),
+        }
+    }
+    pub fn from_code(c: &str) -> Option<BarNumbering> {
+        Some(match c {
+            "none" => BarNumbering::None,
+            "systems" => BarNumbering::Systems,
+            "all" => BarNumbering::All,
+            _ => BarNumbering::Every(c.strip_prefix("every:")?.parse().ok().filter(|n| *n > 0)?),
+        })
+    }
 }
 
 impl Default for Layout {
     /// A4 with an 18 pt staff, as LilyPond's default.
     fn default() -> Self {
-        Layout { page_width_mm: 210.0, page_height_mm: 297.0, landscape: false, staff_mm: 6.35, margin_y_mm: 12.7, margin_x_mm: 12.7, spacing: 1.0, staff_distance: 9.0, system_gap: 1.0, bars_per_system: 0, page_numbers: true, condense: false, hide_empty: false }
+        Layout { page_width_mm: 210.0, page_height_mm: 297.0, landscape: false, staff_mm: 6.35, margin_y_mm: 12.7, margin_x_mm: 12.7, spacing: 1.0, staff_distance: 9.0, system_gap: 1.0, bars_per_system: 0, page_numbers: true, condense: false, hide_empty: false, bar_numbers: BarNumbering::Systems, bar_numbers_boxed: false, bar_numbers_below: false, header: "{part}".into(), footer: String::new(), title_page: false }
     }
 }
 
