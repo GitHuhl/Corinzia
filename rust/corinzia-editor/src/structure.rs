@@ -329,6 +329,13 @@ impl Editor {
             return Ok(());
         }
         if kind == PopoverKind::Ornament && line_text(kind, &text).is_none() {
+            if let Some(strokes) = edit::parse_tremolo(&text) {
+                if self.range.is_none() && self.selection.is_none() {
+                    return Err("Select notes first".into());
+                }
+                self.set_tremolo(strokes);
+                return Ok(());
+            }
             if let Some(flag) = edit::parse_note_link(&text) {
                 if self.range.is_none() && self.selection.is_none() {
                     return Err("Select notes first".into());
@@ -336,7 +343,7 @@ impl Editor {
                 self.toggle_link(flag);
                 return Ok(());
             }
-            let bit = edit::parse_ornament(&text).ok_or("Ornament not understood: tr, tr~, mordent, turn, trem, trem2, gliss, lv, arp, breath, caesura, fermata")?;
+            let bit = edit::parse_ornament(&text).ok_or("Ornament not understood: tr, tr~, mordent, turn, trem, trem//, trem2, gliss, gliss~, lv, arp, breath, caesura, fermata")?;
             if self.range.is_none() && self.selection.is_none() {
                 return Err("Select notes first".into());
             }

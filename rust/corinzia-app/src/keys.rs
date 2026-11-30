@@ -81,6 +81,14 @@ pub enum Action {
     Preferences,
     /// Show every movement on the pages, one after another, or one.
     AllMovements,
+    /// Notes coloured by voice on screen, or not.
+    VoiceColours,
+    /// The selected notes into voice 1 to 4.
+    MoveToVoice(u8),
+    /// Two voices exchanged over the passage.
+    SwapVoices(u8, u8),
+    /// The rests of voices 2 to 4 in the passage left out.
+    RemoveVoiceRests,
     /// Chords of one staff spread over the selected staves.
     Explode,
     /// The selected staves combined into chords on one.
@@ -201,6 +209,12 @@ pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
     }
     if alt && !ctrl && ('1'..='3').contains(&c) {
         return Some(ShowPanel(c as u8 - b'1'));
+    }
+    if ctrl && alt && ('1'..='4').contains(&c) {
+        return Some(MoveToVoice(c as u8 - b'0'));
+    }
+    if ctrl && alt && c == 's' {
+        return Some(SwapVoices(1, 2));
     }
     if ctrl {
         return Some(match (c, shift) {
@@ -325,5 +339,7 @@ mod tests {
         assert_eq!(map(&k("l"), Modifiers::CTRL, false), Some(Action::Lyrics(1)));
         assert_eq!(map(&k("k"), Modifiers::CTRL, false), Some(Action::Popover(PopoverKind::Chord)));
         assert_eq!(map(&k("x"), none, false), Some(Action::Flip));
+        assert_eq!(map(&k("2"), Modifiers::CTRL | Modifiers::ALT, false), Some(Action::MoveToVoice(2)));
+        assert_eq!(map(&k("s"), Modifiers::CTRL | Modifiers::ALT, false), Some(Action::SwapVoices(1, 2)));
     }
 }

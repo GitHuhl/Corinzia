@@ -27,6 +27,21 @@ const HIDDEN: Color = Color::from_rgb(0.62, 0.64, 0.7);
 const PLAYHEAD: Color = Color::from_rgb(0.16, 0.62, 0.36);
 const CARET: Color = Color::from_rgb(0.12, 0.47, 0.90);
 
+/// The colours of voices 1 to 4 on screen: blue, green, amber, magenta,
+/// each dark enough to read on the page and apart from the selection's
+/// orange.
+pub const VOICE_COLOURS: [Color; 4] = [
+    Color::from_rgb(0.08, 0.36, 0.82),
+    Color::from_rgb(0.05, 0.53, 0.24),
+    Color::from_rgb(0.66, 0.44, 0.0),
+    Color::from_rgb(0.72, 0.10, 0.56),
+];
+
+/// Voice `v` (1 to 4)'s colour.
+pub fn voice_colour(v: u8) -> Color {
+    VOICE_COLOURS[(v.clamp(1, 4) - 1) as usize]
+}
+
 /// Bravura glyph outlines as paths in staff spaces (y down), built once.
 fn glyph_path(codepoint: u32) -> Option<Path> {
     static CACHE: OnceLock<std::sync::Mutex<HashMap<u32, Option<Path>>>> = OnceLock::new();
@@ -378,6 +393,9 @@ pub struct Ghost {
 pub struct Caret {
     pub part: usize,
     pub quarter: f64,
+    /// The voice notes are written into (1 to 4): the caret's colour when
+    /// voices are coloured.
+    pub voice: Option<u8>,
 }
 
 /// A highlighted passage: parts `from..=to`, quarters `[start, end)`.
@@ -396,6 +414,9 @@ pub struct ScoreView<'a> {
     pub pan: Vector, // screen pixels
     /// Ids drawn in the selection colour (a note, or a passage's contents).
     pub selected: &'a std::collections::HashSet<u64>,
+    /// The voice (1 to 4) of each note, rest and chord by id, when notes
+    /// are coloured by voice; ids not in it are drawn in ink.
+    pub voices: Option<&'a HashMap<u64, u8>>,
     pub caret: Option<Caret>,
     pub highlight: Option<Highlight>,
     /// The playback position (written quarters) while playing, and the
@@ -577,7 +598,7 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
             frame.translate(self.pan);
             frame.scale(px);
             for (k, (page, origin)) in self.pages.iter().zip(&origins).enumerate() {
-                draw_page(frame, page, *origin, self.selected, px);
+                draw_page(frame, page, *origin, self.selected, self.voices, px);
                 if let (Some(h), true) = (self.highlight, self.active.contains(&k)) {
                     draw_highlight(frame, page, *origin, h);
                 }
@@ -600,7 +621,7 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
             }
             if let (Some(g), Some(h)) = (self.ghost, state.hover) {
                 if state.press.is_none() && state.panning.is_none() {
-                    draw_ghost(f, self.pages, &origins, &self.active, self.to_desk(h), g, px);
+                    draw_ghost(f, self.pages, &origins, &self.active, self.to_desk(h), g, self.caret.and_then(|c| c.voice), px);
                 }
             }
             if let Some(id) = self.slur {
@@ -650,9 +671,10 @@ pub fn ghost_spot(pages: &[DisplayList], origins: &[Vector], active: &std::ops::
 
 /// The note-input shadow: where a click at `desk` would write the note
 /// (the same grid snap as note input), with ledger lines and dots.
-fn draw_ghost(f: &mut Frame, pages: &[DisplayList], origins: &[Vector], active: &std::ops::Range<usize>, desk: Point, g: Ghost, px: f32) {
+#[allow(clippy::too_many_arguments)]
+fn draw_ghost(f: &mut Frame, pages: &[DisplayList], origins: &[Vector], active: &std::ops::Range<usize>, desk: Point, g: Ghost, voice: Option<u8>, px: f32) {
     let Some((Point { x, y }, top, step, line_width)) = ghost_spot(pages, origins, active, desk, g) else { return };
-    let color = Color { a: 0.45, ..CARET };
+    let color = Color { a: 0.45, ..voice.map_or(CARET, voice_colour) };
     let r = Item::Glyph { glyph: g.glyph, at: corinzia_layout::display::Point { x: 0.0, y: 0.0 }, scale: 1.0, id: 0 }.bounds(MusicFont::bravura());
     let w = r[2] - r[0];
     // Ledger lines above and below the staff.
@@ -734,11 +756,12 @@ fn caret_spot(page: &DisplayList, c: Caret) -> Option<(f32, f32)> {
 fn draw_caret(frame: &mut Frame, page: &DisplayList, origin: Vector, c: Caret, px: f32) {
     if let Some((x, top)) = caret_spot(page, c) {
         let x = origin.x + x - 0.6;
+        let colour = c.voice.map_or(CARET, voice_colour);
         let line = Path::line(Point::new(x, origin.y + top - 1.5), Point::new(x, origin.y + top + 5.5));
-        frame.stroke(&line, Stroke::default().with_width(0.28 * px).with_color(CARET));
+        frame.stroke(&line, Stroke::default().with_width(0.28 * px).with_color(colour));
         let tick = |y: f32| Path::line(Point::new(x - 0.5, y), Point::new(x + 0.5, y));
-        frame.stroke(&tick(origin.y + top - 1.5), Stroke::default().with_width(0.2 * px).with_color(CARET));
-        frame.stroke(&tick(origin.y + top + 5.5), Stroke::default().with_width(0.2 * px).with_color(CARET));
+        frame.stroke(&tick(origin.y + top - 1.5), Stroke::default().with_width(0.2 * px).with_color(colour));
+        frame.stroke(&tick(origin.y + top + 5.5), Stroke::default().with_width(0.2 * px).with_color(colour));
     }
 }
 
@@ -760,7 +783,7 @@ pub fn anchor(pages: &[DisplayList], origins: &[Vector], active: &std::ops::Rang
 
 /// `px`: pixels per staff space. iced transforms a path's points but not its
 /// stroke width, so stroke widths are given in pixels.
-fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &std::collections::HashSet<u64>, px: f32) {
+fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &std::collections::HashSet<u64>, voices: Option<&HashMap<u64, u8>>, px: f32) {
     frame.with_save(|f| {
         f.translate(origin);
         // Paper with a soft edge.
@@ -777,7 +800,11 @@ fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &s
         }
         for item in &page.items {
             let id = item.id();
-            let color = if id != 0 && selected.contains(&id) { SELECTED } else { INK };
+            let color = if id != 0 && selected.contains(&id) {
+                SELECTED
+            } else {
+                voices.and_then(|v| v.get(&id)).map_or(INK, |&v| voice_colour(v))
+            };
             match item {
                 Item::Glyph { glyph, at, scale, .. } => {
                     if let Some(p) = glyph_path(*glyph) {

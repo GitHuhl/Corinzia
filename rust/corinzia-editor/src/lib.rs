@@ -30,6 +30,7 @@ mod clipboard;
 mod page;
 mod chant;
 mod motifs;
+mod voices;
 
 
 /// A passage: staves `lane_from..=lane_to`, time `[from, to)`.

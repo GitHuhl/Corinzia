@@ -55,7 +55,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | MIDI step entry, chords | yes | yes | yes | yes | |
 | Real-time MIDI recording, quantised | yes (varies) | partly | — | no | The play-along listens, but does not record |
 | Insert mode (pushing music along) | yes | yes | — | partly | Overwrite only; Ctrl+B inserts a bar |
-| Voices (up to 4) | yes | yes | 4 | yes | |
+| Voices (up to 4) | yes | yes | 4 | yes | Coloured on screen; notes moved between voices (a chord's head alone too), voices swapped, upper voices' rests left out |
 | Tuplets, any ratio, nested | yes | yes | yes | yes | |
 | Grace notes (slashed, plain, groups) | yes | yes | yes | yes | |
 | Cross-staff notes and beams | yes | yes | yes | yes | |
@@ -85,9 +85,9 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Ornaments: trill, mordent, turn | yes | yes | yes | partly | Inverted turns and mordents, accidentals on ornaments missing |
 | Trill lines (wavy extension) | yes | yes | "tr~" in the ornament popover | yes | Played as a trill throughout; MusicXML `wavy-line` both ways |
 | Arpeggio (rolled chord) | yes | yes | yes | yes | Direction arrows missing |
-| Tremolos: one-note | yes | yes | three strokes | partly | One or two strokes not chosen |
-| Tremolos: two-note (between notes) | yes | yes | "trem2" | yes | Written at their combined value, three strokes between the stems; played as an alternation; MusicXML `tremolo` start/stop |
-| Glissando, portamento lines | yes | yes | "gliss" | yes | A straight line between the heads (no "gliss." text yet); the built-in instruments slide into the note by its beat; MusicXML `glissando`/`slide` |
+| Tremolos: one-note | yes | yes | three strokes | yes | One to four strokes ("trem/" … "trem////"); one or two play as measured eighths or sixteenths, three or more unmeasured; on whole notes over or under the head |
+| Tremolos: two-note (between notes) | yes | yes | "trem2" | yes | Written at their combined value, one to four strokes between the stems ("trem2/", "trem2//"); played as an alternation; MusicXML `tremolo` start/stop |
+| Glissando, portamento lines | yes | yes | "gliss" | yes | A straight or wavy ("gliss~") line between the heads (no "gliss." text along it yet); the built-in instruments slide into the note by its beat; MusicXML `glissando`/`slide` |
 | Slurs (nested, cross-voice, cross-staff), ties | yes | yes | yes | yes | LilyPond's shaping and placement |
 | Laissez vibrer ties | yes | yes | — | yes | Ornament popover "lv"; they ring on in playback |
 | Dynamics, hairpins, niente, sfz/fp family | yes | yes | yes | yes | |
@@ -199,11 +199,11 @@ Done: hidden empty staves, courtesy key and time signatures at system
 ends, courtesy accidentals after the barline (and restated after ties),
 common and cut time, the missing clefs, trill lines, glissandi and
 tremolos between two notes, laissez vibrer ties, dashed cresc./dim. and
-rit./accel. lines. Next:
+rit./accel. lines, tremolo stroke counts and wavy glissandi. Next:
 
 1. **Courtesy accidentals' finer points**: between octaves, in
    parentheses, by hand.
-2. **One- and two-stroke tremolos, "gliss." along its line, wavy glissandi.**
+2. **"gliss." along its line** (needs text drawn at an angle).
 3. **Measure repeats and slash notation** (orchestral, commercial and
    band parts).
 4. **Frames and headers/footers**: a title page, running headers, the

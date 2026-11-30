@@ -104,7 +104,7 @@ impl App {
         let ed = &self.editor;
         // Lanes to the staves they are engraved on (a part shows some).
         let staff_of = |lane: usize| self.score.staff_lanes.iter().position(|&l| l == lane);
-        let caret = ed.input_mode.then(|| staff_of(ed.caret_lane)).flatten().map(|s| Caret { part: s, quarter: quarters(ed.caret) });
+        let caret = ed.input_mode.then(|| staff_of(ed.caret_lane)).flatten().map(|s| Caret { part: s, quarter: quarters(ed.caret), voice: self.prefs.voice_colours.then_some(ed.voice) });
         let highlight = ed.range.and_then(|r| {
             let shown: Vec<usize> = (r.lane_from..=r.lane_to).filter_map(staff_of).collect();
             Some(Highlight { part_from: *shown.first()?, part_to: *shown.last()?, start: quarters(r.from), end: quarters(r.to) })
@@ -115,6 +115,7 @@ impl App {
             zoom: self.score.zoom,
             pan: self.score.pan,
             selected: &self.score.selected,
+            voices: self.prefs.voice_colours.then_some(&self.score.voices),
             caret,
             highlight,
             playhead: self.playback.playhead().and_then(|(id, q)| {
@@ -243,7 +244,7 @@ impl App {
             ("Motifs", self.score.panel == Panel::Motifs, Message::SetPanel(Panel::Motifs)),
         ]))
         .padding([10, 12]);
-        container(column![tabs, panels::panel(&self.editor, self.score.panel, self.score.all_movements).map(Message::Act)]).width(panels::WIDTH).height(Length::Fill).style(theme::panel).into()
+        container(column![tabs, panels::panel(&self.editor, self.score.panel, self.score.all_movements, self.prefs.voice_colours).map(Message::Act)]).width(panels::WIDTH).height(Length::Fill).style(theme::panel).into()
     }
 
     /// The score canvas, with the popover, the cards and the Export menu over it.

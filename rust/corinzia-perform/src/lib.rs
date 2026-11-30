@@ -76,7 +76,13 @@ pub struct FigureNote {
 /// A tremolo between two notes (or chords' heads) over `length`: the two
 /// pitches by turns in 32nds (fewer when short), the first first.
 pub fn tremolo_between(a: Pitch, b: Pitch, length: Frac) -> Vec<FigureNote> {
-    let unit = Frac::new(1, 32).min(length * Frac::new(1, 4));
+    tremolo_between_in(a, b, length, Frac::new(1, 32))
+}
+
+/// A tremolo between two pitches by turns in notes of `unit` (fewer when
+/// the length is short).
+pub fn tremolo_between_in(a: Pitch, b: Pitch, length: Frac, unit: Frac) -> Vec<FigureNote> {
+    let unit = unit.min(length * Frac::new(1, 4));
     let mut out = Vec::new();
     let mut at = Frac::ZERO;
     let mut first = true;
@@ -87,6 +93,30 @@ pub fn tremolo_between(a: Pitch, b: Pitch, length: Frac) -> Vec<FigureNote> {
         first = !first;
     }
     out
+}
+
+/// A measured tremolo on one note: the note repeated in notes of `unit`.
+pub fn repeated(main: Pitch, length: Frac, unit: Frac) -> Vec<FigureNote> {
+    let mut out = Vec::new();
+    let mut at = Frac::ZERO;
+    while at < length {
+        let len = unit.min(length - at);
+        out.push(FigureNote { offset: at, length: len, pitch: main });
+        at = at + len;
+    }
+    out
+}
+
+/// How many flags or beams a note of this length is written with (its
+/// value without dots: none for a quarter or longer).
+pub fn flags_of(duration: Frac) -> u8 {
+    let mut v = Frac::new(1, 4);
+    let mut flags = 0;
+    while duration < v && flags < 4 {
+        v = v * Frac::new(1, 2);
+        flags += 1;
+    }
+    flags
 }
 
 pub fn ornament_figure(main: Pitch, length: Frac, a: u16, key_fifths: i32) -> Vec<FigureNote> {
@@ -723,13 +753,21 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                             let rank = ev.heads.iter().filter(|o| o.pitch.midi_key() < h.pitch.midi_key()).count();
                             roll = (rank as f64 * 0.03).min((tempo.seconds_at(to_q(end)) - tempo.seconds_at(to_q(ev.start))) / 2.0);
                         }
+                        // Fewer than three strokes are measured: eighths,
+                        // sixteenths (a stroke and a flag each halve).
+                        let strokes = span::strokes(ev.spans);
                         let figure = match pair {
                             Some(j) => {
                                 let other = &evs[j].heads[hi.min(evs[j].heads.len() - 1)];
-                                tremolo_between(h.pitch, other.pitch, end - ev.start - steal)
+                                let unit = if strokes < 3 { span::tremolo_unit(strokes, flags_of(ev.duration + evs[j].duration)) } else { Frac::new(1, 32) };
+                                tremolo_between_in(h.pitch, other.pitch, end - ev.start - steal, unit)
                             }
+                            None if arts & art::TREMOLO != 0 && strokes < 3 => repeated(h.pitch, end - ev.start - steal, span::tremolo_unit(strokes, flags_of(ev.duration))),
                             None => ornament_figure(h.pitch, end - ev.start - steal, arts, key_at(ev.start)),
                         };
+                        // (The built-in strings bow an unmeasured tremolo as
+                        // one note; a measured one plays as written.)
+                        let arts = if strokes < 3 { arts & !art::TREMOLO } else { arts };
                         let n = figure.len();
                         // The sustain pedal (on any of the player's staves) held
                         // when the note is let go keeps it sounding until it lifts.

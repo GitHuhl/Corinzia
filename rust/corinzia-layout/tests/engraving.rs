@@ -1476,3 +1476,37 @@ fn let_ring_ties_cresc_in_words_and_rit_lines() {
     assert!(l.signposts.iter().any(|i| i.id() == corinzia_score::score::ids::tempo(2)), "its sign");
     preview("lv-cresc-rit", &l);
 }
+
+#[test]
+fn tremolo_strokes_whole_note_tremolos_and_wavy_glissandi() {
+    use corinzia_score::score::{art, span};
+    // g'4 (one stroke) g'4 (two) c'4 e'4 (a pair, two strokes) | c''1 (three, no stem) | g'2 (wavy gliss) c''2
+    let mut s = score(&[("treble", &["g'4 g'4 c'4 e'4 c''1 g'2 c''2"])], (4, 4), 0);
+    let evs = &mut s.parts[0].voices[0].events;
+    evs[0].art |= art::TREMOLO;
+    evs[0].spans |= span::strokes_bits(1);
+    evs[1].art |= art::TREMOLO;
+    evs[1].spans |= span::strokes_bits(2);
+    let pair_id = evs[2].id;
+    evs[2].spans |= span::TREM_PAIR | span::strokes_bits(2);
+    let whole_id = evs[4].id;
+    evs[4].art |= art::TREMOLO;
+    let gliss_id = evs[5].id;
+    evs[5].spans |= span::GLISS | span::WAVY;
+    let l = layout_line(&s, &Options::default());
+    assert_eq!(glyphs(&l, Glyph::Tremolo1).len(), 1);
+    assert_eq!(glyphs(&l, Glyph::Tremolo2).len(), 1);
+    let quads = l.items.iter().filter(|i| matches!(i, Item::Quad { id, .. } if *id == pair_id)).count();
+    assert_eq!(quads, 2, "two strokes between the pair");
+    // The whole note's strokes stand clear above its head (it sits high: below? it is C5, above the middle, so under it).
+    let font = corinzia_layout::font::Font::bravura();
+    let whole: Vec<[f32; 4]> = l.items.iter().filter(|i| matches!(i, Item::Glyph { glyph, id, .. } if *glyph == Glyph::Tremolo3.codepoint() && *id == whole_id)).map(|i| i.bounds(font)).collect();
+    let head: Vec<[f32; 4]> = l.items.iter().filter(|i| matches!(i, Item::Glyph { glyph, .. } if *glyph == Glyph::NoteheadWhole.codepoint())).map(|i| i.bounds(font)).collect();
+    assert_eq!(whole.len(), 1);
+    assert!(whole[0][1] >= head[0][3] - 0.01 || whole[0][3] <= head[0][1] + 0.01, "clear of the head: {whole:?} {head:?}");
+    // The wavy glissando: many short strokes, rising overall.
+    let segs: Vec<(f32, f32, f32, f32)> = l.items.iter().filter_map(|i| match i { Item::Line { from, to, id, .. } if *id == gliss_id => Some((from.x, from.y, to.x, to.y)), _ => None }).collect();
+    assert!(segs.len() >= 12, "{}", segs.len());
+    assert!(segs.last().unwrap().3 < segs[0].1, "rising");
+    preview("tremolo-strokes-wavy-gliss", &l);
+}

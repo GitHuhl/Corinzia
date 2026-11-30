@@ -19,6 +19,7 @@ pub mod select;
 pub mod staves;
 pub mod structure;
 pub mod tuplets;
+pub mod voices;
 
 pub use note_input::*;
 pub use structure::*;

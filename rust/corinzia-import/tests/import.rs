@@ -556,6 +556,32 @@ fn trill_lines_glissandi_and_tremolos_survive_a_round_trip() {
     check(&musicxml(out.as_bytes()).unwrap());
 }
 
+/// Tremolo strokes (on a note and between two) and wavy glissandi survive
+/// MusicXML both ways; a glissando without a line type is wavy.
+#[test]
+fn tremolo_strokes_and_wavy_glissandi_survive_a_round_trip() {
+    use corinzia_score::score::span;
+    let n = |step: &str, oct: u8, ty: &str, notations: &str| format!("<note><pitch><step>{step}</step><octave>{oct}</octave></pitch><duration>1</duration><voice>1</voice><type>{ty}</type><notations>{notations}</notations></note>");
+    let xml = format!(
+        r#"<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>V</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>{}{}{}{}</measure></part></score-partwise>"#,
+        n("C", 5, "quarter", r#"<ornaments><tremolo type="single">1</tremolo></ornaments>"#),
+        n("G", 4, "quarter", r#"<glissando type="start"/>"#),
+        n("C", 4, "half", r#"<glissando type="stop"/><ornaments><tremolo type="start">2</tremolo></ornaments>"#),
+        n("E", 4, "half", r#"<ornaments><tremolo type="stop">2</tremolo></ornaments>"#),
+    );
+    let check = |p: &Project| {
+        let evs = &p.movements[0].lanes[0].voices[0].events;
+        assert!(evs[0].articulations & art::TREMOLO != 0 && span::strokes(evs[0].spans) == 1);
+        assert!(evs[1].spans & span::GLISS != 0 && evs[1].spans & span::WAVY != 0);
+        assert!(evs[2].spans & span::TREM_PAIR != 0 && span::strokes(evs[2].spans) == 2);
+    };
+    let p = musicxml(xml.as_bytes()).unwrap();
+    check(&p);
+    let out = corinzia_perform::musicxml(&p, &p.movements[0]).unwrap();
+    assert!(out.contains(r#"<tremolo type="single">1</tremolo>"#) && out.contains(r#"line-type="wavy""#) && out.contains(r#"<tremolo type="start">2</tremolo>"#), "{out}");
+    check(&musicxml(out.as_bytes()).unwrap());
+}
+
 /// Let-ring ties, cresc. in words and rit. lines survive MusicXML both ways.
 #[test]
 fn let_ring_cresc_words_and_rit_survive_a_round_trip() {

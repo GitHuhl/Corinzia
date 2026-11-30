@@ -768,3 +768,62 @@ fn time_signatures_with_beam_groups() {
     assert_eq!(parse_time_grouped("C"), Some((4, 4, [0; 8])));
     assert_eq!(parse_time_grouped("7/8 2+x"), None);
 }
+
+#[test]
+fn notes_move_between_voices() {
+    use corinzia_edit::voices::*;
+    let mut ids = Ids(1);
+    let v1 = bar(&mut ids); // c'4 d'4 e'2
+    let bars = [Frac::ZERO, Frac::int(1)];
+    let d = v1[1].id;
+    // d' into an empty voice 2: a rest where it was, the note alone there.
+    let r = move_to_voice(&v1, &[], |e, _| e.id == d, true, false, &bars, &mut ids);
+    assert_eq!((r.moved, r.blocked), (1, 0));
+    assert!(contiguous(&r.from) && r.from[1].is_rest() && r.from[1].duration == f(1, 4));
+    assert_eq!(r.to.len(), 1);
+    assert_eq!((r.to[0].id, r.to[0].start), (d, f(1, 4)));
+    // And back: it joins nothing (a rest there) and voice 2's bar, empty, goes.
+    let back = move_to_voice(&r.to, &r.from, |_, _| true, false, true, &bars, &mut ids);
+    assert_eq!(back.moved, 1);
+    assert!(back.from.is_empty(), "voice 2 has nothing left: {:?}", back.from);
+    assert!(contiguous(&back.to) && back.to.iter().filter(|e| !e.is_rest()).count() == 3);
+    // Onto a note of the same rhythm: a chord.
+    let other = vec![make_event(&mut ids, f(1, 4), f(1, 4), &[p(5, 0, 4)], 0)];
+    let r = move_to_voice(&other, &v1, |_, _| true, false, true, &bars, &mut ids);
+    assert_eq!(r.moved, 1);
+    assert_eq!(r.to[1].heads.len(), 2);
+    assert_eq!(r.to[1].kind, EventKind::Chord);
+    // Onto a note of another rhythm: it stays.
+    let long = vec![make_event(&mut ids, f(1, 4), f(1, 2), &[p(5, 0, 4)], 0)];
+    let r = move_to_voice(&long, &v1, |_, _| true, false, true, &bars, &mut ids);
+    assert_eq!((r.moved, r.blocked), (0, 1));
+    // One head of a chord: it alone moves, the chord keeps the rest.
+    let chord = vec![make_event(&mut ids, Frac::ZERO, f(1, 1), &[p(0, 0, 4), p(4, 0, 4)], 0)];
+    let top = chord[0].heads[1].id;
+    let r = move_to_voice(&chord, &[], |_, h| h.id == top, true, false, &bars, &mut ids);
+    assert_eq!(r.moved, 1);
+    assert_eq!(r.from[0].heads.len(), 1);
+    assert_eq!(r.from[0].kind, EventKind::Note);
+    assert_eq!(r.to[0].heads[0].id, top);
+}
+
+#[test]
+fn voices_swap_over_a_passage() {
+    use corinzia_edit::voices::*;
+    let mut ids = Ids(1);
+    // Voice 1: c'4 d'4 e'2 | g'1; voice 2: a2 r2 in bar 1 only.
+    let mut v1 = bar(&mut ids);
+    v1.push(make_event(&mut ids, Frac::int(1), Frac::int(1), &[p(4, 0, 4)], 0));
+    let v2 = vec![make_event(&mut ids, Frac::ZERO, f(1, 2), &[p(5, 0, 3)], 0), make_event(&mut ids, f(1, 2), f(1, 2), &[], 0)];
+    let bars = [Frac::ZERO, Frac::int(1), Frac::int(2)];
+    let (a, b) = swap_passage(&v1, &v2, Frac::ZERO, Frac::int(1), true, false, &bars, &mut ids).unwrap();
+    assert!(contiguous(&a), "voice 1 stays whole: {a:?}");
+    assert_eq!(a[0].heads[0].pitch, p(5, 0, 3));
+    assert_eq!(a.last().unwrap().heads[0].pitch, p(4, 0, 4), "bar 2 untouched");
+    assert_eq!(b.iter().filter(|e| !e.is_rest()).count(), 3);
+    // A note crossing the passage's edge: refused.
+    assert!(swap_passage(&v1, &v2, Frac::ZERO, f(3, 4), true, false, &bars, &mut ids).is_none());
+    // Rests left out of an upper voice.
+    let quiet = remove_rests(&v2, Frac::ZERO, Frac::int(1)).unwrap();
+    assert_eq!(quiet.len(), 1);
+}

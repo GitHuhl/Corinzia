@@ -246,3 +246,54 @@ fn let_ring_cresc_in_words_and_rit_from_their_popovers() {
     assert!(t.iter().any(|x| x.ramp && x.text == "rit."), "{t:?}");
     assert!(t.iter().any(|x| x.mark_hidden && !x.ramp), "arriving at a hidden mark");
 }
+
+/// Tremolo strokes and wavy glissandi from the ornament popover; typing
+/// the same again takes the mark off, another style replaces it.
+#[test]
+fn tremolo_strokes_and_wavy_glissandi_from_the_ornament_popover() {
+    use corinzia_score::score::{art, span};
+    let mut e = Editor::new(demo::project());
+    let a = events(&e, 0, 0)[0].heads[0].id;
+    e.select(Some(a));
+    e.apply_popover(PopoverKind::Ornament, "trem/").unwrap();
+    let ev = &events(&e, 0, 0)[0];
+    assert!(ev.articulations & art::TREMOLO != 0 && span::strokes(ev.spans) == 1);
+    e.apply_popover(PopoverKind::Ornament, "trem//").unwrap();
+    assert_eq!(span::strokes(events(&e, 0, 0)[0].spans), 2, "replaced");
+    e.apply_popover(PopoverKind::Ornament, "trem//").unwrap();
+    assert!(events(&e, 0, 0)[0].articulations & art::TREMOLO == 0, "off again");
+    e.apply_popover(PopoverKind::Ornament, "gliss~").unwrap();
+    let s = events(&e, 0, 0)[0].spans;
+    assert!(s & span::GLISS != 0 && s & span::WAVY != 0);
+    e.apply_popover(PopoverKind::Ornament, "gliss").unwrap();
+    let s = events(&e, 0, 0)[0].spans;
+    assert!(s & span::GLISS != 0 && s & span::WAVY == 0, "made straight");
+    e.apply_popover(PopoverKind::Ornament, "trem2//").unwrap();
+    let s = events(&e, 0, 0)[0].spans;
+    assert!(s & span::TREM_PAIR != 0 && span::strokes(s) == 2);
+}
+
+/// The selected note moves to voice 2 (made for it) and back; a passage's
+/// voices swap; the score colours each note by its voice.
+#[test]
+fn notes_move_between_voices_and_are_coloured_by_them() {
+    let mut e = Editor::new(demo::project());
+    let first = events(&e, 0, 0)[0].clone();
+    let head = first.heads[0].id;
+    e.select(Some(head));
+    e.move_to_voice(2).unwrap();
+    let l = &e.movement().unwrap().lanes[0];
+    let v2 = l.voices.iter().find(|v| v.index == 2).expect("voice 2 made");
+    assert!(v2.events.iter().any(|x| x.heads.iter().any(|h| h.id == head)));
+    assert!(events(&e, 0, 0)[0].is_rest() || events(&e, 0, 0)[0].heads.iter().all(|h| h.id != head));
+    let colours = crate::app::voices_by_id(&e.project);
+    assert_eq!(colours.get(&head), Some(&2));
+    // Back to voice 1: voice 2 goes again.
+    e.select(Some(head));
+    e.move_to_voice(1).unwrap();
+    assert!(e.movement().unwrap().lanes[0].voices.iter().all(|v| v.index == 1));
+    assert_eq!(crate::app::voices_by_id(&e.project).get(&head), Some(&1));
+    // Nothing selected: refused.
+    e.select(None);
+    assert!(e.move_to_voice(2).is_err());
+}

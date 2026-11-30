@@ -13,6 +13,18 @@ the selected notes' durations (longer music overwrites what follows;
 shorter leaves rests), A–G change the pitch, `-` `=` `0` set flat, sharp or
 natural, Alt+←/→ move notes by the rhythmic grid chosen in the status
 bar (Alt+[ / Alt+] change it). Shift+M "pickup 1/4" adds an upbeat bar.
+
+**Voices.** A staff holds up to four voices, each in its own colour on
+screen (never in print): 1 blue, 2 green, 3 amber, 4 magenta. The caret,
+the note shadow and the voice buttons in the Notes panel take the colour
+of the voice you are writing into; V cycles it. Ctrl+Alt+1–4 moves the
+selected notes (a passage, the notes picked, or one note: a single head
+of a chord moves alone) into that voice, where they land at the same
+time over rests or join a chord of the same rhythm; where that voice has
+other notes they stay, and the status bar says so. Ctrl+Alt+S swaps
+voices 1 and 2 over a passage. The Notes panel's rest button leaves out
+the rests of voices 2–4 in a passage, so the voice is not written where
+it is silent. The ◐ button (or Preferences) turns the colours off.
 Shift+C also takes "8va", "8vb", "15ma", "loco"; Shift+P "ped" (and "*")
 puts a pedal under the selection. Shift+R also takes jumps: "segno", "coda", "to coda", "fine", "D.C. al
 Fine", "D.S. al Coda" (played back too). Shift+F types fingering ("1", or "1 3 5" for a chord); "up bow" and "down
@@ -24,9 +36,11 @@ tempo ("Allegro 132"; "rit." or "accel." over the selection draws the
 words and a dashed line to where the slower or faster tempo arrives),
 Shift+B barline (":|"), Shift+C clef, Shift+X /
 Shift+P expression or technique text, Shift+O ornaments ("tr~" a trill
-line over the selection, "gliss" a glissando to the next note, "trem2" a
-tremolo between two notes: with a passage selected, its notes two by
-two; "lv" let-ring ties that keep the notes sounding), Shift+R endings,
+line over the selection, "gliss" a glissando to the next note, "gliss~"
+a wavy one, "trem/", "trem//", "trem///" a tremolo of one, two or three
+strokes, "trem2" a tremolo between two notes (with a passage selected,
+its notes two by two; "trem2/" or "trem2//" for fewer strokes), "lv" let-ring ties that keep the notes sounding),
+Shift+R endings,
 Shift+A rehearsal mark; Ctrl+B inserts a bar. The time popover takes
 "C" and "C|" (or "cut") for common and cut time, written as the symbols;
 the clef popover takes treble, bass, alto and tenor, and also soprano,
@@ -365,7 +379,9 @@ the output), automation playback and saving plugin settings.
   louder and settle to the dynamic, as an *sfz* or *fp* does; tenuto
   starts gently; unslurred string notes alternate down-bows and up-bows
   (or follow the bowing marks); a wide slurred leap on a string slides;
-  a tremolo is one bowed note, not repeated notes.
+  a tremolo of three or more strokes is one bowed note, not repeated
+  notes; one or two strokes play as the eighths or sixteenths they
+  stand for.
 * **Phrasing:** the toolbar's Phrasing button (or `phrasing on|off`) plays
   the score as players shape it, after the KTH rules for music
   performance: each phrase swells and relaxes, the last bar slows like a

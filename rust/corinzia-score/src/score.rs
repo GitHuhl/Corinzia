@@ -522,5 +522,37 @@ pub mod span {
     /// A crescendo or diminuendo starting here written in words ("cresc.",
     /// "dim.") and a dashed line, not a hairpin.
     pub const TEXT_HAIRPIN: u16 = 1 << 9;
+    /// A tremolo's strokes (on one note, or between two): two bits, 0 for
+    /// three (the unmeasured default), else 1, 2 or 4. See `strokes`.
+    pub const STROKES: u16 = 0b11 << 10;
+    /// A glissando drawn as a wavy line.
+    pub const WAVY: u16 = 1 << 12;
+
+    /// How many strokes a tremolo on this note has (1 to 4).
+    pub fn strokes(spans: u16) -> u8 {
+        match (spans & STROKES) >> 10 {
+            0 => 3,
+            1 => 1,
+            2 => 2,
+            _ => 4,
+        }
+    }
+    /// The `STROKES` bits for `n` strokes (3 and anything else unknown: 0).
+    pub fn strokes_bits(n: u8) -> u16 {
+        (match n {
+            1 => 1,
+            2 => 2,
+            4 => 3,
+            _ => 0,
+        }) << 10
+    }
+    /// The length of one repeated note of a tremolo of `strokes` strokes on
+    /// a note whose written value has `flags` flags or beams (a pair counts
+    /// its combined value): an eighth per stroke and flag. Three or more
+    /// strokes are unmeasured: as fast as they go, written as 32nds.
+    pub fn tremolo_unit(strokes: u8, flags: u8) -> crate::frac::Frac {
+        let s = (strokes + flags).clamp(1, 5);
+        crate::frac::Frac::new(1, 4 << s)
+    }
 }
 
