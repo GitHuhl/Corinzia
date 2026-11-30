@@ -785,6 +785,17 @@ fn layout_from(v: &Value, d: Layout) -> Layout {
         header: v["header"].as_str().map(String::from).unwrap_or(d.header),
         footer: v["footer"].as_str().map(String::from).unwrap_or(d.footer),
         title_page: v["title_page"].as_bool().unwrap_or(d.title_page),
+        music_font: v["music_font"].as_str().map(String::from).unwrap_or(d.music_font),
+        text: {
+            let mut t = d.text;
+            for (k, st) in t.0.iter_mut().enumerate() {
+                let s = &v["text"][TEXT_KINDS[k]];
+                st.scale = s["scale"].as_f64().unwrap_or(st.scale);
+                st.italic = s["italic"].as_bool().unwrap_or(st.italic);
+                st.bold = s["bold"].as_bool().unwrap_or(st.bold);
+            }
+            t
+        },
     }
 }
 
@@ -796,6 +807,8 @@ fn layout_json(l: &Layout) -> Value {
         "bars_per_system": l.bars_per_system, "page_numbers": l.page_numbers, "condense": l.condense, "hide_empty": l.hide_empty,
         "bar_numbers": l.bar_numbers.code(), "bar_numbers_boxed": l.bar_numbers_boxed, "bar_numbers_below": l.bar_numbers_below,
         "header": l.header, "footer": l.footer, "title_page": l.title_page,
+        "music_font": l.music_font,
+        "text": TEXT_KINDS.iter().zip(l.text.0.iter()).map(|(k, s)| (k.to_string(), json!({"scale": s.scale, "italic": s.italic, "bold": s.bold}))).collect::<serde_json::Map<_, _>>(),
     })
 }
 

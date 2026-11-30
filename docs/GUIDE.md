@@ -344,7 +344,10 @@ the output), automation playback and saving plugin settings.
   bar numbers (none, each system, every 5 or 10 bars, every bar; boxed;
   under the staff), a running header (from page 2) and a footer (every
   page) with {title}, {movement}, {composer}, {part}, {page} and {pages}
-  filled in, and a title page of its own,
+  filled in, and a title page of its own; under "Font and text", the
+  music font (Bravura, Leland or Petaluma) and each kind of text's size,
+  italic and bold (title, credits, tempo, expression, technique, lyrics,
+  chord symbols, instrument names),
   for the full score and, separately, for the parts; and the page texts:
   subtitle, lyricist, arranger and copyright. The view and PDF export
   follow them. Enter puts a system break before the selected bar,

@@ -536,6 +536,32 @@ pub struct Layout {
     /// The title, composer and other credits on a page of their own, the
     /// music from the next.
     pub title_page: bool,
+    /// The music font: "Bravura", "Leland" or "Petaluma".
+    pub music_font: String,
+    /// Each kind of text's size and face.
+    pub text: TextStyles,
+}
+
+/// A kind of text's look: size (a factor of its default), italic, bold.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextStyle {
+    pub scale: f64,
+    pub italic: bool,
+    pub bold: bool,
+}
+
+/// The kinds of text with a style of their own, in the order shown.
+pub const TEXT_KINDS: [&str; 8] = ["Title", "Credits", "Tempo", "Expression", "Technique", "Lyrics", "Chord symbols", "Instrument names"];
+
+/// Text styles by kind (in `TEXT_KINDS` order).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextStyles(pub [TextStyle; 8]);
+
+impl Default for TextStyles {
+    fn default() -> Self {
+        let s = |italic, bold| TextStyle { scale: 1.0, italic, bold };
+        TextStyles([s(false, true), s(false, false), s(false, true), s(true, false), s(false, false), s(false, false), s(false, false), s(false, false)])
+    }
 }
 
 /// Which bars carry their number.
@@ -573,7 +599,7 @@ impl BarNumbering {
 impl Default for Layout {
     /// A4 with an 18 pt staff, as LilyPond's default.
     fn default() -> Self {
-        Layout { page_width_mm: 210.0, page_height_mm: 297.0, landscape: false, staff_mm: 6.35, margin_y_mm: 12.7, margin_x_mm: 12.7, spacing: 1.0, staff_distance: 9.0, system_gap: 1.0, bars_per_system: 0, page_numbers: true, condense: false, hide_empty: false, bar_numbers: BarNumbering::Systems, bar_numbers_boxed: false, bar_numbers_below: false, header: "{part}".into(), footer: String::new(), title_page: false }
+        Layout { page_width_mm: 210.0, page_height_mm: 297.0, landscape: false, staff_mm: 6.35, margin_y_mm: 12.7, margin_x_mm: 12.7, spacing: 1.0, staff_distance: 9.0, system_gap: 1.0, bars_per_system: 0, page_numbers: true, condense: false, hide_empty: false, bar_numbers: BarNumbering::Systems, bar_numbers_boxed: false, bar_numbers_below: false, header: "{part}".into(), footer: String::new(), title_page: false, music_font: "Bravura".into(), text: TextStyles::default() }
     }
 }
 

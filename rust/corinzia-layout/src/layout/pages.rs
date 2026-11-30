@@ -265,7 +265,12 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     // The header, as LilyPond sets it: the title centred and bold, the
     // movement as a subtitle, the composer flush right below them.
     let (title, subtitle) = if score.work_title.is_empty() { (&score.title, None) } else { (&score.work_title, Some(&score.title).filter(|t| !t.is_empty())) };
-    let text = |s: &str, x: f32, y: f32, size: f32, bold: bool, anchor: u8, id: u64| Item::Text { text: s.to_string(), at: pt(x, y), size, italic: false, bold, anchor, id, angle: 0.0 };
+    // (Title and credits in their styles.)
+    let (ts, cs) = (opt.text.title, opt.text.credits);
+    let text = |s: &str, x: f32, y: f32, size: f32, bold: bool, anchor: u8, id: u64| {
+        let st = if bold { ts } else { cs };
+        Item::Text { text: s.to_string(), at: pt(x, y), size: size * st.scale, italic: st.italic, bold: st.bold, anchor, id, angle: 0.0 }
+    };
     let title_id = if score.work_title.is_empty() { ids::MOVEMENT_TITLE } else { ids::PROJECT_TITLE };
     // A title page: the credits a third of the way down a page of their own.
     let title_page = page.title_page && !title.is_empty() && page.first_page == 1;
@@ -273,16 +278,16 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
         y = page.height * 0.3;
     }
     if !title.is_empty() {
-        cur.items.push(text(title, page.width / 2.0, y + 3.0, 3.2, true, 1, title_id));
-        y += 5.0;
+        cur.items.push(text(title, page.width / 2.0, y + 3.0 * ts.scale, 3.2, true, 1, title_id));
+        y += 5.0 * ts.scale;
         // The work's subtitle (first movement only), then the movement's.
         if !score.subtitle.is_empty() && page.first_page == 1 {
-            cur.items.push(text(&score.subtitle, page.width / 2.0, y + 2.0, 2.4, false, 1, ids::SUBTITLE));
-            y += 3.5;
+            cur.items.push(text(&score.subtitle, page.width / 2.0, y + 2.0 * cs.scale, 2.4, false, 1, ids::SUBTITLE));
+            y += 3.5 * cs.scale;
         }
         if let Some(sub) = subtitle {
-            cur.items.push(text(sub, page.width / 2.0, y + 2.0, 2.4, false, 1, ids::MOVEMENT_TITLE));
-            y += 3.5;
+            cur.items.push(text(sub, page.width / 2.0, y + 2.0 * cs.scale, 2.4, false, 1, ids::MOVEMENT_TITLE));
+            y += 3.5 * cs.scale;
         }
         // Flush left: a part's instrument, the lyricist; flush right: the
         // composer, the arranger.
@@ -295,7 +300,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
             if let Some((t, id)) = right.get(row) {
                 cur.items.push(text(t, page.width - page.margin_x, y + 1.6, 2.0, false, 2, *id));
             }
-            y += 2.5;
+            y += 2.5 * cs.scale;
         }
         y += 2.0;
     }

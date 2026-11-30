@@ -90,7 +90,8 @@ pub fn glyph_source(glyph: u32) -> (&'static [u8], Option<char>) {
     if glyph & BYZ != 0 {
         (BYZ_FONT_DATA, char::from_u32(glyph & !BYZ))
     } else {
-        (crate::font::FONT_DATA, char::from_u32(glyph))
+        let f = crate::font::MusicFont::of_code(glyph);
+        (f.data(), char::from_u32(glyph & !crate::font::FONT_FLAGS))
     }
 }
 

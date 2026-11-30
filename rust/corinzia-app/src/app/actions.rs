@@ -352,6 +352,7 @@ impl App {
             Action::Layout => {
                 let p = &ed.project;
                 self.dialogs.layout = Some(LayoutDialog {
+                    styles: false,
                     parts: self.score.part.is_some(),
                     fields: [LayoutFields::of(&p.layout), LayoutFields::of(&p.part_layout)],
                     texts: [p.subtitle.clone(), p.lyricist.clone(), p.arranger.clone(), p.copyright.clone()],

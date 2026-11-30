@@ -89,7 +89,8 @@ impl<'a> Engraver<'a> {
             if self.opt.names && !name.is_empty() && !second {
                 let y = if braced { (top + self.top(pi + 1) + 4.0) / 2.0 + 0.7 } else { top + 2.7 };
                 let x = self.left - decoration_width(self.score) - 1.0;
-                self.push(Item::Text { text: name, at: pt(x, y), size: NAME_SIZE, italic: false, bold: false, anchor: 2, id: 0, angle: 0.0 });
+                let st = self.opt.text.names;
+                self.push(Item::Text { text: name, at: pt(x, y), size: NAME_SIZE * st.scale, italic: st.italic, bold: st.bold, anchor: 2, id: 0, angle: 0.0 });
             }
             if braced {
                 let bottom = self.top(pi + 1) + 4.0;

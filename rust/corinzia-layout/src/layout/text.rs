@@ -193,13 +193,15 @@ impl<'a> Engraver<'a> {
             let cued = |id: u64| part.lines.iter().any(|l| l.kind == LineKind::Cue && l.id == id);
             for t in part.texts.iter().filter(|t| t.technique == above && t.at >= self.range.0 && t.at < self.range.1 && !cued(t.id)) {
                 let x = self.col_x(t.at);
-                let w = text_width(&t.text, TEXT_SIZE, false);
+                let st = if above { self.opt.text.technique } else { self.opt.text.expression };
+                let size = TEXT_SIZE * st.scale;
+                let w = text_width(&t.text, size, st.bold);
                 let y = if above {
-                    self.sky[pi].top_over(x, x + w) - 0.4 - 0.22 * TEXT_SIZE
+                    self.sky[pi].top_over(x, x + w) - 0.4 - 0.22 * size
                 } else {
-                    self.sky[pi].bottom_over(x, x + w) + 0.4 + 0.72 * TEXT_SIZE
+                    self.sky[pi].bottom_over(x, x + w) + 0.4 + 0.72 * size
                 };
-                let item = Item::Text { text: t.text.clone(), at: pt(x, y), size: TEXT_SIZE, italic: !above, bold: false, anchor: 0, id: t.id, angle: 0.0 };
+                let item = Item::Text { text: t.text.clone(), at: pt(x, y), size, italic: st.italic, bold: st.bold, anchor: 0, id: t.id, angle: 0.0 };
                 let r = item.bounds(self.font);
                 self.sky[pi].add(r);
                 self.out.items.push(item);
@@ -224,7 +226,7 @@ impl<'a> Engraver<'a> {
                 for run in r {
                     let w = self.chord_run_width(&run);
                     let item = match run {
-                        ChordRun::Text(t) => Item::Text { text: t, at: pt(x, y), size: CHORD_SIZE, italic: false, bold: false, anchor: 0, id, angle: 0.0 },
+                        ChordRun::Text(t) => Item::Text { text: t, at: pt(x, y), size: CHORD_SIZE * self.opt.text.chords.scale, italic: self.opt.text.chords.italic, bold: self.opt.text.chords.bold, anchor: 0, id, angle: 0.0 },
                         ChordRun::Glyph(g, centre) => {
                             // The glyph's box centred `centre` above the baseline.
                             let b = self.font.bbox(g);
@@ -257,19 +259,20 @@ impl<'a> Engraver<'a> {
             let base = (self.sky[pi].bottom_over(x0, x1) + 0.8 + 0.75 * LYRIC_SIZE).max(self.top(pi) + 4.0 + 2.6);
             let mut boxes = Vec::new();
             for v in 1..=verses {
-                let y = base + (v - 1) as f32 * LYRIC_SIZE * 1.2;
+                let y = base + (v - 1) as f32 * LYRIC_SIZE * self.opt.text.lyrics.scale * 1.2;
                 let mut syl: Vec<(usize, corinzia_score::score::Lyric)> = idx.iter().filter_map(|&i| self.notes[i].lyrics.iter().find(|l| l.verse == v).map(|l| (i, l.clone()))).collect();
                 syl.sort_by(|a, b| (self.notes[a.0].voice, self.notes[a.0].start).cmp(&(self.notes[b.0].voice, self.notes[b.0].start)));
                 for (k, (i, l)) in syl.iter().enumerate() {
                     let n = &self.notes[*i];
                     let cx = n.x + HEAD_W / 2.0;
-                    let w = text_width(&l.text, LYRIC_SIZE, false);
+                    let st = self.opt.text.lyrics;
+                    let w = text_width(&l.text, LYRIC_SIZE * st.scale, st.bold);
                     let right = cx + w / 2.0;
-                    let item = Item::Text { text: l.text.clone(), at: pt(cx, y), size: LYRIC_SIZE, italic: false, bold: false, anchor: 1, id: ids::lyric(n.id, l.verse), angle: 0.0 };
+                    let item = Item::Text { text: l.text.clone(), at: pt(cx, y), size: LYRIC_SIZE * st.scale, italic: st.italic, bold: st.bold, anchor: 1, id: ids::lyric(n.id, l.verse), angle: 0.0 };
                     boxes.push(item.bounds(self.font));
                     self.out.items.push(item);
                     let next = syl.get(k + 1).filter(|(j, _)| self.notes[*j].voice == n.voice);
-                    let next_left = next.map(|(j, nl)| self.notes[*j].x + HEAD_W / 2.0 - text_width(&nl.text, LYRIC_SIZE, false) / 2.0);
+                    let next_left = next.map(|(j, nl)| self.notes[*j].x + HEAD_W / 2.0 - text_width(&nl.text, LYRIC_SIZE * self.opt.text.lyrics.scale, self.opt.text.lyrics.bold) / 2.0);
                     if l.hyphen {
                         // Centred in the gap; at the end of the system when the word goes on in the next one.
                         let hx = match next_left {
@@ -427,8 +430,9 @@ impl<'a> Engraver<'a> {
             let total = text_width(&words, TEMPO_SIZE, true) + text_width(&open, TEMPO_SIZE, false) + 1.0 + text_width(&tail, TEMPO_SIZE, false);
             let y = (self.sky[0].top_over(x, x + total) - 0.6).min(self.top(0) - 2.0);
             if !words.is_empty() {
-                let item = Item::Text { text: words.clone(), at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: true, anchor: 0, id: t.id, angle: 0.0 };
-                x += text_width(&words, TEMPO_SIZE, true);
+                let st = self.opt.text.tempo;
+                let item = Item::Text { text: words.clone(), at: pt(x, y), size: TEMPO_SIZE * st.scale, italic: st.italic, bold: st.bold, anchor: 0, id: t.id, angle: 0.0 };
+                x += text_width(&words, TEMPO_SIZE * st.scale, st.bold);
                 self.place(0, item);
                 let item = Item::Text { text: open.clone(), at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: false, anchor: 0, id: t.id, angle: 0.0 };
                 x += text_width(&open, TEMPO_SIZE, false) + 0.35;

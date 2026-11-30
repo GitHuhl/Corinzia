@@ -59,10 +59,60 @@ pub struct Options {
     pub hide_empty: bool,
     /// Which bars are numbered, and how.
     pub bar_numbers: BarNumberStyle,
+    /// The music font.
+    pub music_font: crate::font::MusicFont,
+    /// Sizes and faces of each kind of text.
+    pub text: TextStyles,
+}
+
+/// A kind of text's look: its size (a factor of the default), italic,
+/// bold.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextStyle {
+    pub scale: f32,
+    pub italic: bool,
+    pub bold: bool,
+}
+
+impl TextStyle {
+    const fn new(italic: bool, bold: bool) -> TextStyle {
+        TextStyle { scale: 1.0, italic, bold }
+    }
+}
+
+/// The text styles of a layout, by kind of text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextStyles {
+    pub title: TextStyle,
+    /// Subtitle, composer, lyricist, arranger.
+    pub credits: TextStyle,
+    /// A tempo mark's words (its metronome mark follows their size).
+    pub tempo: TextStyle,
+    pub expression: TextStyle,
+    pub technique: TextStyle,
+    pub lyrics: TextStyle,
+    pub chords: TextStyle,
+    /// Instrument names left of the staves.
+    pub names: TextStyle,
+}
+
+impl Default for TextStyles {
+    fn default() -> Self {
+        TextStyles {
+            title: TextStyle::new(false, true),
+            credits: TextStyle::new(false, false),
+            tempo: TextStyle::new(false, true),
+            expression: TextStyle::new(true, false),
+            technique: TextStyle::new(false, false),
+            lyrics: TextStyle::new(false, false),
+            chords: TextStyle::new(false, false),
+            names: TextStyle::new(false, false),
+        }
+    }
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { staff_distance: 9.0, margin: 1.0, names: true, multirest: false, spacing: 1.0, hide_empty: false, bar_numbers: BarNumberStyle::default() }
+        Options { staff_distance: 9.0, margin: 1.0, names: true, multirest: false, spacing: 1.0, hide_empty: false, bar_numbers: BarNumberStyle::default(), music_font: crate::font::MusicFont::Bravura, text: TextStyles::default() }
     }
 }
 
@@ -297,7 +347,7 @@ impl<'a> Engraver<'a> {
             ms.last().map(|m| m.start + m.len).unwrap_or(Frac::ZERO),
         );
         let name = |p: &Part| if first_system || p.abbr.is_empty() { p.name.clone() } else { p.abbr.clone() };
-        let names_w = if opt.names { score.parts.iter().map(|p| text_width(&name(p), NAME_SIZE, false)).fold(0.0f32, f32::max) } else { 0.0 };
+        let names_w = if opt.names { score.parts.iter().map(|p| text_width(&name(p), NAME_SIZE * opt.text.names.scale, opt.text.names.bold)).fold(0.0f32, f32::max) } else { 0.0 };
         let left = opt.margin + if names_w > 0.0 { names_w + 1.5 } else { 0.0 } + decoration_width(score);
         let mut clef_changes: Vec<(usize, Frac, String)> = score
             .parts
@@ -308,7 +358,7 @@ impl<'a> Engraver<'a> {
         clef_changes.sort_by_key(|a| a.1);
         Engraver {
             score,
-            font: Font::bravura(),
+            font: Font::get(opt.music_font),
             opt: opt.clone(),
             ms,
             notes,
@@ -369,6 +419,9 @@ impl<'a> Engraver<'a> {
                 st.part = self.orig.get(st.part).copied().unwrap_or(st.part);
             }
         }
+        // Glyphs the chosen music font has are drawn in it.
+        self.font.mark(&mut self.out.items);
+        self.font.mark(&mut self.out.signposts);
         (self.out, self.sky)
     }
 

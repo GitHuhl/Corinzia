@@ -9,6 +9,8 @@ use iced::{Element, Length};
 /// and the page texts.
 pub(crate) struct LayoutDialog {
     pub(crate) parts: bool,
+    /// Showing the music font and text styles (else the page).
+    pub(crate) styles: bool,
     pub(crate) fields: [LayoutFields; 2], // score, parts
     pub(crate) texts: [String; 4],        // subtitle, lyricist, arranger, copyright
     pub(crate) error: Option<String>,
@@ -36,6 +38,9 @@ pub(crate) struct LayoutFields {
     pub(crate) header: String,
     pub(crate) footer: String,
     pub(crate) title_page: bool,
+    pub(crate) music_font: String,
+    /// Each kind of text: size (percent, as typed), italic, bold.
+    pub(crate) styles: [(String, bool, bool); 8],
 }
 
 /// The bar-number choices: (label, setting).
@@ -75,6 +80,8 @@ impl LayoutFields {
             header: l.header.clone(),
             footer: l.footer.clone(),
             title_page: l.title_page,
+            music_font: l.music_font.clone(),
+            styles: l.text.0.map(|s| (n(s.scale * 100.0), s.italic, s.bold)),
         }
     }
 
@@ -103,6 +110,14 @@ impl LayoutFields {
             header: self.header.clone(),
             footer: self.footer.clone(),
             title_page: self.title_page,
+            music_font: self.music_font.clone(),
+            text: {
+                let mut t = corinzia_model::TextStyles::default();
+                for (k, (pct, italic, bold)) in self.styles.iter().enumerate() {
+                    t.0[k] = corinzia_model::TextStyle { scale: num(pct, &format!("{} size (%)", corinzia_model::TEXT_KINDS[k]), 40.0, 300.0)? / 100.0, italic: *italic, bold: *bold };
+                }
+                t
+            },
         })
     }
 }
@@ -122,6 +137,12 @@ pub(crate) enum LayoutMsg {
     Header(String),
     Footer(String),
     TitlePage(bool),
+    MusicFont(String),
+    StyleSize(usize, String),
+    StyleItalic(usize, bool),
+    StyleBold(usize, bool),
+    /// The text styles shown, or the page settings.
+    ShowStyles(bool),
     Text(usize, String),
     Defaults,
     Apply,
@@ -158,8 +179,34 @@ pub(crate) fn layout_card(d: &LayoutDialog) -> Element<'_, Message> {
         row![text(*label).size(12).style(theme::dim).width(80), text_input("", &d.texts[i]).on_input(move |v| lm(LayoutMsg::Text(i, v))).on_submit(lm(LayoutMsg::Apply)).padding(5).size(14)].spacing(8).align_y(iced::Alignment::Center).into()
     }))
     .spacing(6);
-    let mut card = column![
-        row![text("Layout").size(18).font(bold), panels::spacer(), segmented(vec![("Score", !d.parts, lm(LayoutMsg::Tab(false))), ("Parts", d.parts, lm(LayoutMsg::Tab(true)))])].align_y(iced::Alignment::Center),
+    let header = row![
+        text("Layout").size(18).font(bold),
+        panels::spacer(),
+        segmented(vec![("Page", !d.styles, lm(LayoutMsg::ShowStyles(false))), ("Font and text", d.styles, lm(LayoutMsg::ShowStyles(true)))]),
+        segmented(vec![("Score", !d.parts, lm(LayoutMsg::Tab(false))), ("Parts", d.parts, lm(LayoutMsg::Tab(true)))])
+    ]
+    .spacing(10)
+    .align_y(iced::Alignment::Center);
+    let mut card = column![header].spacing(10).width(600);
+    if d.styles {
+        let fonts: Vec<String> = corinzia_layout::font::MusicFont::ALL.iter().map(|f| f.name().to_string()).collect();
+        card = card.push(column![text("Music font").size(12).style(theme::dim), iced::widget::pick_list(fonts, Some(f.music_font.clone()), |s| Message::Layout(LayoutMsg::MusicFont(s))).text_size(13).padding([5, 9]).width(Length::Fill)].spacing(3));
+        card = card.push(text("Text: size (% of the default), italic, bold").size(12).style(theme::dim));
+        for (k, kind) in corinzia_model::TEXT_KINDS.iter().enumerate() {
+            let (pct, italic, bold) = &f.styles[k];
+            card = card.push(
+                row![
+                    text(*kind).size(13).width(150),
+                    text_input("100", pct).on_input(move |v| lm(LayoutMsg::StyleSize(k, v))).on_submit(lm(LayoutMsg::Apply)).padding(5).size(14).width(80),
+                    toggle("Italic", *italic, LayoutMsg::StyleItalic(k, !*italic)),
+                    toggle("Bold", *bold, LayoutMsg::StyleBold(k, !*bold)),
+                ]
+                .spacing(8)
+                .align_y(iced::Alignment::Center),
+            );
+        }
+    } else {
+        card = card.push(column![
         row![column![text("Page").size(12).style(theme::dim), size].spacing(3).width(Length::Fill), field("Width (mm)", &f.width, LayoutField::Width), field("Height (mm)", &f.height, LayoutField::Height)].spacing(10),
         row![toggle("Portrait", !f.landscape, LayoutMsg::Landscape(false)), toggle("Landscape", f.landscape, LayoutMsg::Landscape(true)), panels::spacer(), toggle("Page numbers", f.page_numbers, LayoutMsg::PageNumbers(!f.page_numbers)), { let e: iced::Element<'_, Message> = if d.parts { panels::spacer().into() } else { row![toggle("Condense", f.condense, LayoutMsg::Condense(!f.condense)), toggle("Hide empty staves", f.hide_empty, LayoutMsg::HideEmpty(!f.hide_empty))].spacing(6).into() }; e }].spacing(6),
         row![field("Staff size (mm)", &f.staff, LayoutField::Staff), field("Margins top/bottom (mm)", &f.margin_y, LayoutField::MarginY), field("Margins sides (mm)", &f.margin_x, LayoutField::MarginX)].spacing(10),
@@ -185,10 +232,10 @@ pub(crate) fn layout_card(d: &LayoutDialog) -> Element<'_, Message> {
         text("In the header and footer: {title}, {movement}, {composer}, {part}, {page}, {pages}.").size(11).style(theme::dim),
         text("Breaks: Enter puts a system break before the selected bar, Ctrl+Enter a page break (in the part shown, or the full score).").size(11).style(theme::dim),
         text("Page texts").size(12).style(theme::dim),
-        text_fields,
-    ]
-    .spacing(10)
-    .width(600);
+        text_fields
+        ]
+        .spacing(10));
+    }
     if let Some(e) = &d.error {
         card = card.push(text(e).size(12).style(theme::danger));
     }
@@ -248,6 +295,11 @@ impl App {
             LayoutMsg::Header(t) => f.header = t,
             LayoutMsg::Footer(t) => f.footer = t,
             LayoutMsg::TitlePage(on) => f.title_page = on,
+            LayoutMsg::MusicFont(name) => f.music_font = name,
+            LayoutMsg::StyleSize(k, v) => f.styles[k].0 = v,
+            LayoutMsg::StyleItalic(k, on) => f.styles[k].1 = on,
+            LayoutMsg::StyleBold(k, on) => f.styles[k].2 = on,
+            LayoutMsg::ShowStyles(on) => d.styles = on,
             LayoutMsg::Text(i, v) => d.texts[i] = v,
             LayoutMsg::Defaults => *f = LayoutFields::of(&if d.parts { corinzia_model::Layout::parts() } else { corinzia_model::Layout::default() }),
             LayoutMsg::Cancel => self.dialogs.layout = None,

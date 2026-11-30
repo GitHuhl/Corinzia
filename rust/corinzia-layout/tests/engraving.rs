@@ -1610,3 +1610,48 @@ fn text_and_picture_frames_and_blank_pages_between_systems() {
         assert!(text.contains("/Im0") && text.contains("/XObject") && text.contains("/Image"), "an image XObject");
     }
 }
+
+#[test]
+fn music_fonts_draw_their_own_glyphs_and_fall_back_to_bravura() {
+    use corinzia_layout::font::{MusicFont, FONT_FLAGS};
+    let s = score(&[("treble", &["c''4-. d''8( e'') fis''4 r4 g'2 a'4. b'8"]), ("bass", &["c1 g,2 r2"])], (4, 4), 2);
+    for f in MusicFont::ALL {
+        let opt = Options { music_font: f, ..Options::default() };
+        let l = layout_line(&s, &opt);
+        let codes: Vec<u32> = l.items.iter().filter_map(|i| match i { Item::Glyph { glyph, .. } => Some(*glyph), _ => None }).collect();
+        assert!(!codes.is_empty());
+        let marked = codes.iter().filter(|c| *c & FONT_FLAGS == f.flag() && f.flag() != 0).count();
+        if f == MusicFont::Bravura {
+            assert!(codes.iter().all(|c| c & FONT_FLAGS == 0));
+        } else {
+            assert!(marked * 10 >= codes.len() * 9, "{f:?}: most glyphs its own ({marked} of {})", codes.len());
+        }
+        // Boxes come from the font drawn with: a notehead's box is that font's.
+        let head = Glyph::NoteheadBlack.codepoint() | if f == MusicFont::Bravura { 0 } else { f.flag() };
+        let b = corinzia_layout::font::Font::bravura().bbox_of(head);
+        assert!(b.ne.0 > 0.9 && b.ne.0 < 1.6, "{f:?} {b:?}");
+        preview(&format!("font-{}", f.name().to_lowercase()), &l);
+    }
+    // Petaluma's notehead differs from Bravura's.
+    let (br, pe) = (corinzia_layout::font::Font::get(MusicFont::Bravura), corinzia_layout::font::Font::get(MusicFont::Petaluma));
+    assert_ne!(br.bbox(Glyph::GClef).ne, pe.bbox(Glyph::GClef).ne);
+}
+
+#[test]
+fn text_styles_set_each_kind_of_texts_size_and_face() {
+    use corinzia_layout::layout::{TextStyle, TextStyles};
+    use corinzia_score::score::Text;
+    use corinzia_score::Frac;
+    let mut s = score(&[("treble", &["c''1"])], (4, 4), 0);
+    s.parts[0].texts.push(Text { id: 900, at: Frac::ZERO, text: "dolce".into(), technique: false });
+    s.parts[0].texts.push(Text { id: 901, at: Frac::ZERO, text: "pizz.".into(), technique: true });
+    let find = |l: &corinzia_layout::DisplayList, id: u64| l.items.iter().find_map(|i| match i { Item::Text { size, italic, bold, id: t, .. } if *t == id => Some((*size, *italic, *bold)), _ => None }).unwrap();
+    let plain = layout_line(&s, &Options::default());
+    let (size, italic, bold) = find(&plain, 900);
+    assert!(italic && !bold, "expression: italic by default");
+    assert!(!find(&plain, 901).1, "technique: upright");
+    let text = TextStyles { expression: TextStyle { scale: 1.5, italic: false, bold: true }, ..TextStyles::default() };
+    let styled = layout_line(&s, &Options { text, ..Options::default() });
+    let (size2, italic2, bold2) = find(&styled, 900);
+    assert!((size2 - size * 1.5).abs() < 1e-4 && !italic2 && bold2);
+}

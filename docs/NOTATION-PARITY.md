@@ -25,8 +25,8 @@ publication quality for the notation it has, and its playback, mixing,
 scripting and the play-along go beyond the others. What keeps it from
 publishing is breadth: a number of everyday elements are missing
 (figured bass, Roman numerals, diagrams) and
-the house-style controls are few (one music font, fixed text styles, one
-staff size per layout). (Hidden empty staves, courtesy signatures and
+the house-style controls are still short of the others' (one staff size
+per layout, no saved house styles). (Hidden empty staves, courtesy signatures and
 accidentals, common and cut time and the full set of clefs are now in.) The priority list is at the end.
 
 ## Score setup and instruments
@@ -161,8 +161,8 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 
 | Feature | Professional editors | MuseScore 4 | Corinzia | Status | Notes |
 |---|---|---|---|---|---|
-| Music fonts (several SMuFL fonts) | yes | yes | Bravura only | partly | |
-| Text styles (font, size, weight per kind of text) | yes | yes | fixed | no | |
+| Music fonts (several SMuFL fonts) | yes | yes | Bravura, Leland, Petaluma | yes | Layout → Font and text, for the score and the parts; glyphs Leland lacks come from Bravura |
+| Text styles (font, size, weight per kind of text) | yes | yes | size, italic, bold for eight kinds | partly | Title, credits, tempo, expression, technique, lyrics, chord symbols, instrument names; one text typeface |
 | Engraving options (thicknesses, gaps, distances) | yes | yes | from the font's metadata | partly | Not editable |
 | Saved house styles shared between scores | yes | yes | — | no | |
 
@@ -202,13 +202,12 @@ tremolos between two notes, laissez vibrer ties, dashed cresc./dim. and
 rit./accel. lines, tremolo stroke counts and wavy glissandi, "gliss."
 along its line, measure repeats and slash notation, a title page,
 running headers and footers, bar-number options, and text, picture and
-blank-page frames. Next:
+blank-page frames, music fonts (Leland, Petaluma) and text styles. Next:
 
 1. **Courtesy accidentals' finer points**: between octaves, in
    parentheses, by hand.
 2. **Manual offsets** for any element, saved with the score.
-3. **House style**: text styles, a second music font, saved styles; small
-   staves and ossias.
+3. **House style**: saved styles; small staves and ossias.
 4. **Figured bass, Roman numerals (engraved), fretboard and harp
     diagrams**; **SVG/PNG export**; **MIDI import**.
 
