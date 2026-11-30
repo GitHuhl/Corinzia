@@ -140,7 +140,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Different staff sizes per staff (small staves) | yes | yes | — | no | |
 | System and page breaks by hand | yes | yes | yes | yes | |
 | Hide empty staves (French score) | yes | yes | Layout → Hide empty staves | yes | From the second system; grand staves and cross-staff pairs hide together |
-| Frames: title page, text, picture, blank pages | yes | yes | title page | partly | A title page (Layout); no text, picture or blank frames |
+| Frames: title page, text, picture, blank pages | yes | yes | Structure → Page | yes | Text frames (retyped by double-click), PNG/JPEG pictures kept in the project, blank pages; a title page in Layout |
 | Running headers and footers (title, page, part name) | yes | yes | Layout: header and footer | yes | {title}, {movement}, {composer}, {part}, {page}, {pages} |
 | Bar numbers: every system, every n bars, every bar, boxed, under the staff | yes | yes | Layout: bar numbers | yes | Separately for the score and the parts |
 | System dividers, system indents | yes | yes | — | no | |
@@ -201,15 +201,15 @@ common and cut time, the missing clefs, trill lines, glissandi and
 tremolos between two notes, laissez vibrer ties, dashed cresc./dim. and
 rit./accel. lines, tremolo stroke counts and wavy glissandi, "gliss."
 along its line, measure repeats and slash notation, a title page,
-running headers and footers, and bar-number options. Next:
+running headers and footers, bar-number options, and text, picture and
+blank-page frames. Next:
 
 1. **Courtesy accidentals' finer points**: between octaves, in
    parentheses, by hand.
-2. **Frames**: text and picture frames, blank pages.
-3. **Manual offsets** for any element, saved with the score.
-4. **House style**: text styles, a second music font, saved styles; small
+2. **Manual offsets** for any element, saved with the score.
+3. **House style**: text styles, a second music font, saved styles; small
    staves and ossias.
-5. **Figured bass, Roman numerals (engraved), fretboard and harp
+4. **Figured bass, Roman numerals (engraved), fretboard and harp
     diagrams**; **SVG/PNG export**; **MIDI import**.
 
 (The play-along's analysis already names chords and numerals; engraving

@@ -42,6 +42,23 @@ pub fn voice_colour(v: u8) -> Color {
     VOICE_COLOURS[(v.clamp(1, 4) - 1) as usize]
 }
 
+/// A picture's image handle, made once for its pixels.
+fn picture_handle(p: &corinzia_layout::display::Picture) -> iced::advanced::image::Handle {
+    type Handles = HashMap<usize, (std::sync::Weak<Vec<u8>>, iced::advanced::image::Handle)>;
+    static HANDLES: OnceLock<std::sync::Mutex<Handles>> = OnceLock::new();
+    let key = std::sync::Arc::as_ptr(&p.rgba) as usize;
+    let mut map = HANDLES.get_or_init(Default::default).lock().unwrap();
+    if let Some((w, h)) = map.get(&key) {
+        if w.upgrade().is_some_and(|d| std::sync::Arc::ptr_eq(&d, &p.rgba)) {
+            return h.clone();
+        }
+    }
+    map.retain(|_, (w, _)| w.strong_count() > 0);
+    let h = iced::advanced::image::Handle::from_rgba(p.width, p.height, p.rgba.to_vec());
+    map.insert(key, (std::sync::Arc::downgrade(&p.rgba), h.clone()));
+    h
+}
+
 /// Bravura glyph outlines as paths in staff spaces (y down), built once.
 fn glyph_path(codepoint: u32) -> Option<Path> {
     static CACHE: OnceLock<std::sync::Mutex<HashMap<u32, Option<Path>>>> = OnceLock::new();
@@ -789,6 +806,13 @@ fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &s
         // Paper with a soft edge.
         f.fill_rectangle(Point::new(0.5, 0.6), Size::new(page.width, page.height), Color::from_rgba(0.0, 0.0, 0.0, 0.35));
         f.fill_rectangle(Point::ORIGIN, Size::new(page.width, page.height), Color::WHITE);
+        // Pictures under the music (an image handle kept per picture, so
+        // it is uploaded once).
+        for pic in &page.pictures {
+            let r = pic.rect;
+            let bounds = Rectangle { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1] };
+            f.draw_image(bounds, iced::advanced::image::Image::new(picture_handle(pic)));
+        }
         for st in &page.staves {
             let lines = Path::new(|b| {
                 for y in st.line_ys() {

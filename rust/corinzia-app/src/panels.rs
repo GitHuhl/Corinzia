@@ -342,6 +342,9 @@ pub fn structure(ed: &Editor, all_movements: bool) -> Element<'_, Action> {
         wide("Layout…", false, "Page size, staff size, margins, spacing, page texts; score and parts", Action::Layout),
         wide("System break", false, "Enter: before the selected bar, in the score or the part shown (again removes it)", Action::Break { page: false }),
         wide("Page break", false, "Ctrl+Enter: before the selected bar", Action::Break { page: true }),
+        pop("Text frame…", PopoverKind::Frame, "Lines of text before the selected bar (| for a new line); double-click to retype"),
+        wide("Picture frame…", false, "A PNG or JPEG picture before the selected bar, kept in the project", Action::PictureFrame),
+        wide("Blank page", false, "An empty page before the selected bar", Action::BlankPage),
     ]
     .spacing(6)
     .into()

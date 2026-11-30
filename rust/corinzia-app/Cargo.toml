@@ -19,7 +19,7 @@ corinzia-perform.workspace = true
 corinzia-audio.workspace = true
 corinzia-import.workspace = true
 corinzia-layout = { workspace = true, features = ["pdf"] }
-iced = { version = "0.14", features = ["canvas", "advanced"] }
+iced = { version = "0.14", features = ["canvas", "advanced", "image-without-codecs"] }
 ttf-parser = "0.25"
 png = "0.17"
 serde.workspace = true

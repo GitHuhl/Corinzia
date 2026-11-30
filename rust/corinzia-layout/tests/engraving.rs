@@ -1565,3 +1565,48 @@ fn bar_numbers_every_bar_boxed_or_under_and_headers_footers_and_a_title_page() {
     assert!(titled[0].staves.is_empty() && texts(&titled[0]).contains(&"Suite".to_string()));
     assert!(!texts(&titled[1]).contains(&"Suite".to_string()) || texts(&titled[1]).iter().all(|t| t != "Suite"));
 }
+
+#[test]
+fn text_and_picture_frames_and_blank_pages_between_systems() {
+    use corinzia_layout::{layout_pages, PageSpec};
+    use corinzia_score::score::{Frame, FrameKind};
+    use corinzia_score::Frac;
+    let bars: Vec<&str> = std::iter::repeat_n("c'1", 12).collect();
+    let mut s = score(&[("treble", &[bars.join(" ").as_str()])], (4, 4), 0);
+    // A 40 x 20 red PNG.
+    let mut png = Vec::new();
+    let img = image::RgbaImage::from_pixel(40, 20, image::Rgba([200, 20, 20, 255]));
+    image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    s.frames = vec![
+        Frame { id: 501, at: Frac::int(4), kind: FrameKind::Text { text: "Act II\nScene 1".into(), size: 2.2 } },
+        Frame { id: 502, at: Frac::int(4), kind: FrameKind::Picture { data: std::sync::Arc::new(png), height_mm: 20.0 } },
+        Frame { id: 503, at: Frac::int(8), kind: FrameKind::Blank },
+    ];
+    let spec = PageSpec { bars_per_system: 4, ..PageSpec::default() };
+    let pages = layout_pages(&s, &Options::default(), &spec);
+    // Bars 1-4, the frames, bars 5-8 on page 1; a blank page; bars 9-12.
+    assert_eq!(pages.len(), 3, "{}", pages.len());
+    let p = &pages[0];
+    let lines: Vec<(&str, f32)> = p.items.iter().filter_map(|i| match i { Item::Text { text, at, id: 501, .. } => Some((text.as_str(), at.y)), _ => None }).collect();
+    assert_eq!(lines.iter().map(|l| l.0).collect::<Vec<_>>(), ["Act II", "Scene 1"]);
+    let pic = &p.pictures[0];
+    assert_eq!((pic.width, pic.height, pic.id), (40, 20, 502));
+    // Twice as wide as tall, centred, below the text and above system 2.
+    let (w, h) = (pic.rect[2] - pic.rect[0], pic.rect[3] - pic.rect[1]);
+    assert!((w / h - 2.0).abs() < 0.01, "{w} x {h}");
+    assert!((pic.rect[0] + w / 2.0 - p.width / 2.0).abs() < 0.5);
+    let tops: Vec<f32> = p.staves.iter().map(|st| st.top).collect();
+    assert_eq!(tops.len(), 2);
+    assert!(lines[1].1 < pic.rect[1] && pic.rect[1] > tops[0] + 4.0 && pic.rect[3] < tops[1], "{lines:?} {:?} {tops:?}", pic.rect);
+    // The blank page: no staves, no ink, only its (screen) sign.
+    assert!(pages[1].staves.is_empty() && pages[1].items.iter().all(|i| !matches!(i, Item::Glyph { .. } | Item::Line { .. })));
+    assert!(!pages[1].signposts.is_empty());
+    assert!(!pages[2].staves.is_empty());
+    // In the PDF: the picture as an image.
+    #[cfg(feature = "pdf")]
+    {
+        let pdf = corinzia_layout::pdf::to_pdf(&pages, "Frames");
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("/Im0") && text.contains("/XObject") && text.contains("/Image"), "an image XObject");
+    }
+}

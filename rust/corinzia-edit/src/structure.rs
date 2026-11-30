@@ -887,6 +887,14 @@ pub fn describe_item(m: &Movement, id: Id) -> Option<String> {
     if let Some(e) = m.endings.iter().find(|e| e.id == id) {
         return Some(format!("Ending {}", ending_label(e.passes)));
     }
+    if let Some(f) = m.frames.iter().find(|f| f.id == id) {
+        return Some(match f.kind {
+            FrameKind::Text { .. } => "Text frame",
+            FrameKind::Picture { .. } => "Picture",
+            FrameKind::Blank => "Blank page",
+        }
+        .into());
+    }
     for l in &m.lanes {
         if let Some(c) = l.clefs.iter().find(|c| c.id == id) {
             return Some(format!("Clef {}", c.clef));
@@ -915,6 +923,7 @@ pub fn remove_item(m: &mut Movement, id: Id) -> Option<String> {
     m.rehearsal.retain(|x| x.id != id);
     m.navigation.retain(|x| x.id != id);
     m.endings.retain(|x| x.id != id);
+    m.frames.retain(|x| x.id != id);
     for l in m.lanes.iter_mut() {
         l.clefs.retain(|x| x.id != id);
         l.texts.retain(|x| x.id != id);

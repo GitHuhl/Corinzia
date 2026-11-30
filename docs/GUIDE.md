@@ -332,6 +332,12 @@ the output), automation playback and saving plugin settings.
   drum set a key picks the drum mapped to it. Keys also sound on the
   caret's instrument. On Linux the raw MIDI ports (`/dev/snd/midiC*D*`)
   are read directly, with no library needed; Windows uses WinMM.
+* **Frames** (Structure → Page): a text frame (lines split by "|";
+  double-click it to retype, empty removes it), a picture (PNG or JPEG,
+  kept inside the project, 40 mm tall unless the page is narrower) or a
+  blank page goes before the selected bar, which starts a new system;
+  select one and press Delete to remove it. Commands: `frame text
+  "Act II | Scene 1"`, `frame picture logo.png 30`, `frame blank`.
 * **Layout** (Structure → Page → Layout…): page size (A4, Letter, A3, B4,
   Legal, Tabloid, A5 or custom) and orientation, staff size, margins, note
   spacing, staff and system distances, bars per system and page numbers,

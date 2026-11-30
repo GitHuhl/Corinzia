@@ -88,6 +88,27 @@ pub struct Score {
     pub navigation: Vec<NavMark>,
     pub parts: Vec<Part>,
     pub slurs: Vec<Slur>,
+    /// Text, pictures and blank pages between the systems.
+    pub frames: Vec<Frame>,
+}
+
+/// A frame on the page before the system starting at `at` (after the
+/// last one at the end).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Frame {
+    pub id: u64,
+    pub at: Frac,
+    pub kind: FrameKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum FrameKind {
+    /// Lines of text, centred, this size (staff spaces).
+    Text { text: String, size: f32 },
+    /// A PNG or JPEG file's bytes, this tall in millimetres.
+    Picture { data: std::sync::Arc<Vec<u8>>, height_mm: f32 },
+    /// A page left empty.
+    Blank,
 }
 
 /// A navigation mark: the segno and coda signs at the start of their bar;

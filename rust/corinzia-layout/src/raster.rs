@@ -43,6 +43,18 @@ pub fn render(list: &DisplayList, scale: f32, pad: f32) -> Pixmap {
         st.line_ys().map(move |y| Item::line(st.left, y, st.right, y, st.line_width, 0))
     });
     let all: Vec<Item> = staff_lines.chain(list.items.iter().cloned()).collect();
+    // Pictures under the music.
+    for pic in &list.pictures {
+        let premul: Vec<u8> = pic.rgba.chunks(4).flat_map(|c| {
+            let a = c[3] as u16;
+            [(c[0] as u16 * a / 255) as u8, (c[1] as u16 * a / 255) as u8, (c[2] as u16 * a / 255) as u8, c[3]]
+        }).collect();
+        if let Some(src) = tiny_skia::IntSize::from_wh(pic.width, pic.height).and_then(|s| Pixmap::from_vec(premul, s)) {
+            let r = pic.rect;
+            let t = base.pre_translate(r[0], r[1]).pre_scale((r[2] - r[0]) / pic.width.max(1) as f32, (r[3] - r[1]) / pic.height.max(1) as f32);
+            pm.draw_pixmap(0, 0, src.as_ref(), &tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() }, t, None);
+        }
+    }
     for item in &all {
         match item {
             Item::Text { text, at, size, anchor, angle, .. } => {

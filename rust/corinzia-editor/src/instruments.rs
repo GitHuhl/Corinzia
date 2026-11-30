@@ -162,7 +162,7 @@ pub fn blank_with(title: &str, instruments: &[(&str, &str, &str, Interval)], bar
         navigation: vec![],
         slurs: vec![],
         endings: vec![],
-        lanes, breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![],
+        lanes, breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
     });
     p
 }

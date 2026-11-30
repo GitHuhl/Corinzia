@@ -907,3 +907,30 @@ fn bar_repeats_and_slashes_from_the_barline_popover() {
     a.editor.select_bars(1, 1, lane..=lane).unwrap();
     assert!(a.editor.apply_popover(PopoverKind::Barline, "%").is_err());
 }
+
+/// A text frame from its popover, retyped by double-click (its text in
+/// the popover) and deleted; a blank page.
+#[test]
+fn frames_are_added_retyped_and_deleted() {
+    let mut a = app(View::Page);
+    let pages = a.score.pages.len();
+    a.editor.select_bars(2, 2, 0..=0).unwrap();
+    a.editor.apply_popover(PopoverKind::Frame, "Act II | Scene 1").unwrap();
+    a.sync();
+    let id = a.editor.selection.unwrap();
+    let shown = |a: &App| a.score.pages.iter().flat_map(|p| p.items.iter()).filter_map(|i| match i { Item::Text { text, id: t, .. } if *t == id => Some(text.clone()), _ => None }).collect::<Vec<_>>();
+    assert_eq!(shown(&a), ["Act II", "Scene 1"]);
+    assert_eq!(a.editor.item_text(id), Some((PopoverKind::Frame, "Act II | Scene 1".into())));
+    a.editor.edit_item(id, "Act III").unwrap();
+    a.sync();
+    assert_eq!(shown(&a), ["Act III"]);
+    a.editor.select(Some(id));
+    a.editor.delete_selection();
+    a.sync();
+    assert!(shown(&a).is_empty() && a.editor.movement().unwrap().frames.is_empty());
+    // A blank page adds a page.
+    a.editor.select_bars(2, 2, 0..=0).unwrap();
+    a.editor.add_blank_page().unwrap();
+    a.sync();
+    assert_eq!(a.score.pages.len(), pages + 2, "the blank page, and the music after it on a new page");
+}

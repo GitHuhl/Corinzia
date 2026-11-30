@@ -9,6 +9,7 @@ pub(crate) fn chosen(purpose: browser::Purpose, path: Option<PathBuf>) -> Messag
         browser::Purpose::Open => Message::Opened(path),
         browser::Purpose::Export(f) => Message::ExportTo(f, path),
         browser::Purpose::Audio(t) => Message::AudioChosen(t, path),
+        browser::Purpose::Picture => Message::PictureChosen(path),
     }
 }
 
@@ -36,6 +37,7 @@ impl App {
                 .add_filter("Corinzia project", &["project"])
                 .add_filter("MusicXML", &["musicxml", "xml", "mxl"]),
             browser::Purpose::Audio(_) => d.set_title("Add a sound file").add_filter("Sound files", &browser::AUDIO_EXTENSIONS),
+            browser::Purpose::Picture => d.set_title("Add a picture").add_filter("Pictures (PNG, JPEG)", &browser::PICTURE_EXTENSIONS),
             browser::Purpose::Export(format) => {
                 let name = files::sibling(self.doc.path.as_deref(), &self.editor.project.title, format.extension());
                 d.set_title(format!("Export {}", format.label()))
@@ -47,7 +49,7 @@ impl App {
             async move {
                 let started = Instant::now();
                 let path = match purpose {
-                    browser::Purpose::Open | browser::Purpose::Audio(_) => d.pick_file().await,
+                    browser::Purpose::Open | browser::Purpose::Audio(_) | browser::Purpose::Picture => d.pick_file().await,
                     browser::Purpose::Export(_) => d.save_file().await,
                 }
                 .map(|h| h.path().to_path_buf());
@@ -62,7 +64,7 @@ impl App {
     pub(crate) fn open_browser(&mut self, purpose: browser::Purpose) -> Task<Message> {
         let dir = self.doc.path.as_ref().and_then(|p| p.parent().map(PathBuf::from));
         let name = match purpose {
-            browser::Purpose::Open | browser::Purpose::Audio(_) => String::new(),
+            browser::Purpose::Open | browser::Purpose::Audio(_) | browser::Purpose::Picture => String::new(),
             browser::Purpose::Export(f) => files::sibling(self.doc.path.as_deref(), &self.editor.project.title, f.extension()).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         };
         self.dialogs.browser = Some(browser::Browser::new(purpose, dir, name));

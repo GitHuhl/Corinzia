@@ -289,6 +289,12 @@ impl App {
                 self.score.engraved = None;
             }
             Action::Help => self.dialogs.help = !self.dialogs.help,
+            Action::PictureFrame => return self.pick_file_for(browser::Purpose::Picture, false),
+            Action::BlankPage => {
+                if let Err(e) = ed.add_blank_page() {
+                    ed.status = e;
+                }
+            }
             Action::Keypad => {
                 self.prefs.keypad = !self.prefs.keypad;
                 self.save_prefs();

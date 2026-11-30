@@ -303,6 +303,8 @@ pub(crate) enum Message {
     Picked { purpose: browser::Purpose, path: Option<PathBuf>, failed: bool },
     /// A sound file chosen for an audio track.
     AudioChosen(corinzia_model::Id, Option<PathBuf>),
+    /// A picture chosen for a frame.
+    PictureChosen(Option<PathBuf>),
     Browser(browser::BrowserMsg),
     /// A file dropped on the window.
     Dropped(PathBuf),
@@ -566,6 +568,7 @@ impl App {
                         })
                         .collect(),
                     columns: l.columns,
+                    pictures: vec![],
                 };
                 vec![l]
             }

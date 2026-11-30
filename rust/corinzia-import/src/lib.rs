@@ -274,7 +274,7 @@ pub fn musicxml_str(xml: &str) -> Result<Project, String> {
         navigation: vec![],
         slurs: vec![],
         endings: vec![],
-        lanes: vec![], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![],
+        lanes: vec![], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
     };
     for (pi, part) in parts.iter().enumerate() {
         let music = PartReader::read(*part, pi == 0, &bars, &mut movement, &mut p);

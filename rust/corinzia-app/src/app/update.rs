@@ -158,7 +158,13 @@ impl App {
                     }
                 }
             }
-            Message::Opened(None) | Message::SaveTo(None) | Message::ExportTo(_, None) | Message::AudioChosen(_, None) => return Task::none(),
+            Message::Opened(None) | Message::SaveTo(None) | Message::ExportTo(_, None) | Message::AudioChosen(_, None) | Message::PictureChosen(None) => return Task::none(),
+            Message::PictureChosen(Some(path)) => {
+                match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|data| self.editor.add_picture_frame(data, 40.0)) {
+                    Ok(_) => {}
+                    Err(e) => self.editor.status = format!("Could not add {}: {e}", path.display()),
+                }
+            }
             Message::AudioChosen(track, Some(path)) => {
                 self.add_audio_file(Some(track), &path, None);
             }

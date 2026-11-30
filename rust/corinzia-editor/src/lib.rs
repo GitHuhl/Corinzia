@@ -484,7 +484,7 @@ impl Editor {
             endings: vec![],
             navigation: vec![],
             slurs: vec![],
-            breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![],
+            breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
             lanes,
         };
         let at = self.movement + 1;
@@ -715,6 +715,8 @@ pub enum PopoverKind {
     ChantTitle,
     /// Go to a bar (a number) or a rehearsal mark (its letter).
     GoTo,
+    /// A text frame's lines.
+    Frame,
 }
 impl PopoverKind {
     pub fn title(self) -> &'static str {
@@ -744,6 +746,7 @@ impl PopoverKind {
             PopoverKind::ChantLyric => "Syllables",
             PopoverKind::ChantMode => "Mode (ἦχος)",
             PopoverKind::ChantTitle => "Chant title",
+            PopoverKind::Frame => "Text frame",
         }
     }
     pub fn placeholder(self) -> &'static str {
@@ -773,6 +776,7 @@ impl PopoverKind {
             PopoverKind::ChantMode => "1–8, α΄, πλ. β΄, βαρύς, plagal 4",
             PopoverKind::ChantTitle => "Κύριε ἐκέκραξα",
             PopoverKind::GoTo => "a bar number (25), or a rehearsal mark (B)",
+            PopoverKind::Frame => "Lines of text; | starts a new line; empty removes",
         }
     }
 }

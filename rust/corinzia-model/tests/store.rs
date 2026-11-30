@@ -55,7 +55,7 @@ fn sample() -> Project {
             chords: vec![],
             lines: vec![LineSpan { id: 43, from: Frac::ZERO, to: Frac::int(2), kind: LineKind::Pedal }],
             voices: vec![Voice { id: 44, index: 1, events: Arc::new(vec![]), tuplets: vec![] }],
-        }], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![],
+        }], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
     });
     p.instruments[0].drums = vec![DrumSound { name: "Snare drum".into(), position: Pitch { step: 0, alter: 0, octave: 5 }, key: 38, head: Notehead::X }];
     p.instruments[0].tuning = GUITAR_TUNING.to_vec();
@@ -388,4 +388,22 @@ fn older_formats_open_and_are_upgraded_when_saved() {
     assert_eq!(format_version(&path), Some(FORMAT_VERSION), "saved in the current format");
     assert_eq!(load(&path).unwrap().movements[0].lanes[0].voices[0].events, a.movements[0].lanes[0].voices[0].events);
     std::fs::remove_dir_all(path.parent().unwrap()).ok();
+}
+
+/// Frames (text, a picture's bytes, a blank page) are saved with their
+/// movement.
+#[test]
+fn frames_are_saved_with_their_movement() {
+    let dir = std::env::temp_dir().join(format!("corinzia-frames-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("f.project");
+    let mut p = sample();
+    p.movements[0].frames = vec![
+        Frame { id: 1, at: Frac::ZERO, kind: FrameKind::Text { text: "Act I\nScene 2".into(), size: 2.5 } },
+        Frame { id: 2, at: Frac::int(2), kind: FrameKind::Picture { data: std::sync::Arc::new((0..=255u8).cycle().take(1000).collect()), height_mm: 33.0 } },
+        Frame { id: 3, at: Frac::int(4), kind: FrameKind::Blank },
+    ];
+    save(&p, &path).unwrap();
+    assert_eq!(load(&path).unwrap().movements[0].frames, p.movements[0].frames);
+    let _ = std::fs::remove_dir_all(&dir);
 }

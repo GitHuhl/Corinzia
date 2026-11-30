@@ -18,7 +18,12 @@ pub enum Purpose {
     Export(Format),
     /// A sound file for an audio track.
     Audio(corinzia_model::Id),
+    /// A picture for a frame before the selected bar.
+    Picture,
 }
+
+/// Pictures frames take.
+pub const PICTURE_EXTENSIONS: [&str; 3] = ["png", "jpg", "jpeg"];
 
 /// Sound files audio tracks take.
 pub const AUDIO_EXTENSIONS: [&str; 6] = ["wav", "wave", "flac", "mp3", "ogg", "oga"];
@@ -85,6 +90,7 @@ impl Browser {
             Purpose::Export(Format::MusicXml) => &["musicxml", "xml"],
             Purpose::Export(Format::Audio | Format::Stems) => &["wav"],
             Purpose::Audio(_) => &AUDIO_EXTENSIONS,
+            Purpose::Picture => &PICTURE_EXTENSIONS,
         }
     }
 
@@ -164,7 +170,7 @@ impl Browser {
                     return Outcome::Stay;
                 }
                 match self.purpose {
-                    Purpose::Open | Purpose::Audio(_) if !p.is_file() => self.error = Some(format!("No file {}", p.display())),
+                    Purpose::Open | Purpose::Audio(_) | Purpose::Picture if !p.is_file() => self.error = Some(format!("No file {}", p.display())),
                     Purpose::Export(_) if !p.parent().is_some_and(|d| d.is_dir()) => self.error = Some(format!("No folder {}", p.parent().unwrap_or(&p).display())),
                     _ => return Outcome::Chosen(p),
                 }
@@ -179,6 +185,7 @@ impl Browser {
             Purpose::Open => ("Open a score".to_string(), "Open"),
             Purpose::Export(f) => (format!("Export {}", f.label()), "Export"),
             Purpose::Audio(_) => ("Add a sound file (WAV, FLAC, MP3, Ogg)".to_string(), "Add"),
+            Purpose::Picture => ("Add a picture (PNG, JPEG)".to_string(), "Add"),
         };
         let mut list = column![].spacing(1);
         if self.dir.parent().is_some() {

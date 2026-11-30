@@ -376,6 +376,28 @@ pub struct Movement {
     /// How notes are played apart from how they are written (the piano
     /// roll): per notehead, sorted by head.
     pub tweaks: Vec<Tweak>,
+    /// Text, pictures and blank pages between the systems.
+    pub frames: Vec<Frame>,
+}
+
+/// A frame on the page, before the system that starts at bar `at` (at the
+/// end of the movement: after its last system).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Frame {
+    pub id: Id,
+    pub at: Frac,
+    pub kind: FrameKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FrameKind {
+    /// Lines of text, centred, at this size (staff spaces).
+    Text { text: String, size: f64 },
+    /// A PNG or JPEG picture (its file, kept in the project), this tall in
+    /// millimetres (narrowed to fit the page's width).
+    Picture { data: std::sync::Arc<Vec<u8>>, height_mm: f64 },
+    /// A page left empty.
+    Blank,
 }
 
 /// A note's performance, changed by hand: kept apart from the notation

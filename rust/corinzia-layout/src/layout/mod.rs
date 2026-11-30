@@ -37,7 +37,7 @@ pub use pages::{layout_pages, PageSpec};
 use crate::display::{pt, text_width, Column, DisplayList, Item, StaffGeom};
 use crate::skyline::Skyline;
 use crate::font::{Font, Glyph};
-use corinzia_score::score::{art, ids, span, BarKind, Key, LineKind, Nav, Part, Pitch, Score};
+use corinzia_score::score::{art, ids, span, BarKind, Frame, FrameKind, Key, LineKind, Nav, Part, Pitch, Score};
 use corinzia_score::values::{decompose, decompose_rest, NoteValue};
 use corinzia_score::beams::beam_beat;
 use corinzia_score::Frac;

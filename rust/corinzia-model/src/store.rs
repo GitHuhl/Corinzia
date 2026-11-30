@@ -459,7 +459,7 @@ fn load_movements(db: &Connection, p: &mut Project) -> Result<()> {
             navigation: vec![],
             slurs: vec![],
             endings: vec![],
-            lanes: vec![], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![],
+            lanes: vec![], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
         };
         for t in serde_json::from_str::<Vec<Value>>(&tempo)? {
             m.tempo.push(Tempo {
@@ -552,6 +552,15 @@ fn load_notation(n: &Value, m: &mut Movement) {
         m.breaks.push(Break { id: b["id"].as_u64().unwrap_or(0), at: frac(&b["at"]), page: b["page"].as_bool().unwrap_or(false), part: b["part"].as_u64() });
     }
     m.automation.extend(n["automation"].as_array().into_iter().flatten().map(automation_from));
+    for f in n["frames"].as_array().into_iter().flatten() {
+        let kind = match f["kind"].as_str() {
+            Some("text") => FrameKind::Text { text: f["text"].as_str().unwrap_or("").to_string(), size: f["size"].as_f64().unwrap_or(2.2) },
+            Some("picture") => FrameKind::Picture { data: Arc::new(unbase64(f["data"].as_str().unwrap_or(""))), height_mm: f["height_mm"].as_f64().unwrap_or(40.0) },
+            Some("blank") => FrameKind::Blank,
+            _ => continue,
+        };
+        m.frames.push(Frame { id: f["id"].as_u64().unwrap_or(0), at: frac(&f["at"]), kind });
+    }
     for t in n["tweaks"].as_array().into_iter().flatten() {
         let Some(head) = t["h"].as_u64() else { continue };
         m.tweaks.push(Tweak { head, velocity: t["v"].as_f64(), shift: t["s"].as_f64().unwrap_or(0.0), length: t["l"].as_f64() });
@@ -1059,6 +1068,11 @@ fn notation_json(m: &Movement) -> String {
         "slurs": m.slurs.iter().map(|s| json!({"id": s.id, "from": s.from, "to": s.to, "dir": s.dir})).collect::<Vec<_>>(),
         "automation": m.automation.iter().map(automation_json).collect::<Vec<_>>(),
         "cross": m.cross.iter().map(|c| json!({"e": c.0, "d": c.1})).collect::<Vec<_>>(),
+        "frames": m.frames.iter().map(|f| match &f.kind {
+            FrameKind::Text { text, size } => json!({"id": f.id, "at": jfrac(f.at), "kind": "text", "text": text, "size": size}),
+            FrameKind::Picture { data, height_mm } => json!({"id": f.id, "at": jfrac(f.at), "kind": "picture", "data": base64(data), "height_mm": height_mm}),
+            FrameKind::Blank => json!({"id": f.id, "at": jfrac(f.at), "kind": "blank"}),
+        }).collect::<Vec<_>>(),
         "tweaks": m.tweaks.iter().filter(|t| !t.is_empty()).map(|t| json!({"h": t.head, "v": t.velocity, "s": t.shift, "l": t.length})).collect::<Vec<_>>(),
         "breaks": m.breaks.iter().map(|b| json!({"id": b.id, "at": jfrac(b.at), "page": b.page, "part": b.part})).collect::<Vec<_>>(),
         "clefs": clefs,
@@ -1119,4 +1133,46 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 
 fn node_exists(tx: &rusqlite::Transaction, id: u64) -> bool {
     tx.query_row("SELECT 1 FROM audio_node WHERE id = ?", [id as i64], |_| Ok(())).optional().ok().flatten().is_some()
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Bytes as base64 (a picture in the project's JSON).
+fn base64(data: &[u8]) -> String {
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            out.push(if k <= c.len() { B64[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+/// Base64 back to bytes (what is not base64 is skipped).
+fn unbase64(text: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut acc, mut bits) = (0u32, 0);
+    for c in text.bytes() {
+        let Some(v) = B64.iter().position(|&b| b == c) else { continue };
+        acc = acc << 6 | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod base64_tests {
+    #[test]
+    fn round_trips() {
+        for data in [&b""[..], b"a", b"ab", b"abc", b"abcd", &[0, 255, 7, 128, 64]] {
+            assert_eq!(super::unbase64(&super::base64(data)), data);
+        }
+        assert_eq!(super::base64(b"Man"), "TWFu");
+        assert_eq!(super::base64(b"Ma"), "TWE=");
+    }
 }
