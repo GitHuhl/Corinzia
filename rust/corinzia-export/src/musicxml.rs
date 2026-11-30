@@ -98,12 +98,14 @@ fn note_marks(s: &Score) -> std::collections::HashMap<u64, (String, String)> {
                 let next = evs.get(i + 1).filter(|n| n.start == e.start + e.dur);
                 if let Some(n) = next {
                     if e.spans & span::GLISS != 0 {
-                        out.entry(e.id).or_default().0.push_str("<glissando type=\"start\" line-type=\"solid\"/>");
-                        out.entry(n.id).or_default().0.push_str("<glissando type=\"stop\" line-type=\"solid\"/>");
+                        let line = if e.spans & span::WAVY != 0 { "wavy" } else { "solid" };
+                        let _ = write!(out.entry(e.id).or_default().0, "<glissando type=\"start\" line-type=\"{line}\"/>");
+                        let _ = write!(out.entry(n.id).or_default().0, "<glissando type=\"stop\" line-type=\"{line}\"/>");
                     }
                     if e.spans & span::TREM_PAIR != 0 {
-                        out.entry(e.id).or_default().1.push_str("<tremolo type=\"start\">3</tremolo>");
-                        out.entry(n.id).or_default().1.push_str("<tremolo type=\"stop\">3</tremolo>");
+                        let k = span::strokes(e.spans);
+                        let _ = write!(out.entry(e.id).or_default().1, "<tremolo type=\"start\">{k}</tremolo>");
+                        let _ = write!(out.entry(n.id).or_default().1, "<tremolo type=\"stop\">{k}</tremolo>");
                     }
                 }
             }
@@ -919,7 +921,7 @@ impl<'a> Writer<'a> {
                     }
                 }
                 if a & art::TREMOLO != 0 {
-                    orn.push_str("<tremolo type=\"single\">3</tremolo>");
+                    let _ = write!(orn, "<tremolo type=\"single\">{}</tremolo>", corinzia_score::score::span::strokes(e.spans));
                 }
                 if let Some((notations, ornaments)) = self.marks.get(&e.id) {
                     orn.push_str(ornaments);

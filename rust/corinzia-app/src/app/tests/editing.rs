@@ -246,3 +246,29 @@ fn let_ring_cresc_in_words_and_rit_from_their_popovers() {
     assert!(t.iter().any(|x| x.ramp && x.text == "rit."), "{t:?}");
     assert!(t.iter().any(|x| x.mark_hidden && !x.ramp), "arriving at a hidden mark");
 }
+
+/// Tremolo strokes and wavy glissandi from the ornament popover; typing
+/// the same again takes the mark off, another style replaces it.
+#[test]
+fn tremolo_strokes_and_wavy_glissandi_from_the_ornament_popover() {
+    use corinzia_score::score::{art, span};
+    let mut e = Editor::new(demo::project());
+    let a = events(&e, 0, 0)[0].heads[0].id;
+    e.select(Some(a));
+    e.apply_popover(PopoverKind::Ornament, "trem/").unwrap();
+    let ev = &events(&e, 0, 0)[0];
+    assert!(ev.articulations & art::TREMOLO != 0 && span::strokes(ev.spans) == 1);
+    e.apply_popover(PopoverKind::Ornament, "trem//").unwrap();
+    assert_eq!(span::strokes(events(&e, 0, 0)[0].spans), 2, "replaced");
+    e.apply_popover(PopoverKind::Ornament, "trem//").unwrap();
+    assert!(events(&e, 0, 0)[0].articulations & art::TREMOLO == 0, "off again");
+    e.apply_popover(PopoverKind::Ornament, "gliss~").unwrap();
+    let s = events(&e, 0, 0)[0].spans;
+    assert!(s & span::GLISS != 0 && s & span::WAVY != 0);
+    e.apply_popover(PopoverKind::Ornament, "gliss").unwrap();
+    let s = events(&e, 0, 0)[0].spans;
+    assert!(s & span::GLISS != 0 && s & span::WAVY == 0, "made straight");
+    e.apply_popover(PopoverKind::Ornament, "trem2//").unwrap();
+    let s = events(&e, 0, 0)[0].spans;
+    assert!(s & span::TREM_PAIR != 0 && span::strokes(s) == 2);
+}

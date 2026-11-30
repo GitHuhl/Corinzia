@@ -24,9 +24,11 @@ tempo ("Allegro 132"; "rit." or "accel." over the selection draws the
 words and a dashed line to where the slower or faster tempo arrives),
 Shift+B barline (":|"), Shift+C clef, Shift+X /
 Shift+P expression or technique text, Shift+O ornaments ("tr~" a trill
-line over the selection, "gliss" a glissando to the next note, "trem2" a
-tremolo between two notes: with a passage selected, its notes two by
-two; "lv" let-ring ties that keep the notes sounding), Shift+R endings,
+line over the selection, "gliss" a glissando to the next note, "gliss~"
+a wavy one, "trem/", "trem//", "trem///" a tremolo of one, two or three
+strokes, "trem2" a tremolo between two notes (with a passage selected,
+its notes two by two; "trem2/" or "trem2//" for fewer strokes), "lv" let-ring ties that keep the notes sounding),
+Shift+R endings,
 Shift+A rehearsal mark; Ctrl+B inserts a bar. The time popover takes
 "C" and "C|" (or "cut") for common and cut time, written as the symbols;
 the clef popover takes treble, bass, alto and tenor, and also soprano,
@@ -365,7 +367,9 @@ the output), automation playback and saving plugin settings.
   louder and settle to the dynamic, as an *sfz* or *fp* does; tenuto
   starts gently; unslurred string notes alternate down-bows and up-bows
   (or follow the bowing marks); a wide slurred leap on a string slides;
-  a tremolo is one bowed note, not repeated notes.
+  a tremolo of three or more strokes is one bowed note, not repeated
+  notes; one or two strokes play as the eighths or sixteenths they
+  stand for.
 * **Phrasing:** the toolbar's Phrasing button (or `phrasing on|off`) plays
   the score as players shape it, after the KTH rules for music
   performance: each phrase swells and relaxes, the last bar slows like a

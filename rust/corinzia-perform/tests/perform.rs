@@ -593,3 +593,29 @@ fn let_ring_rings_and_rit_slows() {
     let bar = |b: f64| perf.tempo.seconds_at(4.0 * (b + 1.0)) - perf.tempo.seconds_at(4.0 * b);
     assert!(bar(1.0) > bar(0.0) * 1.05, "{} vs {}", bar(1.0), bar(0.0));
 }
+
+/// Tremolos of one and two strokes are measured: a quarter with one stroke
+/// plays two eighths, a pair of halves with two strokes alternates in
+/// sixteenths; three strokes stay as fast as they go (32nds).
+#[test]
+fn measured_tremolos_play_their_strokes() {
+    let mut ids = Ids(100);
+    let mut evs = vec![
+        make_event(&mut ids, F::ZERO, f(1, 4), &[p(0, 0, 5)], art::TREMOLO),
+        make_event(&mut ids, f(1, 4), f(1, 8), &[p(0, 0, 5)], art::TREMOLO),
+        make_event(&mut ids, f(3, 8), f(1, 8), &[], 0),
+        make_event(&mut ids, f(1, 2), f(1, 4), &[p(0, 0, 4)], 0),
+        make_event(&mut ids, f(3, 4), f(1, 4), &[p(2, 0, 4)], 0),
+    ];
+    evs[0].spans |= span::strokes_bits(1);
+    evs[1].spans |= span::strokes_bits(1); // an eighth with a stroke: 16ths
+    evs[3].spans |= span::TREM_PAIR | span::strokes_bits(2);
+    let perf = perform(&movement(F::int(1), evs));
+    let in_span = |a: f64, b: f64| perf.notes.iter().filter(|n| n.on_q >= a - 1e-9 && n.on_q < b - 1e-9).collect::<Vec<_>>();
+    assert_eq!(in_span(0.0, 1.0).len(), 2, "two eighths");
+    assert_eq!(in_span(1.0, 1.5).len(), 2, "two sixteenths");
+    let pair: Vec<i32> = in_span(2.0, 4.0).iter().map(|n| n.key).collect();
+    assert_eq!(pair, [60, 64, 60, 64, 60, 64, 60, 64], "sixteenths over the pair (a half's worth)");
+    // Measured: not the strings' bowed tremolo.
+    assert!(perf.notes.iter().all(|n| n.arts & art::TREMOLO == 0));
+}

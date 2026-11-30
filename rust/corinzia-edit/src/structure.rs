@@ -370,10 +370,40 @@ pub fn parse_ornament(text: &str) -> Option<u16> {
     })
 }
 
+/// A tremolo's strokes typed as slashes after its name ("trem//" two,
+/// "trem2/" one): the name, and the `span::STROKES` bits (none: three).
+fn strokes_suffix(text: &str) -> (&str, Option<u16>) {
+    let name = text.trim_end_matches('/');
+    let n = text.len() - name.len();
+    if n == 0 || name.is_empty() || n > 4 {
+        return (text, None);
+    }
+    (name.trim_end(), Some(corinzia_score::score::span::strokes_bits(n as u8)))
+}
+
+/// A single-note tremolo with its strokes ("trem/", "trem//", "trem///",
+/// "trem////"): the `span::STROKES` bits. Plain "trem" is an ornament.
+pub fn parse_tremolo(text: &str) -> Option<u16> {
+    let t = text.trim().to_lowercase();
+    match strokes_suffix(&t) {
+        ("trem" | "tremolo", Some(bits)) => Some(bits),
+        _ => None,
+    }
+}
+
 /// A mark joining a note to the next, typed into the ornament popover:
-/// "gliss" (`span::GLISS`), "trem2" or "tremolo between" (`span::TREM_PAIR`).
+/// "gliss" (`span::GLISS`), "gliss~" or "wavy gliss" (with `span::WAVY`),
+/// "trem2" or "tremolo between" (`span::TREM_PAIR`, with its strokes as
+/// slashes: "trem2/" one, "trem2//" two), "lv" (`span::LET_RING`).
 pub fn parse_note_link(text: &str) -> Option<u16> {
-    Some(match text.trim().to_lowercase().as_str() {
+    use corinzia_score::score::span;
+    let t = text.trim().to_lowercase();
+    let (name, strokes) = strokes_suffix(&t);
+    if let Some(bits) = strokes {
+        return matches!(name, "trem2" | "tremolo between" | "tremolo pair" | "trem between").then_some(span::TREM_PAIR | bits);
+    }
+    Some(match t.as_str() {
+        "gliss~" | "gliss.~" | "wavy gliss" | "wavy glissando" | "glissando~" => span::GLISS | span::WAVY,
         "gliss" | "gliss." | "glissando" | "port." | "portamento" | "slide" => corinzia_score::score::span::GLISS,
         "trem2" | "tremolo between" | "tremolo pair" | "two-note tremolo" | "trem between" => corinzia_score::score::span::TREM_PAIR,
         "lv" | "l.v." | "let ring" | "laissez vibrer" | "let-ring" => corinzia_score::score::span::LET_RING,

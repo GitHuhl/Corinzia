@@ -1173,7 +1173,17 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
                 "fermata" => arts |= art::FERMATA,
                 "tied" if c.attribute("type") == Some("let-ring") => spans |= span::LET_RING,
                 // A glissando (wavy) or a slide (straight) to the next note.
-                "glissando" | "slide" if c.attribute("type") == Some("start") => spans |= span::GLISS,
+                "glissando" | "slide" if c.attribute("type") == Some("start") => {
+                    spans |= span::GLISS;
+                    // A glissando is wavy unless said otherwise; a slide straight.
+                    let wavy = match c.attribute("line-type") {
+                        Some(t) => t == "wavy",
+                        None => c.tag_name().name() == "glissando",
+                    };
+                    if wavy {
+                        spans |= span::WAVY;
+                    }
+                }
                 "technical" => {
                     for t in c.children().filter(|t| t.is_element()) {
                         match t.tag_name().name() {
@@ -1209,14 +1219,21 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
                             "mordent" | "inverted-mordent" => art::MORDENT,
                             "turn" | "inverted-turn" => art::TURN,
                             // Between two notes (start on the first), or on one.
-                            "tremolo" => match o.attribute("type") {
-                                Some("start") => {
-                                    spans |= span::TREM_PAIR;
-                                    0
+                            "tremolo" => {
+                                let strokes = o.text().and_then(|t| t.trim().parse::<u8>().ok()).unwrap_or(3);
+                                match o.attribute("type") {
+                                    Some("start") => {
+                                        spans |= span::TREM_PAIR | span::strokes_bits(strokes);
+                                        0
+                                    }
+                                    Some("stop") => 0,
+                                    // (An "unmeasured" buzz: three strokes.)
+                                    _ => {
+                                        spans |= span::strokes_bits(strokes);
+                                        art::TREMOLO
+                                    }
                                 }
-                                Some("stop") => 0,
-                                _ => art::TREMOLO,
-                            },
+                            }
                             "wavy-line" => {
                                 match o.attribute("type") {
                                     Some("start") => staff.open_lines.push((start, LineKind::Trill)),

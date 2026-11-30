@@ -382,11 +382,27 @@ impl Editor {
     /// (`span::TREM_PAIR`) from the selected notes to the next, on or off.
     /// A passage: a glissando from each note but the last; tremolos
     /// pairing its notes two by two.
-    pub fn toggle_link(&mut self, flag: u16) {
+    pub fn toggle_link(&mut self, flags: u16) {
+        // The mark, and its style (a wavy glissando, a tremolo's strokes).
+        let flag = flags & (span::GLISS | span::TREM_PAIR | span::LET_RING);
+        let family = match flag {
+            span::GLISS => span::WAVY,
+            span::TREM_PAIR => span::STROKES,
+            _ => 0,
+        };
+        let style = flags & family;
         let label = match flag {
             span::GLISS => "Glissando",
             span::LET_RING => "Let ring",
             _ => "Tremolo between notes",
+        };
+        // Marked already in this style: unmarked; else marked so.
+        let has = move |e: &Event| e.spans & flag != 0 && e.spans & family == style;
+        let mark = move |e: &mut Event, set: bool| {
+            e.spans &= !(flag | family);
+            if set {
+                e.spans |= flag | style;
+            }
         };
         if let Some(r) = self.range {
             self.edit_range_voices(label, |evs, _, _| {
@@ -399,16 +415,59 @@ impl Editor {
                 if starts.is_empty() {
                     return None;
                 }
-                let set = !starts.iter().all(|&i| evs[i].spans & flag != 0);
+                let set = !starts.iter().all(|&i| has(&evs[i]));
                 let ids: Vec<Id> = starts.iter().map(|&i| evs[i].id).collect();
                 edit::apply_to_range(evs, r.from, r.to, |e| {
                     if ids.contains(&e.id) {
-                        e.spans = if set { e.spans | flag } else { e.spans & !flag };
+                        mark(e, set);
                     }
                 })
             });
         } else {
-            self.edit_selected(label, |evs, id, _, _| edit::modify_event(evs, id, |e, _| e.spans ^= flag));
+            self.edit_selected(label, |evs, id, _, _| {
+                edit::modify_event(evs, id, |e, _| {
+                    let set = !has(e);
+                    mark(e, set)
+                })
+            });
+        }
+        self.status = label.into();
+    }
+
+    /// A tremolo on each selected note with these strokes (`span::STROKES`
+    /// bits); off again where every note has it so already.
+    pub fn set_tremolo(&mut self, strokes: u16) {
+        let has = move |e: &Event| e.articulations & art::TREMOLO != 0 && e.spans & span::STROKES == strokes;
+        let mark = move |e: &mut Event, set: bool| {
+            e.spans &= !span::STROKES;
+            if set {
+                e.articulations |= art::TREMOLO;
+                e.spans |= strokes;
+            } else {
+                e.articulations &= !art::TREMOLO;
+            }
+        };
+        let label = "Tremolo";
+        if let Some(r) = self.range {
+            self.edit_range_voices(label, |evs, _, _| {
+                let notes: Vec<usize> = (0..evs.len()).filter(|&i| evs[i].start >= r.from && evs[i].start < r.to && !evs[i].heads.is_empty()).collect();
+                if notes.is_empty() {
+                    return None;
+                }
+                let set = !notes.iter().all(|&i| has(&evs[i]));
+                edit::apply_to_range(evs, r.from, r.to, |e| {
+                    if !e.heads.is_empty() {
+                        mark(e, set);
+                    }
+                })
+            });
+        } else {
+            self.edit_selected(label, |evs, id, _, _| {
+                edit::modify_event(evs, id, |e, _| {
+                    let set = !has(e);
+                    mark(e, set)
+                })
+            });
         }
         self.status = label.into();
     }

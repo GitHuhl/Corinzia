@@ -75,16 +75,29 @@ impl<'a> Engraver<'a> {
                     self.push(Item::glyph(g, x, y, n.id));
                     edge = centre + dir * half;
                 }
-                if n.art & art::TREMOLO != 0 && n.has_stem() {
+                if n.art & art::TREMOLO != 0 {
                     // Through the stem, midway along its free part (from the
-                    // head at its root to its end). SMuFL's tremolo glyphs
-                    // are centred on their origin.
-                    let g = Glyph::Tremolo3;
+                    // head at its root to its end); on a whole note, over
+                    // (or under) the head, where the stem would be. SMuFL's
+                    // tremolo glyphs are centred on their origin.
+                    let g = match n.strokes {
+                        1 => Glyph::Tremolo1,
+                        2 => Glyph::Tremolo2,
+                        4 => Glyph::Tremolo4,
+                        _ => Glyph::Tremolo3,
+                    };
                     let b = self.font.bbox(g);
-                    let root = if n.stem_up { n.heads[n.heads.len() - 1].pos } else { n.heads[0].pos };
-                    let head_edge = self.y(n.part, root) + if n.stem_up { -0.5 } else { 0.5 };
-                    let centre = (self.notes[i].stem_end + head_edge) / 2.0;
-                    let x = n.stem_x - (b.sw.0 + b.ne.0) / 2.0;
+                    let (cx, centre) = if n.has_stem() {
+                        let root = if n.stem_up { n.heads[n.heads.len() - 1].pos } else { n.heads[0].pos };
+                        let head_edge = self.y(n.part, root) + if n.stem_up { -0.5 } else { 0.5 };
+                        (n.stem_x, (self.notes[i].stem_end + head_edge) / 2.0)
+                    } else {
+                        let (lo, hi) = (self.y(n.part, n.heads[0].pos), self.y(n.part, n.heads[n.heads.len() - 1].pos));
+                        let up = (lo + hi) / 2.0 > self.y(n.part, 0);
+                        let room = b.height() / 2.0 + 0.6;
+                        (n.x + HEAD_W / 2.0, if up { hi - 0.5 - room } else { lo + 0.5 + room })
+                    };
+                    let x = cx - (b.sw.0 + b.ne.0) / 2.0;
                     let y = centre + (b.ne.1 + b.sw.1) / 2.0;
                     self.push(Item::glyph(g, x, y, n.id));
                 }
@@ -206,8 +219,9 @@ impl<'a> Engraver<'a> {
                     if x1 > x0 {
                         // Slant gently with the heads (at most a space).
                         let rise = (y1 - y0).clamp(-1.0, 1.0);
-                        for k in 0..3 {
-                            let dy = (k as f32 - 1.0) * gap;
+                        let strokes = n.strokes.clamp(1, 4);
+                        for k in 0..strokes {
+                            let dy = (k as f32 - (strokes as f32 - 1.0) / 2.0) * gap;
                             let (a, b) = (y0 + dy, y0 + rise + dy);
                             self.push(Item::Quad { p: [pt(x0, a - thick / 2.0), pt(x1, b - thick / 2.0), pt(x1, b + thick / 2.0), pt(x0, a + thick / 2.0)], id: n.id });
                         }
@@ -227,7 +241,7 @@ impl<'a> Engraver<'a> {
                             let (dx, dy) = (left - right, yb - ya);
                             if dx > 0.5 {
                                 let t = (0.25 / (dx * dx + dy * dy).sqrt()).min(0.2);
-                                self.push(Item::line(right + dx * t, ya + dy * t, left - dx * t, yb - dy * t, 0.14, n.id));
+                                self.gliss_line(right + dx * t, ya + dy * t, left - dx * t, yb - dy * t, n.wavy, n.id);
                             }
                         }
                     }
@@ -237,12 +251,42 @@ impl<'a> Engraver<'a> {
                         if end > right {
                             for h in &n.heads {
                                 let y = self.y(n.part, h.pos);
-                                self.push(Item::line(right, y, end, y, 0.14, n.id));
+                                self.gliss_line(right, y, end, y, n.wavy, n.id);
                             }
                         }
                     }
                 }
             }
+        }
+    }
+
+    /// A glissando's line: straight, or a wave along it (a space and a
+    /// half from crest to crest, a quarter-space either side).
+    fn gliss_line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, wavy: bool, id: u64) {
+        if !wavy {
+            self.push(Item::line(x0, y0, x1, y1, 0.14, id));
+            return;
+        }
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 0.1 {
+            return;
+        }
+        let (ux, uy) = (dx / len, dy / len);
+        let (wave, amp) = (1.5, 0.25);
+        // Whole waves only, so it ends on the line.
+        let waves = (len / wave).round().max(1.0);
+        let steps = (waves * 12.0) as usize;
+        let at = |k: usize| {
+            let t = k as f32 / steps as f32;
+            let off = amp * (t * waves * std::f32::consts::TAU).sin();
+            (x0 + dx * t - uy * off, y0 + dy * t + ux * off)
+        };
+        let mut prev = at(0);
+        for k in 1..=steps {
+            let p = at(k);
+            self.push(Item::line(prev.0, prev.1, p.0, p.1, 0.16, id));
+            prev = p;
         }
     }
 }
