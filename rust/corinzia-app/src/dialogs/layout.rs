@@ -29,6 +29,7 @@ pub(crate) struct LayoutFields {
     pub(crate) bars: String,
     pub(crate) page_numbers: bool,
     pub(crate) condense: bool,
+    pub(crate) hide_empty: bool,
 }
 
 impl LayoutFields {
@@ -52,6 +53,7 @@ impl LayoutFields {
             bars: if l.bars_per_system == 0 { String::new() } else { l.bars_per_system.to_string() },
             page_numbers: l.page_numbers,
             condense: l.condense,
+            hide_empty: l.hide_empty,
         }
     }
 
@@ -73,6 +75,7 @@ impl LayoutFields {
             bars_per_system: if self.bars.trim().is_empty() { 0 } else { num(&self.bars, "Bars per system", 1.0, 64.0)? as u32 },
             page_numbers: self.page_numbers,
             condense: self.condense,
+            hide_empty: self.hide_empty,
         })
     }
 }
@@ -85,6 +88,7 @@ pub(crate) enum LayoutMsg {
     Landscape(bool),
     PageNumbers(bool),
     Condense(bool),
+    HideEmpty(bool),
     Text(usize, String),
     Defaults,
     Apply,
@@ -124,7 +128,7 @@ pub(crate) fn layout_card(d: &LayoutDialog) -> Element<'_, Message> {
     let mut card = column![
         row![text("Layout").size(18).font(bold), panels::spacer(), segmented(vec![("Score", !d.parts, lm(LayoutMsg::Tab(false))), ("Parts", d.parts, lm(LayoutMsg::Tab(true)))])].align_y(iced::Alignment::Center),
         row![column![text("Page").size(12).style(theme::dim), size].spacing(3).width(Length::Fill), field("Width (mm)", &f.width, LayoutField::Width), field("Height (mm)", &f.height, LayoutField::Height)].spacing(10),
-        row![toggle("Portrait", !f.landscape, LayoutMsg::Landscape(false)), toggle("Landscape", f.landscape, LayoutMsg::Landscape(true)), panels::spacer(), toggle("Page numbers", f.page_numbers, LayoutMsg::PageNumbers(!f.page_numbers)), { let e: iced::Element<'_, Message> = if d.parts { panels::spacer().into() } else { toggle("Condense", f.condense, LayoutMsg::Condense(!f.condense)).into() }; e }].spacing(6),
+        row![toggle("Portrait", !f.landscape, LayoutMsg::Landscape(false)), toggle("Landscape", f.landscape, LayoutMsg::Landscape(true)), panels::spacer(), toggle("Page numbers", f.page_numbers, LayoutMsg::PageNumbers(!f.page_numbers)), { let e: iced::Element<'_, Message> = if d.parts { panels::spacer().into() } else { row![toggle("Condense", f.condense, LayoutMsg::Condense(!f.condense)), toggle("Hide empty staves", f.hide_empty, LayoutMsg::HideEmpty(!f.hide_empty))].spacing(6).into() }; e }].spacing(6),
         row![field("Staff size (mm)", &f.staff, LayoutField::Staff), field("Margins top/bottom (mm)", &f.margin_y, LayoutField::MarginY), field("Margins sides (mm)", &f.margin_x, LayoutField::MarginX)].spacing(10),
         row![field("Note spacing (%)", &f.spacing, LayoutField::Spacing), field("Staff distance (spaces)", &f.staff_distance, LayoutField::StaffDistance), field("System gap (spaces)", &f.system_gap, LayoutField::SystemGap), field("Bars per system", &f.bars, LayoutField::Bars)].spacing(10),
         text("Breaks: Enter puts a system break before the selected bar, Ctrl+Enter a page break (in the part shown, or the full score).").size(11).style(theme::dim),
@@ -181,6 +185,7 @@ impl App {
             LayoutMsg::Landscape(on) => f.landscape = on,
             LayoutMsg::PageNumbers(on) => f.page_numbers = on,
             LayoutMsg::Condense(on) => f.condense = on,
+            LayoutMsg::HideEmpty(on) => f.hide_empty = on,
             LayoutMsg::Text(i, v) => d.texts[i] = v,
             LayoutMsg::Defaults => *f = LayoutFields::of(&if d.parts { corinzia_model::Layout::parts() } else { corinzia_model::Layout::default() }),
             LayoutMsg::Cancel => self.dialogs.layout = None,

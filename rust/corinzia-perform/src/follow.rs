@@ -83,7 +83,7 @@ pub fn follow(m: &Movement, style: &Style, beats: &[f64], unit: f64, how: Follow
         }
     };
     let at = |q: f64| Frac::new((q * 256.0).round() as i64, 1024);
-    let hidden = |q: f64, bpm: f64| Tempo { at: at(q), bpm, ramp: false, text: String::new(), hidden: true };
+    let hidden = |q: f64, bpm: f64| Tempo { at: at(q), bpm, ramp: false, text: String::new(), hidden: true, mark_hidden: false };
     let mut points: Vec<Tempo> = Vec::new();
     // The lead-in: the beat before the first takes the time up to it.
     if q0 > 0.0 {

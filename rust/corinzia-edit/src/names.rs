@@ -90,14 +90,8 @@ pub fn pitch_name(p: Pitch) -> String {
 
 /// The diatonic number (C4 = 28) of a staff's top line for a clef.
 pub fn top_line(clef: &str) -> i32 {
-    match clef {
-        "bass" => 26,      // A3
-        "alto" => 32,      // G4
-        "tenor" => 30,     // E4
-        "treble_8" => 31,  // F4
-        "bass_8" => 19,    // A2
-        _ => 38,           // treble, percussion: F5
-    }
+    // Two lines (four steps) above the middle one: F5 for treble.
+    corinzia_score::score::clef::middle(clef) + 4
 }
 
 /// The clef in force on a staff at a position: the last clef change, else

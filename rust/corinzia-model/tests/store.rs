@@ -29,8 +29,8 @@ fn sample() -> Project {
         title: "I. Andante".into(),
         length: Frac::int(6),
         revision: 7,
-        tempo: vec![Tempo { at: Frac::ZERO, bpm: 96.0, ramp: false, text: "Andante \"con moto\"".into(), hidden: false }],
-        meter: vec![Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false }, Meter { at: Frac::int(4), num: 7, den: 8, pickup: false, beams: [2, 2, 3, 0, 0, 0, 0, 0], hidden: true }],
+        tempo: vec![Tempo { at: Frac::ZERO, bpm: 96.0, ramp: false, text: "Andante \"con moto\"".into(), hidden: false, mark_hidden: false }],
+        meter: vec![Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: true }, Meter { at: Frac::int(4), num: 7, den: 8, pickup: false, beams: [2, 2, 3, 0, 0, 0, 0, 0], hidden: true, common: false }],
         keys: vec![Key { at: Frac::ZERO, fifths: 1, minor: false }],
         barlines: vec![Barline { id: 20, at: Frac::int(2), kind: BarKind::RepeatEnd }],
         rehearsal: vec![RehearsalMark { id: 21, at: Frac::int(1) }],
@@ -290,7 +290,7 @@ fn files_of_another_format_or_kind_are_refused_untouched() {
     assert_eq!(format_version(&path), Some(FORMAT_VERSION + 1));
     stamp(1);
     let e = load(&path).unwrap_err().to_string();
-    assert!(e.contains("earlier Corinzia preview"), "{e}");
+    assert!(e.contains("early Corinzia preview"), "{e}");
     // Another SQLite database, and a file that is not a database at all.
     let other = path.with_file_name("other.db");
     rusqlite::Connection::open(&other).unwrap().execute_batch("CREATE TABLE t(x)").unwrap();
@@ -365,4 +365,27 @@ fn the_motif_bank_is_saved_with_the_project() {
     let q = load(&path).unwrap();
     assert_eq!(q.motifs, vec![motif]);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A project saved in an older format (2, before span marks went to 16
+/// bits) opens as it was, the file left as it is; saving writes the
+/// current format.
+#[test]
+fn older_formats_open_and_are_upgraded_when_saved() {
+    use corinzia_model::store::{format_version, FORMAT_VERSION, OLDEST_FORMAT};
+    let path = temp("older");
+    let a = sample();
+    save(&a, &path).unwrap();
+    rusqlite::Connection::open(&path).unwrap().pragma_update(None, "user_version", OLDEST_FORMAT).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let b = load(&path).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before, "opening changes nothing");
+    assert_eq!(format_version(&path), Some(OLDEST_FORMAT));
+    assert_eq!((b.title.as_str(), b.movements.len()), (a.title.as_str(), a.movements.len()));
+    assert_eq!(b.movements[0].meter, a.movements[0].meter);
+    assert_eq!(b.movements[0].lanes[0].voices[0].events, a.movements[0].lanes[0].voices[0].events);
+    save(&b, &path).unwrap();
+    assert_eq!(format_version(&path), Some(FORMAT_VERSION), "saved in the current format");
+    assert_eq!(load(&path).unwrap().movements[0].lanes[0].voices[0].events, a.movements[0].lanes[0].voices[0].events);
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }

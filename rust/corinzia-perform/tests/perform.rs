@@ -23,8 +23,8 @@ fn movement(length: F, events: Vec<Event>) -> Movement {
         title: String::new(),
         length,
         revision: 0,
-        tempo: vec![Tempo { at: F::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false }],
-        meter: vec![Meter { at: F::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false }],
+        tempo: vec![Tempo { at: F::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false, mark_hidden: false }],
+        meter: vec![Meter { at: F::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false }],
         keys: vec![Key { at: F::ZERO, fifths: 0, minor: false }],
         barlines: vec![],
         rehearsal: vec![],
@@ -306,7 +306,7 @@ fn the_pedal_holds_notes_until_it_lifts() {
 fn audio_clips_are_cued_where_they_start_through_the_tempo() {
     use corinzia_score::score::LineKind;
     let mut m = fixture(); // two bars of 4/4 at 120: two quarters a second
-    m.tempo.push(Tempo { at: f(1, 1), bpm: 60.0, ramp: false, text: String::new(), hidden: false }); // bar 2 at 60
+    m.tempo.push(Tempo { at: f(1, 1), bpm: 60.0, ramp: false, text: String::new(), hidden: false, mark_hidden: false }); // bar 2 at 60
     let clip = |id, at, length, cue: Option<u64>, line| {
         let mut c = AudioClip::new(id, "Rain", "rain.wav", 1, at);
         (c.length, c.cue, c.cue_line) = (length, cue, line);
@@ -479,7 +479,7 @@ fn short_and_accented_notes_are_played_as_players_do() {
 fn the_tempo_follows_a_recordings_beats() {
     use corinzia_perform::follow::{follow, Follow};
     let mut m = movement(F::int(4), vec![]); // four bars of 4/4 at 120
-    m.tempo.push(Tempo { at: f(2, 1), bpm: 100.0, ramp: false, text: "Meno mosso".into(), hidden: false }); // bar 3
+    m.tempo.push(Tempo { at: f(2, 1), bpm: 100.0, ramp: false, text: "Meno mosso".into(), hidden: false, mark_hidden: false }); // bar 3
     // Ten beats from about quarter 2, slowing then quickening.
     let mut beats = vec![1.03];
     for g in [0.5, 0.55, 0.6, 0.65, 0.62, 0.58, 0.52, 0.5, 0.49] {
@@ -530,10 +530,66 @@ fn a_recording_that_starts_on_the_downbeat_moves_there() {
     assert!((r.bpm - 120.0).abs() < 1e-6);
     // The beat of 6/8 is a dotted crotchet; of 2/2, a minim.
     let mut c = m.clone();
-    c.meter[0] = Meter { at: F::ZERO, num: 6, den: 8, pickup: false, beams: [0; 8], hidden: false };
+    c.meter[0] = Meter { at: F::ZERO, num: 6, den: 8, pickup: false, beams: [0; 8], hidden: false, common: false };
     assert_eq!(beat_unit(&c, 0.0), 1.5);
     c.meter[0].num = 2;
     c.meter[0].den = 2;
     assert_eq!(beat_unit(&c, 0.0), 2.0);
     assert!(follow(&m, &Style::phrasing(false), &[1.0], 1.0, Follow::Beats).is_err());
+}
+
+/// A trill line trills every note under it; a tremolo between two notes
+/// alternates them over both, the second not played on its own; a
+/// glissando joins its note to the next, which starts sliding halfway
+/// through it.
+#[test]
+fn trill_lines_tremolos_between_notes_and_glissandi_play() {
+    let mut ids = Ids(100);
+    let mut evs = vec![
+        make_event(&mut ids, F::ZERO, f(1, 4), &[p(0, 0, 5)], 0),  // C5: under a trill line
+        make_event(&mut ids, f(1, 4), f(1, 4), &[p(0, 0, 4)], 0),  // C4 ~ E4: a tremolo
+        make_event(&mut ids, f(1, 2), f(1, 4), &[p(2, 0, 4)], 0),
+        make_event(&mut ids, f(3, 4), f(1, 4), &[p(4, 0, 4)], 0),  // G4 gliss to C5
+        make_event(&mut ids, f(1, 1), f(1, 4), &[p(0, 0, 5)], 0),
+    ];
+    evs[1].spans |= span::TREM_PAIR;
+    evs[3].spans |= span::GLISS;
+    let mut m = movement(F::int(2), evs);
+    m.lanes[0].lines.push(corinzia_score::score::LineSpan { id: 50, from: F::ZERO, to: f(1, 4), kind: corinzia_score::score::LineKind::Trill });
+    let perf = perform(&m);
+    let in_span = |a: f64, b: f64| perf.notes.iter().filter(|n| n.on_q >= a - 1e-9 && n.on_q < b - 1e-9).collect::<Vec<_>>();
+    // The trill: C5 and D5 by turns in the first quarter.
+    let trill: Vec<i32> = in_span(0.0, 1.0).iter().map(|n| n.key).collect();
+    assert!(trill.len() > 4 && trill.contains(&74) && trill.contains(&72), "{trill:?}");
+    // The tremolo: C4 and E4 by turns over two quarters, starting on C4.
+    let trem: Vec<i32> = in_span(1.0, 3.0).iter().map(|n| n.key).collect();
+    assert_eq!(trem.len(), 16, "32nds over a half note: {trem:?}");
+    assert!(trem.chunks(2).all(|c| c == [60, 64]));
+    // The glissando: G4 joined to C5, which slides in from halfway.
+    let g = in_span(3.0, 4.0);
+    assert!(g.len() == 1 && g[0].slurred && g[0].key == 67);
+    let c = in_span(4.0, 5.0);
+    assert!((c[0].glide_q - 0.5).abs() < 1e-9 && c[0].key == 72, "glide {}", c[0].glide_q);
+}
+
+/// A let-ring note sounds on past its end; a rit. slows the tempo to the
+/// mark it arrives at.
+#[test]
+fn let_ring_rings_and_rit_slows() {
+    let mut ids = Ids(100);
+    let mut evs = vec![make_event(&mut ids, F::ZERO, f(1, 4), &[p(0, 0, 4)], 0), make_event(&mut ids, f(1, 4), f(3, 4), &[], 0)];
+    evs[0].spans |= span::LET_RING;
+    let mut m = movement(F::int(3), evs);
+    let perf = perform(&m);
+    let c = &perf.notes[0];
+    assert!(c.full_off_q >= 3.0 - 1e-9 && c.gate == 1.0, "rings half a whole note past its end: {}", c.full_off_q);
+    // rit. over bar 2 from 120 to 96.
+    corinzia_edit::set_gradual(&mut m, F::int(1), F::int(2), "rit.", false);
+    let t = &m.tempo;
+    assert!(t.iter().any(|x| x.at == F::int(1) && x.ramp && x.text == "rit."));
+    assert!(t.iter().any(|x| x.at == F::int(2) && x.mark_hidden && (x.bpm - 96.0).abs() < 1e-9));
+    let perf = perform(&m);
+    // Bar 2 takes longer than bar 1 (slowing through it).
+    let bar = |b: f64| perf.tempo.seconds_at(4.0 * (b + 1.0)) - perf.tempo.seconds_at(4.0 * b);
+    assert!(bar(1.0) > bar(0.0) * 1.05, "{} vs {}", bar(1.0), bar(0.0));
 }

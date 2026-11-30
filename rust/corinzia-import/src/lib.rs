@@ -97,17 +97,19 @@ fn clef_name(c: Node) -> String {
     let sign = text_of(c, "sign").unwrap_or_default();
     let line: i64 = int(c, "line").unwrap_or(0);
     let octave: i64 = int(c, "clef-octave-change").unwrap_or(0);
-    match (sign.as_str(), line, octave) {
-        ("G", _, -1) => "treble_8",
-        ("F", _, -1) => "bass_8",
-        ("F", _, _) => "bass",
-        ("C", 4, _) => "tenor",
-        ("C", _, _) => "alto",
-        ("percussion", _, _) => "percussion",
-        ("TAB", _, _) => "tab",
-        _ => "treble",
-    }
-    .to_string()
+    let s = match sign.as_str() {
+        "percussion" => return "percussion".into(),
+        "TAB" => return "tab".into(),
+        "F" => 'F',
+        "C" => 'C',
+        _ => 'G',
+    };
+    // The clef on that line in that octave, else the sign's usual one in
+    // that octave, else its usual one.
+    let line = if line == 0 { match s { 'F' => 4, 'C' => 3, _ => 2 } } else { line as i32 };
+    let table = corinzia_score::score::clef::CLEFS;
+    let found = table.iter().find(|c| c.1 == s && c.2 == line && c.3 == octave as i32).or_else(|| table.iter().find(|c| c.1 == s && c.3 == octave as i32)).or_else(|| table.iter().find(|c| c.1 == s && c.3 == 0));
+    found.map_or("treble", |c| c.0).to_string()
 }
 
 /// A chord symbol as Corinzia writes them ("F#m7b5/E").
@@ -164,6 +166,10 @@ type BeamMark = (String, usize, Frac, u32, Option<String>, Id);
 /// One staff's music while reading: events per MusicXML voice.
 #[derive(Default)]
 struct StaffMusic {
+    /// Dashes open: true a gradual change of tempo, false a hairpin in words.
+    dashes: Vec<bool>,
+    /// A gradual change of tempo open (true: faster).
+    gradual: Option<bool>,
     clef: Option<String>,
     clefs: Vec<(Frac, String)>,
     /// Words: (at, text, written above the staff).
@@ -182,7 +188,7 @@ struct StaffMusic {
     graces: BTreeMap<String, Vec<Grace>>,
     /// Dynamics and hairpins waiting for the next event at or after a time.
     dynamics: Vec<(Frac, u8)>,
-    wedges: Vec<(Frac, u8)>,
+    wedges: Vec<(Frac, u16)>,
     /// Beams as written: (voice, bar, position in the bar, beams of the
     /// note's value, its first `<beam>`, event).
     beam_marks: Vec<BeamMark>,
@@ -547,7 +553,9 @@ impl PartReader {
                     movement.meter.retain(|x| x.at != at);
                     // (`print-object="no"`: counted, not shown.)
                     let hidden = t.attribute("print-object") == Some("no");
-                    movement.meter.push(Meter { at, num: b, den: bt.max(1), pickup: false, beams: beat_groups(t), hidden });
+                    // `symbol="common"` or `"cut"`: C or ¢ for 4/4 or 2/2.
+                    let common = matches!(t.attribute("symbol"), Some("common" | "cut")) && matches!((b, bt), (4, 4) | (2, 2));
+                    movement.meter.push(Meter { at, num: b, den: bt.max(1), pickup: false, beams: beat_groups(t), hidden, common });
                 }
             }
         }
@@ -759,13 +767,13 @@ fn instrument_changes(r: &mut PartReader, scored: &[(String, String, Option<u8>)
 /// a short first bar as a pickup in the opening meter.
 fn finish_movement(movement: &mut Movement, pickup: Option<Frac>) {
     if movement.meter.is_empty() {
-        movement.meter.push(Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false });
+        movement.meter.push(Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false });
     }
     if movement.keys.is_empty() {
         movement.keys.push(Key { at: Frac::ZERO, fifths: 0, minor: false });
     }
     if movement.tempo.is_empty() {
-        movement.tempo.push(Tempo { at: Frac::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false });
+        movement.tempo.push(Tempo { at: Frac::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false, mark_hidden: false });
     }
     movement.meter.sort_by_key(|a| a.at);
     movement.navigation.sort_by_key(|a| a.at);
@@ -775,7 +783,7 @@ fn finish_movement(movement: &mut Movement, pickup: Option<Frac>) {
         } else {
             movement.meter.remove(0);
         }
-        movement.meter.insert(0, Meter { at: Frac::ZERO, num: len.num, den: len.den, pickup: true, beams: [0; 8], hidden: false });
+        movement.meter.insert(0, Meter { at: Frac::ZERO, num: len.num, den: len.den, pickup: true, beams: [0; 8], hidden: false, common: false });
     }
     movement.keys.sort_by_key(|a| a.at);
     movement.tempo.sort_by_key(|a| a.at);
@@ -801,7 +809,7 @@ fn hand_beams(st: &mut StaffMusic, bars: &[Frac], meters: &[Meter], pickup: bool
     let mut keys: Vec<(String, usize)> = st.beam_marks.iter().map(|m| (m.0.clone(), m.1)).collect();
     keys.sort();
     keys.dedup();
-    let mut set: Vec<(Id, u8)> = Vec::new();
+    let mut set: Vec<(Id, u16)> = Vec::new();
     for (voice, bar) in keys {
         if bar == 0 && pickup {
             continue;
@@ -882,6 +890,8 @@ fn add_nav(movement: &mut Movement, p: &mut Project, at: Frac, kind: Nav) {
 fn direction(e: Node, at: Frac, (bar, bar_end): (Frac, Frac), first: bool, staff: &mut StaffMusic, movement: &mut Movement, p: &mut Project) {
     let mut words: Vec<String> = Vec::new();
     let mut bpm: Option<f64> = None;
+    let mut bpm_hidden = false;
+    let mut dashes: Option<bool> = None; // Some(true) start, Some(false) stop
     for dt in children(e, "direction-type") {
         for c in dt.children().filter(|c| c.is_element()) {
             match c.tag_name().name() {
@@ -908,7 +918,13 @@ fn direction(e: Node, at: Frac, (bar, bar_end): (Frac, Frac), first: bool, staff
                         words.push(t.to_string());
                     }
                 }
+                "dashes" => match c.attribute("type") {
+                    Some("start") => dashes = Some(true),
+                    Some("stop") => dashes = Some(false),
+                    _ => {}
+                },
                 "metronome" => {
+                    bpm_hidden = c.attribute("print-object") == Some("no");
                     let unit = text_of(c, "beat-unit").unwrap_or_else(|| "quarter".into());
                     let dotted = child(c, "beat-unit-dot").is_some();
                     if let Some(pm) = text_of(c, "per-minute").and_then(|t| t.parse::<f64>().ok()) {
@@ -990,10 +1006,43 @@ fn direction(e: Node, at: Frac, (bar, bar_end): (Frac, Frac), first: bool, staff
             add_nav(movement, p, if at > bar { bar_end } else { bar }, k);
         }
     }
+    // Words with dashes: a crescendo or diminuendo in words, or a gradual
+    // change of tempo (rit., accel.), to where the dashes stop.
+    if dashes == Some(true) {
+        if let Some(i) = words.iter().position(|w| corinzia_edit::parse_hairpin_words(w).is_some()) {
+            let cresc = corinzia_edit::parse_hairpin_words(&words.remove(i)).unwrap();
+            staff.wedges.push((at, if cresc { span::CRESC_START } else { span::DIM_START } | span::TEXT_HAIRPIN));
+            staff.dashes.push(false);
+        } else if let Some(i) = words.iter().position(|w| corinzia_edit::parse_gradual(w).is_some()) {
+            let w = words.remove(i);
+            staff.dashes.push(true);
+            if first {
+                // (A sound tempo here is where it starts from.)
+                let now = bpm.take().unwrap_or_else(|| movement.tempo.iter().filter(|t| t.at <= at).max_by_key(|t| t.at).map_or(120.0, |t| t.bpm));
+                movement.tempo.retain(|t| t.at != at);
+                movement.tempo.push(Tempo { at, bpm: now, ramp: true, text: w, hidden: false, mark_hidden: false });
+                staff.gradual = Some(corinzia_edit::parse_gradual(&movement.tempo.last().unwrap().text).unwrap_or(false));
+            }
+        }
+    } else if dashes == Some(false) {
+        match staff.dashes.pop() {
+            Some(false) => staff.wedges.push((at, span::HAIRPIN_END)),
+            Some(true) => {
+                // Where a gradual change arrives: its speed (a hidden mark
+                // when the file gives none).
+                if let (Some(faster), true, None) = (staff.gradual.take(), first, bpm) {
+                    let from = movement.tempo.iter().filter(|t| t.at < at).max_by_key(|t| t.at).map_or(120.0, |t| t.bpm);
+                    movement.tempo.retain(|t| t.at != at);
+                    movement.tempo.push(Tempo { at, bpm: corinzia_model::bounded_bpm(from * if faster { 1.25 } else { 0.8 }), ramp: false, text: String::new(), hidden: false, mark_hidden: true });
+                }
+            }
+            None => {}
+        }
+    }
     match bpm {
         Some(b) if first => {
             movement.tempo.retain(|t| t.at != at);
-            movement.tempo.push(Tempo { at, bpm: corinzia_model::bounded_bpm(b), ramp: false, text: words.join(" "), hidden: false });
+            movement.tempo.push(Tempo { at, bpm: corinzia_model::bounded_bpm(b), ramp: false, text: words.join(" "), hidden: false, mark_hidden: bpm_hidden && words.is_empty() });
         }
         _ => {
             // Words above the staff are directions (technique text, set
@@ -1103,6 +1152,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
     let mut arts = if child(e, "cue").is_some() { art::CUE } else { 0u16 };
     let mut finger: Option<u8> = None;
     let mut slur_marks: Vec<(bool, u8, i8)> = Vec::new();
+    let mut spans = 0u16;
     // Every <notations> of the note (some files split them).
     for nt in children(e, "notations") {
         for c in nt.children().filter(|c| c.is_element()) {
@@ -1121,6 +1171,9 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
                     }
                 }
                 "fermata" => arts |= art::FERMATA,
+                "tied" if c.attribute("type") == Some("let-ring") => spans |= span::LET_RING,
+                // A glissando (wavy) or a slide (straight) to the next note.
+                "glissando" | "slide" if c.attribute("type") == Some("start") => spans |= span::GLISS,
                 "technical" => {
                     for t in c.children().filter(|t| t.is_element()) {
                         match t.tag_name().name() {
@@ -1148,12 +1201,37 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
                     }
                 }
                 "ornaments" => {
+                    // A trill with a wavy line: the line is the trill.
+                    let wavy = children(c, "wavy-line").any(|w| w.attribute("type") == Some("start"));
                     for o in c.children().filter(|o| o.is_element()) {
                         arts |= match o.tag_name().name() {
-                            "trill-mark" => art::TRILL,
+                            "trill-mark" if !wavy => art::TRILL,
                             "mordent" | "inverted-mordent" => art::MORDENT,
                             "turn" | "inverted-turn" => art::TURN,
-                            "tremolo" => art::TREMOLO,
+                            // Between two notes (start on the first), or on one.
+                            "tremolo" => match o.attribute("type") {
+                                Some("start") => {
+                                    spans |= span::TREM_PAIR;
+                                    0
+                                }
+                                Some("stop") => 0,
+                                _ => art::TREMOLO,
+                            },
+                            "wavy-line" => {
+                                match o.attribute("type") {
+                                    Some("start") => staff.open_lines.push((start, LineKind::Trill)),
+                                    Some("stop") => {
+                                        if let Some(i) = staff.open_lines.iter().rposition(|(_, k)| *k == LineKind::Trill) {
+                                            let (from, kind) = staff.open_lines.remove(i);
+                                            if start + dur > from {
+                                                staff.lines.push(LineSpan { id: p.allocate_id(), from, to: start + dur, kind });
+                                            }
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                                0
+                            }
                             _ => 0,
                         };
                     }
@@ -1187,6 +1265,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
                 last.fingering = if fingers.iter().any(|&f| f > 0) { fingers } else { vec![] };
                 last.kind = EventKind::Chord;
                 last.articulations |= arts;
+                last.spans |= spans;
                 let note = last.id;
                 slurs.marks.extend(slur_marks.iter().map(|&(st, n, d)| (start, (staff_index, voice.clone()), note, st, n, d)));
                 return;
@@ -1199,7 +1278,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
         _ => vec![],
     };
     let kind = if heads.is_empty() { EventKind::Rest } else { EventKind::Note };
-    events.push(Event { id, kind, start, duration: dur, heads, articulations: arts, dynamic: None, spans: 0, lyrics, graces, fingering: finger.filter(|_| !rest).into_iter().collect() });
+    events.push(Event { id, kind, start, duration: dur, heads, articulations: arts, dynamic: None, spans, lyrics, graces, fingering: finger.filter(|_| !rest).into_iter().collect() });
     if !rest {
         slurs.marks.extend(slur_marks.iter().map(|&(st, n, d)| (start, (staff_index, voice.clone()), id, st, n, d)));
     }

@@ -9,10 +9,17 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub const SCHEMA: &str = include_str!("../../../schema/project.sql");
-/// The file format this version reads and writes (`PRAGMA user_version`).
-/// The format is not stable yet: a file of another version is refused, not
-/// guessed at. 2: Byzantine chants.
-pub const FORMAT_VERSION: i64 = 2;
+/// The file format this version writes (`PRAGMA user_version`). Older
+/// formats down to [`OLDEST_FORMAT`] are read and upgraded (see
+/// [`upgrade`]); a newer one is refused, not guessed at.
+///
+/// * 2: Byzantine chants (the first versioned format).
+/// * 3: notes' span marks in 16 bits (let-ring ties, text-style hairpins
+///   and room for more); tempo marks hidden by hand. Format 2's values
+///   read as they are.
+pub const FORMAT_VERSION: i64 = 3;
+/// The oldest format this version reads.
+pub const OLDEST_FORMAT: i64 = 2;
 /// `PRAGMA application_id` of a .project file: "CORZ".
 const APPLICATION_ID: i64 = 1129271898;
 /// Voice content is stored in chunks of this many whole notes.
@@ -51,31 +58,77 @@ fn chunk_of(start: Frac) -> i64 {
     start.num.div_euclid(start.den * CHUNK_WHOLE_NOTES)
 }
 
-/// Opens a project database, creating it if the file is new or empty. A
-/// file that is not a Corinzia project, or is of another format version,
-/// is refused and left untouched.
-fn open_db(path: &Path) -> Result<Connection> {
-    let db = Connection::open(path)?;
+/// Brings a database of format `from` up to [`FORMAT_VERSION`], step by
+/// step: each step does what its format changed (tables, columns, stored
+/// values); new JSON keys need no step, as readers default them.
+fn upgrade(db: &Connection, from: i64) -> Result<()> {
+    for to in from + 1..=FORMAT_VERSION {
+        // 3: span marks widened and a tempo mark's own hidden flag: the
+        // stored numbers and keys of format 2 read unchanged.
+        let _ = to;
+    }
+    db.execute_batch(SCHEMA)?;
+    db.pragma_update(None, "user_version", FORMAT_VERSION)?;
+    Ok(())
+}
+
+/// The format version of a project database (0: an empty, new file). One
+/// that is not a Corinzia project, or of a format this version does not
+/// read, is refused.
+fn version_of(db: &Connection, path: &Path) -> Result<i64> {
     let not_a_project = || Error(format!("{} is not a Corinzia project", path.display()));
     let tables: i64 = db.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0)).map_err(|_| not_a_project())?;
-    if tables > 0 {
-        let app: i64 = db.pragma_query_value(None, "application_id", |r| r.get(0))?;
-        let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if app != APPLICATION_ID {
-            return Err(not_a_project());
-        }
-        if version > FORMAT_VERSION {
-            return Err(Error(format!(
-                "{} was saved by a newer Corinzia (file format {version}; this version reads format {FORMAT_VERSION}): open it there, or export MusicXML from it",
-                path.display()
-            )));
-        }
-        if version < FORMAT_VERSION {
-            return Err(Error(format!(
-                "{} was saved by an earlier Corinzia preview (file format {version}; this version reads format {FORMAT_VERSION}): the format is not stable yet, so open it in that version and export MusicXML",
-                path.display()
-            )));
-        }
+    if tables == 0 {
+        return Ok(0);
+    }
+    let app: i64 = db.pragma_query_value(None, "application_id", |r| r.get(0))?;
+    if app != APPLICATION_ID {
+        return Err(not_a_project());
+    }
+    let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version > FORMAT_VERSION {
+        return Err(Error(format!(
+            "{} was saved by a newer Corinzia (file format {version}; this version reads formats {OLDEST_FORMAT} to {FORMAT_VERSION}): open it there, or export MusicXML from it",
+            path.display()
+        )));
+    }
+    if version < OLDEST_FORMAT {
+        return Err(Error(format!(
+            "{} was saved by an early Corinzia preview (file format {version}; this version reads formats {OLDEST_FORMAT} to {FORMAT_VERSION}): open it in that version and export MusicXML",
+            path.display()
+        )));
+    }
+    Ok(version)
+}
+
+/// Opens a project to read it. A file of an older format is read through a
+/// copy brought up to date, so opening it never changes it (saving writes
+/// the current format).
+fn open_for_reading(path: &Path) -> Result<(Connection, Option<std::path::PathBuf>)> {
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let version = version_of(&db, path)?;
+    if version == FORMAT_VERSION {
+        return Ok((db, None));
+    }
+    drop(db);
+    static COPIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let copy = std::env::temp_dir().join(format!("corinzia-upgrade-{}-{n}.project", std::process::id()));
+    std::fs::copy(path, &copy).map_err(|e| Error(format!("{}: {e}", path.display())))?;
+    let db = Connection::open(&copy)?;
+    upgrade(&db, version)?;
+    Ok((db, Some(copy)))
+}
+
+/// Opens a project database to write it, creating it if the file is new or
+/// empty and bringing an older format up to date. A file that is not a
+/// Corinzia project, or of a format this version does not read, is refused
+/// and left untouched.
+fn open_db(path: &Path) -> Result<Connection> {
+    let db = Connection::open(path)?;
+    let version = version_of(&db, path)?;
+    if version > 0 && version < FORMAT_VERSION {
+        upgrade(&db, version)?;
     }
     db.execute_batch(SCHEMA)?;
     db.pragma_update(None, "user_version", FORMAT_VERSION)?;
@@ -93,15 +146,24 @@ pub fn load(path: &Path) -> Result<Project> {
     if !path.exists() {
         return Err(Error(format!("{} does not exist", path.display())));
     }
-    let db = open_db(path)?;
+    let (db, copy) = open_for_reading(path)?;
+    let p = read_project(&db);
+    drop(db);
+    if let Some(c) = copy {
+        let _ = std::fs::remove_file(c);
+    }
+    p
+}
+
+fn read_project(db: &Connection) -> Result<Project> {
     let mut p = Project { sample_rate: 48000.0, next_id: 1, ..Default::default() };
-    load_header(&db, &mut p)?;
-    load_settings(&db, &mut p)?;
-    load_graph(&db, &mut p)?;
-    load_tracks(&db, &mut p)?;
-    load_players(&db, &mut p)?;
-    load_instrument_settings(&db, &mut p)?;
-    load_movements(&db, &mut p)?;
+    load_header(db, &mut p)?;
+    load_settings(db, &mut p)?;
+    load_graph(db, &mut p)?;
+    load_tracks(db, &mut p)?;
+    load_players(db, &mut p)?;
+    load_instrument_settings(db, &mut p)?;
+    load_movements(db, &mut p)?;
     Ok(p)
 }
 
@@ -406,6 +468,7 @@ fn load_movements(db: &Connection, p: &mut Project) -> Result<()> {
                 ramp: t["ramp"].as_bool().unwrap_or(false),
                 text: t["text"].as_str().unwrap_or("").to_string(),
                 hidden: t["hidden"].as_bool().unwrap_or(false),
+                mark_hidden: t["mark_hidden"].as_bool().unwrap_or(false),
             });
         }
         for t in serde_json::from_str::<Vec<Value>>(&meter)? {
@@ -414,7 +477,7 @@ fn load_movements(db: &Connection, p: &mut Project) -> Result<()> {
                 *d = v.as_u64().unwrap_or(0).min(64) as u8;
             }
             let (num, den) = bounded_meter(t["num"].as_i64().unwrap_or(4), t["den"].as_i64().unwrap_or(4));
-            m.meter.push(Meter { at: frac(&t["at"]), num, den, pickup: t["pickup"].as_bool().unwrap_or(false), beams, hidden: t["hidden"].as_bool().unwrap_or(false) });
+            m.meter.push(Meter { at: frac(&t["at"]), num, den, pickup: t["pickup"].as_bool().unwrap_or(false), beams, hidden: t["hidden"].as_bool().unwrap_or(false), common: t["common"].as_bool().unwrap_or(false) });
         }
         for t in serde_json::from_str::<Vec<Value>>(&keys)? {
             m.keys.push(Key { at: frac(&t["at"]), fifths: t["fifths"].as_i64().unwrap_or(0).clamp(-7, 7) as i32, minor: t["minor"].as_bool().unwrap_or(false) });
@@ -590,7 +653,7 @@ struct StoredEvent {
     #[serde(default, rename = "dyn")]
     dynamic: Option<u8>,
     #[serde(default)]
-    sp: u8,
+    sp: u16,
     #[serde(default)]
     h: Vec<StoredHead>,
     #[serde(default)]
@@ -706,6 +769,7 @@ fn layout_from(v: &Value, d: Layout) -> Layout {
         bars_per_system: v["bars_per_system"].as_u64().unwrap_or(d.bars_per_system as u64) as u32,
         page_numbers: v["page_numbers"].as_bool().unwrap_or(d.page_numbers),
         condense: v["condense"].as_bool().unwrap_or(d.condense),
+        hide_empty: v["hide_empty"].as_bool().unwrap_or(d.hide_empty),
     }
 }
 
@@ -714,7 +778,7 @@ fn layout_json(l: &Layout) -> Value {
         "page_width_mm": l.page_width_mm, "page_height_mm": l.page_height_mm, "landscape": l.landscape,
         "staff_mm": l.staff_mm, "margin_y_mm": l.margin_y_mm, "margin_x_mm": l.margin_x_mm,
         "spacing": l.spacing, "staff_distance": l.staff_distance, "system_gap": l.system_gap,
-        "bars_per_system": l.bars_per_system, "page_numbers": l.page_numbers, "condense": l.condense,
+        "bars_per_system": l.bars_per_system, "page_numbers": l.page_numbers, "condense": l.condense, "hide_empty": l.hide_empty,
     })
 }
 
@@ -927,6 +991,9 @@ fn save_movement(tx: &rusqlite::Transaction, m: &Movement) -> Result<()> {
             if t.hidden {
                 o["hidden"] = json!(true);
             }
+            if t.mark_hidden {
+                o["mark_hidden"] = json!(true);
+            }
             o
         })
         .collect());
@@ -940,6 +1007,9 @@ fn save_movement(tx: &rusqlite::Transaction, m: &Movement) -> Result<()> {
             }
             if t.hidden {
                 j["hidden"] = json!(true);
+            }
+            if t.common {
+                j["common"] = json!(true);
             }
             j
         })

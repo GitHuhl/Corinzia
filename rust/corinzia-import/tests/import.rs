@@ -504,3 +504,86 @@ fn hidden_time_signatures_import_and_survive_a_round_trip() {
     assert!(out.contains(r#"<time print-object="no">"#));
     check(&musicxml(out.as_bytes()).unwrap());
 }
+
+/// The clefs and C / ¢ survive MusicXML both ways.
+#[test]
+fn clefs_and_time_symbols_survive_a_round_trip() {
+    for (sign, line, octave, name) in [("G", 1, 0, "french"), ("C", 1, 0, "soprano"), ("C", 2, 0, "mezzosoprano"), ("C", 5, 0, "baritone"), ("F", 3, 0, "varbaritone"), ("F", 5, 0, "subbass"), ("G", 2, 1, "treble^8"), ("G", 2, -2, "treble_15"), ("F", 4, 1, "bass^8"), ("F", 4, -2, "bass_15")] {
+        let oct = if octave != 0 { format!("<clef-octave-change>{octave}</clef-octave-change>") } else { String::new() };
+        let xml = format!(
+            r#"<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>X</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time symbol="cut"><beats>2</beats><beat-type>2</beat-type></time><clef><sign>{sign}</sign><line>{line}</line>{oct}</clef></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure></part></score-partwise>"#
+        );
+        let check = |p: &Project| {
+            assert_eq!(p.instruments[0].clef, name, "{sign} {line} {octave}");
+            let m = &p.movements[0].meter[0];
+            assert!(m.common && (m.num, m.den) == (2, 2), "cut time");
+        };
+        let p = musicxml(xml.as_bytes()).unwrap();
+        check(&p);
+        let out = corinzia_perform::musicxml(&p, &p.movements[0]).unwrap();
+        assert!(out.contains(r#"symbol="cut""#));
+        check(&musicxml(out.as_bytes()).unwrap());
+    }
+}
+
+/// Trill lines, glissandi and tremolos between notes survive MusicXML both
+/// ways (the tremolo's notes written at their combined value).
+#[test]
+fn trill_lines_glissandi_and_tremolos_survive_a_round_trip() {
+    use corinzia_model::LineKind;
+    use corinzia_score::score::span;
+    let n = |step: &str, oct: u8, ty: &str, notations: &str| format!("<note><pitch><step>{step}</step><octave>{oct}</octave></pitch><duration>1</duration><voice>1</voice><type>{ty}</type><notations>{notations}</notations></note>");
+    let xml = format!(
+        r#"<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>V</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>{}{}{}{}</measure></part></score-partwise>"#,
+        n("C", 5, "quarter", r#"<ornaments><trill-mark/><wavy-line type="start"/><wavy-line type="stop"/></ornaments>"#),
+        n("G", 4, "quarter", r#"<glissando type="start" line-type="solid"/>"#),
+        n("C", 4, "half", r#"<glissando type="stop" line-type="solid"/><ornaments><tremolo type="start">3</tremolo></ornaments>"#),
+        n("E", 4, "half", r#"<ornaments><tremolo type="stop">3</tremolo></ornaments>"#),
+    );
+    let check = |p: &Project| {
+        let l = &p.movements[0].lanes[0];
+        assert!(l.lines.iter().any(|x| x.kind == LineKind::Trill && x.from == Frac::ZERO), "{:?}", l.lines);
+        let evs = &l.voices[0].events;
+        assert!(evs[1].spans & span::GLISS != 0);
+        assert!(evs[2].spans & span::TREM_PAIR != 0 && evs[3].spans & span::TREM_PAIR == 0);
+        assert!(evs[0].articulations & art::TRILL == 0, "the line is the trill");
+    };
+    let p = musicxml(xml.as_bytes()).unwrap();
+    check(&p);
+    let out = corinzia_perform::musicxml(&p, &p.movements[0]).unwrap();
+    assert!(out.contains(r#"<wavy-line type="start"/>"#) && out.contains(r#"<glissando type="start""#) && out.contains(r#"<tremolo type="start">3</tremolo>"#));
+    assert!(out.contains("<type>half</type>"), "a tremolo's quarters written as halves");
+    check(&musicxml(out.as_bytes()).unwrap());
+}
+
+/// Let-ring ties, cresc. in words and rit. lines survive MusicXML both ways.
+#[test]
+fn let_ring_cresc_words_and_rit_survive_a_round_trip() {
+    let xml = r#"<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1">
+<measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>100</per-minute></metronome></direction-type><sound tempo="100"/></direction>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notations><tied type="let-ring"/></notations></note>
+<direction placement="below"><direction-type><words>cresc.</words></direction-type><direction-type><dashes type="start"/></direction-type></direction>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
+<direction><direction-type><dashes type="stop"/></direction-type></direction>
+<note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note></measure>
+<measure number="2"><direction placement="above"><direction-type><words>rit.</words></direction-type><direction-type><dashes type="start"/></direction-type></direction>
+<note><pitch><step>G</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure>
+<measure number="3"><direction placement="above"><direction-type><dashes type="stop"/></direction-type></direction>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure></part></score-partwise>"#;
+    let check = |p: &Project| {
+        let m = &p.movements[0];
+        let evs = &m.lanes[0].voices[0].events;
+        assert!(evs[0].spans & span::LET_RING != 0, "let ring");
+        assert!(evs[1].spans & span::CRESC_START != 0 && evs[1].spans & span::TEXT_HAIRPIN != 0, "cresc. in words: {:b}", evs[1].spans);
+        assert!(evs[3].spans & span::HAIRPIN_END != 0, "ends at its stop");
+        assert!(m.tempo.iter().any(|t| t.ramp && t.text == "rit." && t.at == Frac::int(1)), "{:?}", m.tempo);
+        assert!(m.tempo.iter().any(|t| t.at == Frac::int(2) && t.mark_hidden && t.bpm < 100.0), "{:?}", m.tempo);
+        assert!(m.lanes[0].texts.is_empty(), "the words are the marks, not texts: {:?}", m.lanes[0].texts);
+    };
+    let p = musicxml(xml.as_bytes()).unwrap();
+    check(&p);
+    let out = corinzia_perform::musicxml(&p, &p.movements[0]).unwrap();
+    check(&musicxml(out.as_bytes()).unwrap());
+}

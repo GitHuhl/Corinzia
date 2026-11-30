@@ -164,6 +164,19 @@ impl Editor {
         self.caret = at;
     }
 
+    /// Hides or shows tempo mark `index`: hidden, it is still played but not
+    /// engraved.
+    pub fn set_tempo_hidden(&mut self, index: usize, hidden: bool) -> bool {
+        let label = if hidden { "Hide tempo mark" } else { "Show tempo mark" };
+        self.transact(label, |m, _| match m.tempo.get_mut(index) {
+            Some(t) if t.mark_hidden != hidden => {
+                t.mark_hidden = hidden;
+                true
+            }
+            _ => false,
+        })
+    }
+
     /// Hides or shows the time signature of meter `index`: hidden, it still
     /// counts the bars, but is not engraved and takes no room.
     pub fn set_meter_hidden(&mut self, index: usize, hidden: bool) -> bool {
@@ -298,6 +311,11 @@ impl Editor {
             return Ok(());
         }
         if kind == PopoverKind::Dynamic {
+            // "cresc." / "dim." over the passage: in words with a dashed line.
+            if let Some(crescendo) = edit::parse_hairpin_words(&text) {
+                self.add_hairpin_styled(crescendo, true);
+                return Ok(());
+            }
             let mark = parse_dynamic(&text)?;
             if self.range.is_none() && self.selection.is_none() {
                 return Err("Select a note first".into());
@@ -310,8 +328,15 @@ impl Editor {
             self.apply_tuplet(a, n);
             return Ok(());
         }
-        if kind == PopoverKind::Ornament {
-            let bit = edit::parse_ornament(&text).ok_or("Ornament not understood: tr, mordent, turn, trem, arp, breath, caesura, fermata")?;
+        if kind == PopoverKind::Ornament && line_text(kind, &text).is_none() {
+            if let Some(flag) = edit::parse_note_link(&text) {
+                if self.range.is_none() && self.selection.is_none() {
+                    return Err("Select notes first".into());
+                }
+                self.toggle_link(flag);
+                return Ok(());
+            }
+            let bit = edit::parse_ornament(&text).ok_or("Ornament not understood: tr, tr~, mordent, turn, trem, trem2, gliss, lv, arp, breath, caesura, fermata")?;
             if self.range.is_none() && self.selection.is_none() {
                 return Err("Select notes first".into());
             }
@@ -344,10 +369,11 @@ impl Editor {
             }
             PopoverKind::Time => {
                 let (n, d, beams) = edit::parse_time_grouped(&text).ok_or("Time signature not understood: try 3/4, 6/8, C, C|, \"7/8 2+2+3\" or \"pickup 1/4\"")?;
+                let symbol = edit::time_is_symbol(&text);
                 at = bar;
                 label = "Time signature".into();
                 Box::new(move |m, _| {
-                    edit::set_meter_grouped(m, bar, n, d, beams);
+                    edit::set_meter_grouped(m, bar, n, d, beams, symbol);
                     // Keep the movement a whole number of bars in the new meter.
                     let last = edit::bar_start_at_or_before(m, m.length);
                     if last != m.length {
@@ -355,7 +381,7 @@ impl Editor {
                     }
                 })
             }
-            PopoverKind::Clef | PopoverKind::Technique if line_text(kind, &text).is_some() => {
+            PopoverKind::Clef | PopoverKind::Technique | PopoverKind::Ornament if line_text(kind, &text).is_some() => {
                 // Octave lines and pedal over the passage, the selected note, or the bar.
                 let (l0, l1, from, to) = match (self.range, self.selection.and_then(|id| self.event_of(id))) {
                     (Some(r), _) => (r.lane_from, r.lane_to, r.from, r.to),
@@ -366,6 +392,7 @@ impl Editor {
                 let line = line_text(kind, &text).unwrap();
                 label = match line {
                     Some(LineKind::Pedal) => "Pedal".into(),
+                    Some(LineKind::Trill) => "Trill line".into(),
                     Some(k) => format!("{} line", k.code()),
                     None if kind == PopoverKind::Technique => "Pedal off".into(),
                     None => "Loco".into(),
@@ -374,7 +401,7 @@ impl Editor {
                     for li in l0..=l1.min(m.lanes.len().saturating_sub(1)) {
                         match line {
                             Some(k) => edit::set_line(m, li, from, to, k, ids),
-                            None => edit::remove_lines(m, li, from, to, kind == PopoverKind::Technique, ids),
+                            None => edit::remove_lines(m, li, from, to, if kind == PopoverKind::Technique { LineKind::Pedal.family() } else { LineKind::Octave(1).family() }, ids),
                         }
                     }
                 })
@@ -393,6 +420,15 @@ impl Editor {
                 label = "Barline".into();
                 let at = at;
                 Box::new(move |m, ids| edit::set_barline(m, at, b, ids))
+            }
+            PopoverKind::Tempo if edit::parse_gradual(&text).is_some() => {
+                // rit. / accel. over the passage (else to the bar's end).
+                let faster = edit::parse_gradual(&text).unwrap();
+                let (from, to) = self.range.map_or((target, bars.1), |r| (r.from, r.to));
+                at = from;
+                label = if faster { "Accelerando".into() } else { "Ritardando".into() };
+                let words = text.clone();
+                Box::new(move |m, _| edit::set_gradual(m, from, to, &words, faster))
             }
             PopoverKind::Tempo => {
                 let t = edit::parse_tempo(&text).ok_or("Tempo not understood: try \"Allegro\", \"Andante 84\" or \"q=96\"")?;

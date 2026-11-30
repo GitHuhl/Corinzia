@@ -14,13 +14,21 @@ impl App {
     /// A choice in a time signature's right-click menu.
     pub(crate) fn menu(&mut self, msg: MenuMsg) -> Task<Message> {
         let Some(menu) = self.score.menu.take() else { return Task::none() };
-        match msg {
-            MenuMsg::Hide(hidden) => {
-                self.editor.set_meter_hidden(menu.meter, hidden);
-                self.editor.select(Some(corinzia_score::score::ids::meter(menu.meter)));
+        use corinzia_score::score::ids;
+        match (msg, menu.what) {
+            (MenuMsg::Hide(hidden), Marked::Time(meter)) => {
+                self.editor.set_meter_hidden(meter, hidden);
+                self.editor.select(Some(ids::meter(meter)));
                 self.sync();
             }
-            MenuMsg::Change => {
+            (MenuMsg::Hide(hidden), Marked::Tempo(i)) => {
+                self.editor.set_tempo_hidden(i, hidden);
+                self.editor.select(Some(ids::tempo(i)));
+                self.sync();
+            }
+            // A tempo mark: its popover with its text, as a double-click.
+            (MenuMsg::Change, Marked::Tempo(i)) => return self.edit_on_page(ids::tempo(i)),
+            (MenuMsg::Change, Marked::Time(_)) => {
                 self.editor.target_mark(menu.lane, menu.at, PopoverKind::Time);
                 self.sync();
                 self.score.popover = Some(Popover { kind: PopoverKind::Time, input: String::new(), error: None, target: None, anchor: Some(menu.screen) });

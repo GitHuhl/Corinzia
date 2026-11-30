@@ -178,12 +178,18 @@ pub fn interval_between(from: (i8, i8), to: (i8, i8)) -> Interval {
     Interval::new(steps, semis)
 }
 
+/// Whether a time signature is typed as a symbol: "C" (common time) or
+/// "C|", "¢", "cut", "alla breve" (cut time).
+pub fn time_is_symbol(text: &str) -> bool {
+    matches!(text.trim().to_lowercase().as_str(), "c" | "common" | "common time" | "c|" | "¢" | "cut" | "cut time" | "alla breve")
+}
+
 /// "3/4", "6/8", "c" (= 4/4), "C|" or "cut" (= 2/2).
 pub fn parse_time(text: &str) -> Option<(i64, i64)> {
     let t = text.trim().to_lowercase();
     match t.as_str() {
-        "c" | "common" => return Some((4, 4)),
-        "c|" | "cut" | "alla breve" => return Some((2, 2)),
+        "c" | "common" | "common time" => return Some((4, 4)),
+        "c|" | "¢" | "cut" | "cut time" | "alla breve" => return Some((2, 2)),
         _ => {}
     }
     let (n, d) = t.split_once('/')?;
@@ -200,8 +206,19 @@ pub fn parse_clef(text: &str) -> Option<&'static str> {
         "bass" | "f" => "bass",
         "alto" | "c" | "viola" => "alto",
         "tenor" => "tenor",
-        "treble_8" | "g8" => "treble_8",
-        "bass_8" | "f8" => "bass_8",
+        "treble_8" | "g8" | "treble 8vb" | "tenor g" => "treble_8",
+        "treble^8" | "g8va" | "treble 8va" => "treble^8",
+        "treble_15" | "treble 15mb" => "treble_15",
+        "treble^15" | "treble 15ma" => "treble^15",
+        "french" | "french violin" => "french",
+        "soprano" => "soprano",
+        "mezzosoprano" | "mezzo-soprano" | "mezzo" => "mezzosoprano",
+        "baritone" | "baritone c" => "baritone",
+        "varbaritone" | "baritone f" => "varbaritone",
+        "bass_8" | "f8" | "bass 8vb" => "bass_8",
+        "bass^8" | "bass 8va" => "bass^8",
+        "bass_15" | "bass 15mb" => "bass_15",
+        "subbass" | "sub-bass" => "subbass",
         "percussion" | "perc" => "percussion",
         _ => return None,
     })
@@ -351,6 +368,22 @@ pub fn parse_ornament(text: &str) -> Option<u16> {
         "down bow" | "downbow" | "down-bow" | "n" => art::DOWN_BOW,
         _ => return None,
     })
+}
+
+/// A mark joining a note to the next, typed into the ornament popover:
+/// "gliss" (`span::GLISS`), "trem2" or "tremolo between" (`span::TREM_PAIR`).
+pub fn parse_note_link(text: &str) -> Option<u16> {
+    Some(match text.trim().to_lowercase().as_str() {
+        "gliss" | "gliss." | "glissando" | "port." | "portamento" | "slide" => corinzia_score::score::span::GLISS,
+        "trem2" | "tremolo between" | "tremolo pair" | "two-note tremolo" | "trem between" => corinzia_score::score::span::TREM_PAIR,
+        "lv" | "l.v." | "let ring" | "laissez vibrer" | "let-ring" => corinzia_score::score::span::LET_RING,
+        _ => return None,
+    })
+}
+
+/// A trill line typed into the ornament popover ("tr~", "trill line").
+pub fn parse_trill_line(text: &str) -> bool {
+    matches!(text.trim().to_lowercase().as_str(), "tr~" | "trill~" | "trill line" | "tr line" | "tr ~")
 }
 
 /// Bowings typed into the technique popover.
@@ -511,18 +544,20 @@ pub fn set_key(m: &mut Movement, at: Frac, key: KeySig) {
 }
 /// A meter at the start of a pickup bar applies from the bar after it.
 pub fn set_meter(m: &mut Movement, at: Frac, num: i64, den: i64) {
-    set_meter_grouped(m, at, num, den, [0; 8]);
+    set_meter_grouped(m, at, num, den, [0; 8], false);
 }
 
-/// As [`set_meter`], with its beam groups (in 1/den; zeros: the default).
-pub fn set_meter_grouped(m: &mut Movement, at: Frac, num: i64, den: i64, beams: [u8; 8]) {
+/// As [`set_meter`], with its beam groups (in 1/den; zeros: the default)
+/// and, for 4/4 or 2/2, whether it is written as C or ¢.
+pub fn set_meter_grouped(m: &mut Movement, at: Frac, num: i64, den: i64, beams: [u8; 8], common: bool) {
+    let common = common && matches!((num, den), (4, 4) | (2, 2));
     let at = match m.meter.iter().find(|x| x.at == at && x.pickup) {
         Some(p) => at + Frac::new(p.num, p.den),
         None => at,
     };
     // (A hidden one retyped stays hidden.)
     let hidden = m.meter.iter().any(|x| x.at == at && x.hidden);
-    replace_at(&mut m.meter, at, Meter { at, num, den, pickup: false, beams, hidden }, |k| k.at);
+    replace_at(&mut m.meter, at, Meter { at, num, den, pickup: false, beams, hidden, common }, |k| k.at);
 }
 
 /// A time signature with its beam groups: "7/8 2+2+3", "2+2+3/8",
@@ -584,9 +619,9 @@ pub fn set_pickup(m: &mut Movement, len: Option<Frac>) {
         x.at = len;
     }
     if m.meter.iter().all(|x| x.at != len) {
-        m.meter.push(Meter { at: len, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false });
+        m.meter.push(Meter { at: len, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false });
     }
-    m.meter.insert(0, Meter { at: Frac::ZERO, num: len.num, den: len.den, pickup: true, beams: [0; 8], hidden: false });
+    m.meter.insert(0, Meter { at: Frac::ZERO, num: len.num, den: len.den, pickup: true, beams: [0; 8], hidden: false, common: false });
     m.meter.sort_by_key(|a| a.at);
 }
 
@@ -604,8 +639,47 @@ pub fn parse_pickup(text: &str, beat: Frac) -> Option<Option<Frac>> {
     };
     (len > Frac::ZERO).then_some(Some(len))
 }
+/// A gradual change of tempo typed in words: `Some(false)` slowing ("rit.",
+/// "rall.", "allarg."), `Some(true)` quickening ("accel.", "string.").
+pub fn parse_gradual(text: &str) -> Option<bool> {
+    let t = text.trim().to_lowercase();
+    let t = t.trim_end_matches('.');
+    match t {
+        "rit" | "ritard" | "ritardando" | "rall" | "rallentando" | "allarg" | "allargando" | "poco rit" | "molto rit" => Some(false),
+        "accel" | "accelerando" | "string" | "stringendo" | "poco accel" => Some(true),
+        _ => None,
+    }
+}
+
+/// A crescendo or diminuendo typed in words: `Some(true)` "cresc.",
+/// `Some(false)` "dim." or "decresc.".
+pub fn parse_hairpin_words(text: &str) -> Option<bool> {
+    match text.trim().to_lowercase().trim_end_matches('.') {
+        "cresc" | "crescendo" => Some(true),
+        "dim" | "dimin" | "diminuendo" | "decresc" | "decrescendo" => Some(false),
+        _ => None,
+    }
+}
+
+/// A gradual change of tempo over `[from, to)`, in words ("rit.", shown with
+/// a dashed line): the tempo there changing to a fifth slower (a quarter
+/// faster for accel.) by `to`, where a mark (hidden, unless one is already
+/// there) holds the speed it arrives at.
+pub fn set_gradual(m: &mut Movement, from: Frac, to: Frac, words: &str, faster: bool) {
+    if to <= from {
+        return;
+    }
+    let now = m.tempo.iter().filter(|t| t.at <= from).max_by_key(|t| t.at).map_or(120.0, |t| t.bpm);
+    let target = (now * if faster { 1.25 } else { 0.8 }).clamp(*corinzia_model::TEMPO_RANGE.start(), *corinzia_model::TEMPO_RANGE.end());
+    m.tempo.retain(|t| !(t.at > from && t.at < to));
+    replace_at(&mut m.tempo, from, Tempo { at: from, bpm: now, ramp: true, text: words.trim().to_string(), hidden: false, mark_hidden: false }, |k| k.at);
+    if !m.tempo.iter().any(|t| t.at == to) && to < m.length {
+        replace_at(&mut m.tempo, to, Tempo { at: to, bpm: target, ramp: false, text: String::new(), hidden: false, mark_hidden: true }, |k| k.at);
+    }
+}
+
 pub fn set_tempo(m: &mut Movement, at: Frac, t: &TempoSpec) {
-    replace_at(&mut m.tempo, at, Tempo { at, bpm: t.bpm, ramp: false, text: t.text.clone(), hidden: false }, |k| k.at);
+    replace_at(&mut m.tempo, at, Tempo { at, bpm: t.bpm, ramp: false, text: t.text.clone(), hidden: false, mark_hidden: false }, |k| k.at);
 }
 pub fn set_barline(m: &mut Movement, at: Frac, kind: BarKind, ids: &mut Ids) {
     replace_at(&mut m.barlines, at, Barline { id: ids.next(), at, kind }, |k| k.at);
@@ -687,20 +761,21 @@ pub fn set_line(m: &mut Movement, lane: usize, from: Frac, to: Frac, kind: LineK
     if from >= to {
         return;
     }
-    remove_lines(m, lane, from, to, kind == LineKind::Pedal, ids);
+    remove_lines(m, lane, from, to, kind.family(), ids);
     if let Some(l) = m.lanes.get_mut(lane) {
         l.lines.push(LineSpan { id: ids.next(), from, to, kind });
         l.lines.sort_by_key(|a| a.from);
     }
 }
 
-/// Removes octave lines (or pedals) overlapping `[from, to)`; one reaching
-/// out of the span keeps the part outside.
-pub fn remove_lines(m: &mut Movement, lane: usize, from: Frac, to: Frac, pedal: bool, ids: &mut Ids) {
+/// Removes lines of a family (`LineKind::family`: octave lines, pedals,
+/// cues, trills) overlapping `[from, to)`; one reaching out of the span
+/// keeps the part outside.
+pub fn remove_lines(m: &mut Movement, lane: usize, from: Frac, to: Frac, family: u8, ids: &mut Ids) {
     let Some(l) = m.lanes.get_mut(lane) else { return };
     let mut out = Vec::new();
     for x in l.lines.drain(..) {
-        if (x.kind == LineKind::Pedal) != pedal || x.to <= from || x.from >= to {
+        if x.kind.family() != family || x.to <= from || x.from >= to {
             out.push(x);
             continue;
         }

@@ -72,7 +72,7 @@ pub enum Action {
     /// Pick what is like the selected element.
     SelectSimilar,
     /// Beams by hand: a `span::BEAMS` bit, or 0 for automatic.
-    Beam(u8),
+    Beam(u16),
     /// A system (or page) break before the selected bar, or none.
     Break { page: bool },
     /// The Layout card.

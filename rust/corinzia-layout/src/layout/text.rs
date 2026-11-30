@@ -133,6 +133,26 @@ impl<'a> Engraver<'a> {
                             self.place(pi, Item::line(x1, ly, x1, ly + 0.9, 0.12, id));
                         }
                     }
+                    LineKind::Trill => {
+                        // "tr" over its first note, then a wavy line to the
+                        // last (before the next note when it ends).
+                        let b = self.font.bbox(Glyph::Trill);
+                        let wb = self.font.bbox(Glyph::WiggleTrill);
+                        let end = if ends { self.col_x(l.to.min(r1)) - 0.6 } else { x1 };
+                        let x1 = end.max(last_note);
+                        let y = self.sky[pi].top_over(x0, x1) - 0.5 + b.sw.1;
+                        let sx = x0 + HEAD_W / 2.0 - b.width() / 2.0;
+                        if starts {
+                            self.place(pi, Item::glyph(Glyph::Trill, sx, y, id));
+                        }
+                        let w = wb.width().max(0.3);
+                        let mut x = if starts { sx + b.width() + 0.2 } else { x0 };
+                        let wy = y - b.ne.1 / 2.0;
+                        while x + w <= x1 + 1e-3 {
+                            self.place(pi, Item::glyph(Glyph::WiggleTrill, x, wy, id));
+                            x += w;
+                        }
+                    }
                     LineKind::Octave(k) => {
                         let above = k > 0;
                         let g = match k {
@@ -377,11 +397,28 @@ impl<'a> Engraver<'a> {
         let mut tempo = self.score.tempo.clone();
         tempo.sort_by_key(|a| a.at);
         let mut printed = -1i64;
-        for t in tempo {
+        for (k, t) in tempo.clone().into_iter().enumerate() {
+            // A gradual change in words (rit., accel.): the words in
+            // italics, then a dashed line to where it arrives (the next
+            // mark), carried on over systems.
+            if t.ramp && gradual_words(&t.text) {
+                let to = tempo.get(k + 1).map_or(r1, |n| n.at);
+                if to > r0 && t.at < r1 && !t.hidden {
+                    self.draw_gradual(&t, to);
+                }
+                continue;
+            }
             if t.at < r0 || t.at >= r1 {
-                if t.at < r0 {
+                if t.at < r0 && !t.hidden {
                     printed = t.bpm.round() as i64;
                 }
+                continue;
+            }
+            if t.hidden {
+                // Hidden by hand: a small sign on screen only (found again
+                // by it), no room taken.
+                let x = if t.at == Frac::ZERO { self.left + 1.0 } else { self.col_x(t.at) - 0.5 };
+                self.out.signposts.push(Item::glyph_scaled(Glyph::MetNoteQuarterUp, x, self.top(0) - 1.2, 0.45, t.id));
                 continue;
             }
             let bpm = t.bpm.round() as i64;
@@ -409,5 +446,37 @@ impl<'a> Engraver<'a> {
             x += 0.9;
             self.place(0, Item::Text { text: tail, at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: false, anchor: 0, id: t.id });
         }
+    }
+
+    /// A gradual tempo change in words over this system: "rit." (in
+    /// italics, where it starts) and a dashed line to where it arrives.
+    fn draw_gradual(&mut self, t: &corinzia_score::score::Tempo, to: Frac) {
+        let (r0, r1) = self.range;
+        let starts = t.at >= r0;
+        let ends = to <= r1;
+        let x0 = if starts { if t.at == Frac::ZERO { self.left + 1.0 } else { self.col_x(t.at) - 0.5 } } else { self.ms.first().map(|m| m.x0).unwrap_or(self.left) };
+        let x1 = if ends { self.col_x(to) - 0.8 } else { self.ms.last().map(|m| m.x1).unwrap_or(x0) };
+        let w = if starts { text_width(&t.text, TEMPO_SIZE, false) } else { 0.0 };
+        let y = (self.sky[0].top_over(x0, x1.max(x0 + w)) - 0.6).min(self.top(0) - 2.0);
+        if starts {
+            self.place(0, Item::Text { text: t.text.clone(), at: pt(x0, y), size: TEMPO_SIZE, italic: true, bold: false, anchor: 0, id: t.id });
+        }
+        dashes(self, x0 + w + if starts { 0.4 } else { 0.0 }, x1, y - 0.5, t.id);
+    }
+}
+
+/// Words for a gradual change of tempo, drawn as a dashed line.
+pub(super) fn gradual_words(text: &str) -> bool {
+    let t = text.trim().to_lowercase();
+    ["rit", "ritard", "ritardando", "rall", "rallentando", "accel", "accelerando", "allarg", "allargando", "string", "stringendo", "poco rit", "poco accel", "molto rit"].iter().any(|w| t.trim_end_matches('.') == *w)
+}
+
+/// A dashed line (dashes of 0.6, gaps of 0.4) from x0 to x1 at y.
+pub(super) fn dashes(e: &mut Engraver, x0: f32, x1: f32, y: f32, id: u64) {
+    let mut x = x0;
+    while x < x1 {
+        let end = (x + 0.6).min(x1);
+        e.place(0, Item::line(x, y, end, y, 0.12, id));
+        x += 1.0;
     }
 }

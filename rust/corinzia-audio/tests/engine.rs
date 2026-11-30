@@ -25,8 +25,8 @@ fn project() -> Project {
         title: String::new(),
         length: Frac::int(1),
         revision: 0,
-        tempo: vec![Tempo { at: Frac::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false }],
-        meter: vec![Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false }],
+        tempo: vec![Tempo { at: Frac::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false, mark_hidden: false }],
+        meter: vec![Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false }],
         keys: vec![Key { at: Frac::ZERO, fifths: 0, minor: false }],
         barlines: vec![],
         rehearsal: vec![],
@@ -1025,4 +1025,32 @@ fn live_notes_sound_at_their_moment_on_the_engines_clock() {
     let first = l.iter().position(|x| x.abs() > 1e-6).unwrap();
     assert_eq!(first, 1000, "to the sample");
     assert!(rms(&l[2000..4000]) > 1e-3);
+}
+
+/// A glissando on the built-in instruments: the note it goes to starts
+/// early (half the first note's length, at most 0.75 s), joined to the
+/// first, and slides there by its beat.
+#[test]
+fn a_glissando_slides_into_its_note_by_the_beat() {
+    use corinzia_ensemble::{slide_seconds, SLIDE_CC};
+    let mut p = project();
+    p.instruments[0].kind = corinzia_model::catalog::kind("violin");
+    let mut evs = (*p.movements[0].lanes[0].voices[0].events).clone();
+    evs[0].duration = Frac::new(3, 4); // c'' held to a''
+    evs.remove(1);
+    evs[0].spans |= corinzia_score::score::span::GLISS;
+    p.movements[0].lanes[0].voices[0].events = Arc::new(evs);
+    let mut pool = PluginPool::new(SR, 256);
+    let snap = snapshot::build_from_pool(&p, SR, 1, &[0], &mut pool);
+    let beat = (SR * 0.5) as i64;
+    let on = |key: i16| snap.notes.iter().find(|e| e.kind == snapshot::Kind::Note && e.on && e.key == key).unwrap().at;
+    let lead = (3 * beat - on(81)) as f64 / SR;
+    assert!((lead - 0.75).abs() < 0.01, "starts 0.75 s early: {lead}");
+    let slide: Vec<(i64, u8)> = snap.notes.iter().filter(|e| e.kind == snapshot::Kind::Cc(SLIDE_CC)).map(|e| (e.at, (e.velocity * 127.0).round() as u8)).collect();
+    assert_eq!(slide.len(), 1);
+    assert!(slide[0].0 < on(81));
+    let t = slide_seconds(slide[0].1).unwrap();
+    assert!((t - 0.25).abs() < 0.02, "a third of the lead: {t}");
+    // Legato on from the first note (the second joins it).
+    assert!(snap.notes.iter().any(|e| e.kind == snapshot::Kind::Cc(68) && e.velocity > 0.5 && e.at < on(81)));
 }

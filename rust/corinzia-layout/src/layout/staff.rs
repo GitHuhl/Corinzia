@@ -122,6 +122,93 @@ impl<'a> Engraver<'a> {
         }
     }
 
+    /// A key signature on a staff from `x` (naturals first, cancelling the
+    /// previous key where it has fewer or other accidentals); where it ends.
+    fn draw_key(&mut self, pi: usize, x: f32, fifths: i32, prev: Option<i32>, clef: &str) -> f32 {
+        let mut kx = x;
+        if let Some(prev) = prev.filter(|&p| p != 0 && (fifths == 0 || fifths.signum() != p.signum())) {
+            for (pos, _) in key_positions(prev, clef) {
+                let y = self.y(pi, pos);
+                self.push(Item::glyph(Glyph::Natural, kx, y, 0));
+                kx += 1.0;
+            }
+        }
+        for (pos, g) in key_positions(fifths, clef) {
+            let y = self.y(pi, pos);
+            self.push(Item::glyph(g, kx, y, 0));
+            kx += self.width(g) + 0.1;
+        }
+        if fifths != 0 {
+            kx += 0.7;
+        }
+        kx
+    }
+
+    /// A time signature on a staff from `x` (its marks carry its meter's
+    /// id: selected, highlighted, right-clicked).
+    fn draw_time(&mut self, pi: usize, x: f32, m: &Measure) {
+        let id = m.meter.map_or(0, ids::meter);
+        let top = self.top(pi);
+        if m.common {
+            // C or ¢ on the middle line.
+            self.push(Item::glyph(if m.num == 2 { Glyph::TimeSigCut } else { Glyph::TimeSigCommon }, x, top + 2.0, id));
+            return;
+        }
+        let w = self.time_width(m);
+        for (v, y) in [(m.num, top + 1.0), (m.den, top + 3.0)] {
+            let s = v.to_string();
+            let dw = self.width(Glyph::TimeSigDigit(4));
+            let mut dx = x + (w - s.len() as f32 * dw) / 2.0;
+            for ch in s.bytes() {
+                self.push(Item::glyph(Glyph::TimeSigDigit(ch - b'0'), dx, y, id));
+                dx += dw;
+            }
+        }
+    }
+
+    /// The width a courtesy signature takes after the last barline.
+    pub(super) fn courtesy_width(&self) -> f32 {
+        let Some(c) = &self.courtesy else { return 0.0 };
+        let Some(last) = self.ms.last() else { return 0.0 };
+        let mut w = 1.0;
+        if let Some(k) = c.key {
+            let count = (0..self.score.parts.len().max(1))
+                .map(|pi| part_key(self.score, pi, k.fifths, c.start).unsigned_abs().max(part_key(self.score, pi, key_at(self.score, last.start), last.start).unsigned_abs()))
+                .max()
+                .unwrap_or(0);
+            if count > 0 {
+                w += count as f32 * 1.1 + 0.8;
+            }
+        }
+        if c.show_time {
+            w += self.time_width(c) + 0.5;
+        }
+        w
+    }
+
+    /// The next system's new key or time, after this one's last barline
+    /// (a courtesy signature: the players see it coming).
+    pub(super) fn draw_courtesy(&mut self) {
+        let (Some(c), Some(last)) = (self.courtesy.clone(), self.ms.last().cloned()) else { return };
+        for pi in 0..self.score.parts.len() {
+            if self.score.parts[pi].audio {
+                continue;
+            }
+            let mut x = last.x1 + 1.0;
+            let clef = self.clef_at(pi, c.start);
+            if let Some(k) = c.key.filter(|_| clef != "percussion") {
+                let now = part_key(self.score, pi, k.fifths, c.start);
+                let prev = part_key(self.score, pi, key_at(self.score, last.start), last.start);
+                if now != prev {
+                    x = self.draw_key(pi, x, now, Some(prev), &clef);
+                }
+            }
+            if c.show_time {
+                self.draw_time(pi, x, &c);
+            }
+        }
+    }
+
     pub(super) fn draw_measure_furniture(&mut self) {
         let d = self.font.defaults;
         let clef_w = self.score.parts.iter().map(|p| self.width(clef_glyph(&p.clef).0)).fold(0.0f32, f32::max);
@@ -136,43 +223,16 @@ impl<'a> Engraver<'a> {
                 let mut kx = x;
                 let clef = self.clef_at(pi, m.start);
                 if let Some(k) = m.key.filter(|_| clef != "percussion") {
-                    let k = Key { fifths: part_key(self.score, pi, k.fifths, m.start), ..k };
-                    // Cancel the previous key's accidentals with naturals when it changes to fewer/other.
-                    if mi > 0 {
+                    let now = part_key(self.score, pi, k.fifths, m.start);
+                    let prev = (mi > 0).then(|| {
                         let prev_at = self.ms[mi - 1].start;
-                        let prev = part_key(self.score, pi, key_at(self.score, prev_at), prev_at);
-                        if prev != 0 && (k.fifths == 0 || k.fifths.signum() != prev.signum()) {
-                            for (pos, _) in key_positions(prev, &clef) {
-                                let y = self.y(pi, pos);
-                                self.push(Item::glyph(Glyph::Natural, kx, y, 0));
-                                kx += 1.0;
-                            }
-                        }
-                    }
-                    for (pos, g) in key_positions(k.fifths, &clef) {
-                        let y = self.y(pi, pos);
-                        self.push(Item::glyph(g, kx, y, 0));
-                        kx += self.width(g) + 0.1;
-                    }
-                    if k.fifths != 0 {
-                        kx += 0.7;
-                    }
+                        part_key(self.score, pi, key_at(self.score, prev_at), prev_at)
+                    });
+                    kx = self.draw_key(pi, kx, now, prev, &clef);
                 }
-                // The signature's marks carry its meter's id (selected,
-                // highlighted, right-clicked).
                 let id = m.meter.map_or(0, ids::meter);
                 if m.show_time {
-                    let top = self.top(pi);
-                    let w = self.time_width(&m);
-                    for (v, y) in [(m.num, top + 1.0), (m.den, top + 3.0)] {
-                        let s = v.to_string();
-                        let dw = self.width(Glyph::TimeSigDigit(4));
-                        let mut dx = kx + (w - s.len() as f32 * dw) / 2.0;
-                        for ch in s.bytes() {
-                            self.push(Item::glyph(Glyph::TimeSigDigit(ch - b'0'), dx, y, id));
-                            dx += dw;
-                        }
-                    }
+                    self.draw_time(pi, kx, &m);
                 } else if m.hidden_time && !self.score.parts[..pi].iter().any(|p| !p.audio) {
                     // A hidden signature: a small sign above the top staff,
                     // on screen only (it takes no room and is not printed).

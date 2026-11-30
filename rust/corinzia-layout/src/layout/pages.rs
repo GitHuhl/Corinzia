@@ -17,8 +17,27 @@ pub(super) const STAFF_PADDING: f32 = 1.0;
 /// the staves apart and engraves again. As in LilyPond, the skylines are
 /// compared column by column, and staves never come closer than
 /// `staff_distance` (`basic-distance`).
+/// What a system has besides its bars: the next system's change of key or
+/// time (shown after its last barline), and which of the score's staves it
+/// shows (empty: all).
+#[derive(Clone, Default)]
+pub(super) struct Extra {
+    pub courtesy: Option<Measure>,
+    pub orig: Vec<usize>,
+}
+
 pub(super) fn engrave_spaced(score: &Score, opt: &Options, ms: Vec<Measure>, notes: Vec<Note>, first: bool, width: Option<f32>) -> DisplayList {
-    let (list, sky) = Engraver::new(score, opt, ms.clone(), notes.clone(), first, width).engrave();
+    engrave_with(score, opt, ms, notes, first, width, &Extra::default())
+}
+
+fn engrave_with(score: &Score, opt: &Options, ms: Vec<Measure>, notes: Vec<Note>, first: bool, width: Option<f32>, extra: &Extra) -> DisplayList {
+    let new = |ms: Vec<Measure>, notes: Vec<Note>| {
+        let mut e = Engraver::new(score, opt, ms, notes, first, width);
+        e.courtesy = extra.courtesy.clone();
+        e.orig = extra.orig.clone();
+        e
+    };
+    let (list, sky) = new(ms.clone(), notes.clone()).engrave();
     let mut tops = vec![0.0f32; sky.len()];
     for p in 1..sky.len() {
         let need = sky[p - 1].clearance_above(&sky[p], STAFF_PADDING);
@@ -27,9 +46,39 @@ pub(super) fn engrave_spaced(score: &Score, opt: &Options, ms: Vec<Measure>, not
     if tops.iter().enumerate().all(|(p, t)| (t - p as f32 * opt.staff_distance).abs() < 0.01) {
         return list;
     }
-    let mut e = Engraver::new(score, opt, ms, notes, first, width);
+    let mut e = new(ms, notes);
     e.tops = tops;
     e.engrave().0
+}
+
+/// The staves a system shows when empty ones are left out: those with
+/// something in it (notes, text, chord symbols, lines), a grand staff or a
+/// cross-staff pair whole, and all of them if none has anything.
+fn staves_shown(score: &Score, sm: &[Measure], sn: &[Note]) -> Vec<usize> {
+    let (from, to) = (sm.first().map(|m| m.start).unwrap_or(Frac::ZERO), sm.last().map(|m| m.start + m.len).unwrap_or(Frac::ZERO));
+    let inside = |t: Frac| t >= from && t < to;
+    let n = score.parts.len();
+    let mut busy: Vec<bool> = (0..n)
+        .map(|p| {
+            let part = &score.parts[p];
+            sn.iter().any(|x| x.part == p && !x.rest)
+                || part.texts.iter().any(|t| inside(t.at))
+                || part.chords.iter().any(|c| inside(c.at))
+                || part.lines.iter().any(|l| l.from < to && l.to > from)
+        })
+        .collect();
+    // A grand staff, or staves sharing cross-staff notes, go together.
+    for p in 0..n.saturating_sub(1) {
+        let joined = score.parts[p].brace || !score.parts[p].cross.is_empty() || !score.parts[p + 1].cross.is_empty();
+        if joined && (busy[p] || busy[p + 1]) {
+            busy[p] = true;
+            busy[p + 1] = true;
+        }
+    }
+    if !busy.iter().any(|b| *b) {
+        return (0..n).collect();
+    }
+    (0..n).filter(|&p| busy[p]).collect()
 }
 
 /// One system of bars [a, b) from prepared notes, optionally justified.
@@ -53,7 +102,25 @@ pub(super) fn system(score: &Score, opt: &Options, ms: &[Measure], notes: &[Note
             n
         })
         .collect();
-    engrave_spaced(score, opt, sm, sn, a == 0, width)
+    // The next system's change of key or time, shown at this one's end.
+    let courtesy = ms.get(b).filter(|n| n.key.is_some() || n.show_time).cloned();
+    // From the second system on, staves with nothing to play may go.
+    if opt.hide_empty && a > 0 {
+        let shown = staves_shown(score, &sm, &sn);
+        if shown.len() < score.parts.len() {
+            let mut sub = score.clone();
+            sub.parts = shown.iter().map(|&p| score.parts[p].clone()).collect();
+            let sn: Vec<Note> = sn
+                .into_iter()
+                .filter_map(|mut n| {
+                    n.part = shown.iter().position(|&p| p == n.part)?;
+                    Some(n)
+                })
+                .collect();
+            return engrave_with(&sub, opt, sm, sn, false, width, &Extra { courtesy, orig: shown });
+        }
+    }
+    engrave_with(score, opt, sm, sn, a == 0, width, &Extra { courtesy, orig: vec![] })
 }
 
 /// Page geometry in staff spaces (A4 at an 18 pt staff: 132.3 × 187.1).

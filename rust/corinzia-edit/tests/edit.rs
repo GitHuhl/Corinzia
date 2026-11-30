@@ -165,8 +165,8 @@ fn header() -> Movement {
         title: String::new(),
         length: f(8, 1),
         revision: 0,
-        tempo: vec![Tempo { at: Frac::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false }],
-        meter: vec![Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false }],
+        tempo: vec![Tempo { at: Frac::ZERO, bpm: 120.0, ramp: false, text: String::new(), hidden: false, mark_hidden: false }],
+        meter: vec![Meter { at: Frac::ZERO, num: 4, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false }],
         keys: vec![Key { at: Frac::ZERO, fifths: 0, minor: false }],
         barlines: vec![],
         rehearsal: vec![],
@@ -222,7 +222,7 @@ fn parse_tempo_cases() {
 #[test]
 fn bar_positions() {
     let mut h = header();
-    h.meter.push(Meter { at: f(2, 1), num: 3, den: 4, pickup: false, beams: [0; 8], hidden: false });
+    h.meter.push(Meter { at: f(2, 1), num: 3, den: 4, pickup: false, beams: [0; 8], hidden: false, common: false });
     assert_eq!(bar_start_at_or_before(&h, f(3, 2)), f(1, 1));
     assert_eq!(bar_start_at_or_before(&h, f(2, 1)), f(2, 1));
     assert_eq!(bar_start_at_or_before(&h, f(23, 8)), f(11, 4));
@@ -580,7 +580,7 @@ fn octave_lines_and_pedals_are_set_split_and_moved() {
         ]
     );
     // Loco over everything removes the octave lines only.
-    remove_lines(&mut h, 0, Frac::ZERO, f(8, 1), false, &mut ids);
+    remove_lines(&mut h, 0, Frac::ZERO, f(8, 1), 0, &mut ids);
     assert_eq!(spans(&h), [(f(1, 1), f(3, 1), LineKind::Pedal)]);
     // A bar inserted before moves it; one deleted inside shortens it.
     insert_span(&mut h, Frac::ZERO, f(1, 1));

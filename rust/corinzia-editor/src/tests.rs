@@ -581,7 +581,7 @@ fn musicxml_round_trip_keeps_the_newer_notation() {
         }
         m.lanes[4].voices[0].events = Arc::new(gtr);
         m.breaks = vec![Break { id: 9002, at: f(1, 1), page: false, part: None }, Break { id: 9003, at: f(2, 1), page: true, part: None }];
-        m.meter.push(Meter { at: f(3, 1), num: 7, den: 8, pickup: false, beams: [2, 2, 3, 0, 0, 0, 0, 0], hidden: false });
+        m.meter.push(Meter { at: f(3, 1), num: 7, den: 8, pickup: false, beams: [2, 2, 3, 0, 0, 0, 0, 0], hidden: false, common: false });
     }
     let p = &e.project;
     let xml = corinzia_perform::musicxml(p, &p.movements[0]).unwrap();

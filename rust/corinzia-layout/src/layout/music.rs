@@ -8,30 +8,31 @@ pub(super) fn diatonic(p: &Pitch) -> i32 {
     p.step as i32 + 7 * p.octave as i32
 }
 
+use corinzia_score::score::clef::spec as clef_spec;
+
 /// Diatonic step (step + 7 * octave) on the clef's middle line.
 pub fn clef_middle(clef: &str) -> i32 {
-    match clef {
-        "bass" => 1 + 7 * 3,
-        "bass_8" => 1 + 7 * 2,
-        "alto" => 7 * 4,
-        // Percussion positions read as on the treble clef (as in MusicXML).
-        "tenor" => 5 + 7 * 3,
-        "treble_8" => 6 + 7 * 3,
-        _ => 6 + 7 * 4,
-    }
+    corinzia_score::score::clef::middle(clef)
 }
 
 pub(super) fn clef_glyph(clef: &str) -> (Glyph, f32) {
-    // (glyph, y of its origin below the top line)
-    match clef {
-        "bass" => (Glyph::FClef, 1.0),
-        "bass_8" => (Glyph::FClef8vb, 1.0),
-        "alto" => (Glyph::CClef, 2.0),
-        "tenor" => (Glyph::CClef, 1.0),
-        "treble_8" => (Glyph::GClef8vb, 3.0),
-        "percussion" => (Glyph::PercussionClef, 2.0),
-        _ => (Glyph::GClef, 3.0),
-    }
+    // (glyph, y of its origin below the top line: the line it sits on)
+    let (sign, line, octave) = clef_spec(clef);
+    let y = (5 - line) as f32;
+    let g = match (sign, octave) {
+        ('P', _) => return (Glyph::PercussionClef, 2.0),
+        ('F', -1) => Glyph::FClef8vb,
+        ('F', 1) => Glyph::FClef8va,
+        ('F', -2) => Glyph::FClef15mb,
+        ('F', _) => Glyph::FClef,
+        ('C', _) => Glyph::CClef,
+        (_, -1) => Glyph::GClef8vb,
+        (_, 1) => Glyph::GClef8va,
+        (_, -2) => Glyph::GClef15mb,
+        (_, 2) => Glyph::GClef15ma,
+        _ => Glyph::GClef,
+    };
+    (g, y)
 }
 
 /// Alteration the key signature gives a step (0 = C .. 6 = B).
@@ -98,7 +99,7 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
     let mut at = Frac::ZERO;
     // The signature last shown (none after a hidden one: the next shown
     // meter is written even if it is the same).
-    let mut shown: Option<(i64, i64)> = None;
+    let mut shown: Option<(i64, i64, bool)> = None;
     while at < s.length && out.len() < 100_000 {
         let m = meters.iter().rev().find(|m| m.at <= at).copied();
         let (mut num, mut den) = m.map(|m| (m.num.max(1), m.den.max(1))).unwrap_or((4, 4));
@@ -106,6 +107,7 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
         let mut phase = Frac::ZERO;
         let mut beams = m.map(|m| m.beams).unwrap_or([0; 8]);
         let mut hidden = m.is_some_and(|m| m.hidden);
+        let mut common = m.is_some_and(|m| m.common);
         // A pickup is written with the following meter's signature, its
         // beats counted back from that bar's end.
         if let Some(pm) = m.filter(|m| m.pickup) {
@@ -113,6 +115,7 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
                 (num, den) = (next.num.max(1), next.den.max(1));
                 beams = next.beams;
                 hidden = next.hidden;
+                common = next.common;
                 let full = Frac::new(num, den);
                 phase = if full > len { full - len } else { Frac::ZERO };
             }
@@ -124,8 +127,8 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
             len = s.length - at;
         }
         let prev = out.last();
-        let show_time = !hidden && shown != Some((num, den));
-        shown = if hidden { None } else { Some((num, den)) };
+        let show_time = !hidden && shown != Some((num, den, common));
+        shown = if hidden { None } else { Some((num, den, common)) };
         let meter = m.and_then(|m| s.meter.iter().position(|x| x.at == m.at));
         let hidden_time = hidden && m.is_some_and(|m| m.at == at);
         let key = keys.iter().rev().find(|k| k.at <= at).copied();
@@ -138,7 +141,7 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
             _ if shift_changes => Some(key.unwrap_or(Key { at: Frac::ZERO, fifths: 0, minor: false })),
             _ => None,
         };
-        out.push(Measure { start: at, len, num, den, show_time, meter, hidden_time, key: key_changed, x0: 0.0, x1: 0.0, last: false, shortest: BASE_SHORTEST, stretch: 0.0, squeeze: 0.0, phase, number: 0, multi: 1, beams });
+        out.push(Measure { start: at, len, num, den, show_time, meter, hidden_time, common, key: key_changed, x0: 0.0, x1: 0.0, last: false, shortest: BASE_SHORTEST, stretch: 0.0, squeeze: 0.0, phase, number: 0, multi: 1, beams });
         at = at + len;
     }
     if let Some(m) = out.last_mut() {
@@ -231,9 +234,17 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
     let mut out = Vec::new();
     for (pi, part) in score.parts.iter().enumerate() {
         for v in &part.voices {
+            // Tremolos between two notes: each written at their combined value.
+            let pairs: Vec<(Frac, Frac)> = v
+                .events
+                .iter()
+                .filter(|e| e.spans & span::TREM_PAIR != 0 && !e.pitches.is_empty())
+                .filter_map(|e| v.events.iter().find(|o| o.start == e.start + e.dur && !o.pitches.is_empty()).map(|o| (e.start, o.start)))
+                .collect();
             for e in &v.events {
                 let end = e.start + e.dur;
                 let mut first = true;
+                let trem = if pairs.iter().any(|p| p.0 == e.start) { 1 } else if pairs.iter().any(|p| p.1 == e.start) { 2 } else { 0 };
                 for (mi, m) in ms.iter().enumerate() {
                     let (a, b) = (e.start.max(m.start), end.min(m.start + m.len));
                     if a >= b {
@@ -267,8 +278,10 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                     // Cross-staff: drawn on another staff of the player, in its clef.
                     let staff = part.cross.iter().find(|c| c.0 == e.id && !rest).map_or(pi, |c| (pi as i64 + c.1 as i64).clamp(0, score.parts.len() as i64 - 1) as usize);
                     let mut t = a;
+                    let whole_event = values.len() == 1 && a == e.start && b == end;
                     for (k, nv) in values.iter().enumerate() {
                         let last_piece = k + 1 == values.len() && b == end;
+                        let trem = if whole_event { trem } else { 0 };
                         let middle = clef_middle(&clefs_at(&score.parts[staff], t));
                         let mut heads: Vec<Head> = e
                             .pitches
@@ -324,7 +337,8 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                             measure: mi,
                             start: t,
                             dur,
-                            value: *nv,
+                            // (A tremolo pair's notes show their combined value.)
+                            value: if trem > 0 { NoteValue { base: nv.base / 2, ..*nv } } else { *nv },
                             rest,
                             whole_bar,
                             id: e.id,
@@ -335,7 +349,10 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                             lyrics: if first { e.lyrics.clone() } else { vec![] },
                             tuplets: around.clone(),
                             graces,
-                            beam: if first && k == 0 { e.spans & span::BEAMS } else { 0 },
+                            beam: if trem > 0 { span::NO_BEAM } else if first && k == 0 { e.spans & span::BEAMS } else { 0 },
+                            gliss: last_piece && e.spans & span::GLISS != 0 && !rest,
+                            let_ring: last_piece && e.spans & span::LET_RING != 0 && !rest,
+                            trem,
                             stem_up: true,
                             beamed: false,
                             stem_x: 0.0,
@@ -373,6 +390,9 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                     tuplets: vec![],
                     graces: vec![],
                     beam: 0,
+                    gliss: false,
+                    trem: 0,
+                    let_ring: false,
                     stem_up: true,
                     beamed: false,
                     stem_x: 0.0,

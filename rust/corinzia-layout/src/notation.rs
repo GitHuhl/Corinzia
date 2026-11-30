@@ -340,7 +340,7 @@ pub fn score(staves: &[(&str, &[&str])], meter: (i64, i64), fifths: i32) -> Scor
         instrument: String::new(),
         length: bar * Frac::int(bars.max(1)),
         tempo: vec![],
-        meter: vec![Meter { at: Frac::ZERO, num: meter.0, den: meter.1, pickup: false, beams: [0; 8], hidden: false }],
+        meter: vec![Meter { at: Frac::ZERO, num: meter.0, den: meter.1, pickup: false, beams: [0; 8], hidden: false, common: false }],
         keys: vec![corinzia_score::score::Key { at: Frac::ZERO, fifths, minor: false }],
         barlines: vec![],
         endings: vec![],

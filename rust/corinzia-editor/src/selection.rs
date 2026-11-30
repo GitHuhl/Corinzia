@@ -378,10 +378,45 @@ impl Editor {
         self.edit_selected("Dynamic", |evs, id, _, _| edit::modify_event(evs, id, |e, _| e.dynamic = mark));
     }
 
+    /// A glissando (`span::GLISS`) or a tremolo between notes
+    /// (`span::TREM_PAIR`) from the selected notes to the next, on or off.
+    /// A passage: a glissando from each note but the last; tremolos
+    /// pairing its notes two by two.
+    pub fn toggle_link(&mut self, flag: u16) {
+        let label = match flag {
+            span::GLISS => "Glissando",
+            span::LET_RING => "Let ring",
+            _ => "Tremolo between notes",
+        };
+        if let Some(r) = self.range {
+            self.edit_range_voices(label, |evs, _, _| {
+                let notes: Vec<usize> = (0..evs.len()).filter(|&i| evs[i].start >= r.from && evs[i].start < r.to && !evs[i].heads.is_empty()).collect();
+                let starts: Vec<usize> = match flag {
+                    span::GLISS => notes[..notes.len().saturating_sub(1)].to_vec(),
+                    span::LET_RING => notes.clone(),
+                    _ => notes.chunks(2).filter(|c| c.len() == 2).map(|c| c[0]).collect(),
+                };
+                if starts.is_empty() {
+                    return None;
+                }
+                let set = !starts.iter().all(|&i| evs[i].spans & flag != 0);
+                let ids: Vec<Id> = starts.iter().map(|&i| evs[i].id).collect();
+                edit::apply_to_range(evs, r.from, r.to, |e| {
+                    if ids.contains(&e.id) {
+                        e.spans = if set { e.spans | flag } else { e.spans & !flag };
+                    }
+                })
+            });
+        } else {
+            self.edit_selected(label, |evs, id, _, _| edit::modify_event(evs, id, |e, _| e.spans ^= flag));
+        }
+        self.status = label.into();
+    }
+
     /// Beams by hand on the selected notes: `span::BEAM_BREAK` (a new beam
     /// starts here), `BEAM_JOIN` (the beam goes on into it), `NO_BEAM`, or
     /// 0 (automatic).
-    pub fn set_beam(&mut self, mode: u8) {
+    pub fn set_beam(&mut self, mode: u16) {
         let set = |e: &mut Event| {
             if !e.is_rest() {
                 e.spans = (e.spans & !span::BEAMS) | mode;

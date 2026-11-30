@@ -360,8 +360,10 @@ impl<'a> Engraver<'a> {
         let end = self.ms.last().map(|m| m.start + m.len).unwrap_or(Frac::ZERO);
         self.out.columns.push(Column { quarter: end.num as f64 / end.den as f64 * 4.0, x, system: 0 });
         // Justify: the springs share the extra room by their stretchability.
+        // A courtesy signature after the last barline takes its room.
+        let tail = self.courtesy_width();
         if let Some(w) = self.width {
-            let target = w - self.opt.margin;
+            let target = w - self.opt.margin - tail;
             let (total, weights) = if target < x { (squeeze, &squeezes) } else { (stretch, &breaks) };
             if total > 0.0 && (target - x).abs() > 1e-3 {
                 // Compressed lines stop short of the springs' minimum.
@@ -380,7 +382,7 @@ impl<'a> Engraver<'a> {
                 x = target;
             }
         }
-        self.out.width = x + self.opt.margin;
+        self.out.width = x + tail + self.opt.margin;
     }
 
     pub(super) fn clef_change_width(&self) -> f32 {
@@ -388,6 +390,9 @@ impl<'a> Engraver<'a> {
     }
 
     pub(super) fn time_width(&self, m: &Measure) -> f32 {
+        if m.common {
+            return self.width(if m.num == 2 { Glyph::TimeSigCut } else { Glyph::TimeSigCommon });
+        }
         let digits = |v: i64| v.to_string().len() as f32;
         digits(m.num).max(digits(m.den)) * self.width(Glyph::TimeSigDigit(4))
     }

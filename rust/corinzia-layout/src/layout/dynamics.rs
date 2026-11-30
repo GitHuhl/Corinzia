@@ -190,8 +190,24 @@ impl<'a> Engraver<'a> {
                 let (fa, fb) = (if p.si.is_some() { 0.0 } else { frac(r0) }, if p.ei.is_some() || sp.to < r1 { 1.0 } else { frac(r1) });
                 let (a, b) = (open(fa), open(fb));
                 let w = d.hairpin_thickness;
-                self.place(part, Item::line(p.x0, c - a, p.x1, c - b, w, sp.id));
-                self.place(part, Item::line(p.x0, c + a, p.x1, c + b, w, sp.id));
+                if sp.words {
+                    // In words: "cresc." or "dim." where it starts, then a
+                    // dashed line (on its own over a later system).
+                    let mut x = p.x0;
+                    if p.si.is_some() {
+                        let word = if sp.kind == SpanKind::Cresc { "cresc." } else { "dim." };
+                        self.place(part, Item::Text { text: word.into(), at: pt(x, c + 0.5), size: TEXT_SIZE, italic: true, bold: false, anchor: 0, id: sp.id });
+                        x += text_width(word, TEXT_SIZE, false) + 0.4;
+                    }
+                    while x < p.x1 {
+                        let e = (x + 0.6).min(p.x1);
+                        self.place(part, Item::line(x, c, e, c, 0.12, sp.id));
+                        x += 1.0;
+                    }
+                } else {
+                    self.place(part, Item::line(p.x0, c - a, p.x1, c - b, w, sp.id));
+                    self.place(part, Item::line(p.x0, c + a, p.x1, c + b, w, sp.id));
+                }
                 if let Some(i) = p.si {
                     baseline_for.insert(i, base);
                 }

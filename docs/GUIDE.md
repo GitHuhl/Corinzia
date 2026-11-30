@@ -20,9 +20,19 @@ bow" go in Shift+O or Shift+P. `;` makes tuplets ("3", "5", "5:4", "7:8"): in no
 type go into them until `:`; with a note selected it starts one. `/` in
 note input types grace notes (slashed; `?` plain) before the next note.
 Popovers: Shift+K key ("Eb", "f#" minor), Shift+M time ("6/8"), Shift+T
-tempo ("Allegro 132"), Shift+B barline (":|"), Shift+C clef, Shift+X /
-Shift+P expression or technique text, Shift+O ornaments, Shift+R endings,
-Shift+A rehearsal mark; Ctrl+B inserts a bar. The full key map is in
+tempo ("Allegro 132"; "rit." or "accel." over the selection draws the
+words and a dashed line to where the slower or faster tempo arrives),
+Shift+B barline (":|"), Shift+C clef, Shift+X /
+Shift+P expression or technique text, Shift+O ornaments ("tr~" a trill
+line over the selection, "gliss" a glissando to the next note, "trem2" a
+tremolo between two notes: with a passage selected, its notes two by
+two; "lv" let-ring ties that keep the notes sounding), Shift+R endings,
+Shift+A rehearsal mark; Ctrl+B inserts a bar. The time popover takes
+"C" and "C|" (or "cut") for common and cut time, written as the symbols;
+the clef popover takes treble, bass, alto and tenor, and also soprano,
+mezzo-soprano, baritone (C or F), sub-bass, French violin and the octave
+clefs ("treble 8vb", "treble 8va", "treble 15ma", "treble 15mb", "bass
+8vb", "bass 8va", "bass 15mb"). The full key map is in
 `rust/corinzia-app/src/keys.rs`.
 
 **Parts:** the toolbar's picker shows one player's part, as written, with
@@ -60,6 +70,10 @@ the output), automation playback and saving plugin settings.
   written in bars of whatever meter fits) but is not engraved and takes
   no room; a faint sign above the staff, on screen only, marks it, and
   its menu shows it again. MusicXML keeps it hidden (`print-object="no"`).
+  Tempo marks work the same way: click one, right-click it to change or
+  hide it; a hidden one still sets the tempo. In the dynamics popover,
+  "cresc." or "dim." over a selection writes the hairpin as words and a
+  dashed line instead.
   Escape or a click on blank paper deselects. Every action is one undo
   step.
 * **Byzantine chant** (Structure → Byzantine chants): chants in
@@ -301,7 +315,14 @@ the output), automation playback and saving plugin settings.
   follow them. Enter puts a system break before the selected bar,
   Ctrl+Enter a page break (again removes it); shown a part, the break is
   that part's alone. Later systems name staves by their short names, set
-  in Players as "Violin I / Vln. I".
+  in Players as "Violin I / Vln. I". "Hide empty staves" (the score only)
+  leaves out, from the second system on, the staves with nothing to play
+  there (a grand staff goes only when both its staves are empty). A key
+  or time change at the start of a system is shown at the end of the one
+  before too, after its last barline. A note altered in the bar before
+  gets its accidental again the first time it comes back (a courtesy
+  accidental), and a note tied over a barline keeps its accidental for
+  itself: a later one in the bar restates it.
 * **Lyrics and chord symbols:** Ctrl+L types lyrics syllable by syllable
   (Space moves to the next note, `-` hyphenates, `_` draws an extender;
   Ctrl+Shift+L for verse 2). Ctrl+K types chord symbols ("F#m7b5/E" is
@@ -478,7 +499,9 @@ claude mcp add corinzia -- corinzia --mcp /path/to/score.project
 
 ## Project files
 
-The `.project` format is still changing. Each file records its format
-version, and a version of Corinzia opens only its own: a file from an
-earlier or later version is refused (never misread or overwritten), so keep
-MusicXML exports of anything you need to carry across versions.
+The `.project` format keeps growing, and each file records its format
+version. A newer Corinzia opens files from earlier versions (format 2
+onwards): it reads them through an upgraded copy, so opening a file never
+changes it, and saving writes the current format. A file from a newer
+Corinzia than the one opening it is refused, never misread or
+overwritten. MusicXML exports are a good extra copy of anything precious.

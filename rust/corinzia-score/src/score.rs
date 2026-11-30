@@ -60,7 +60,7 @@ pub mod ids {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Score {
     /// The movement's title.
     pub title: String,
@@ -178,6 +178,10 @@ pub struct Tempo {
     pub at: Frac,
     pub bpm: f64,
     pub text: String,
+    /// Changing gradually to the next mark (rit., accel.).
+    pub ramp: bool,
+    /// Not engraved (a faint sign on screen).
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -193,6 +197,8 @@ pub struct Meter {
     pub beams: [u8; 8],
     /// Its signature not engraved (and taking no room).
     pub hidden: bool,
+    /// Written as C (4/4) or ¢ (2/2).
+    pub common: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -295,6 +301,8 @@ pub enum LineKind {
     /// An audio clip sounding: its cue text (the part's text with the same
     /// id) and a line to where the clip ends.
     Cue,
+    /// A trill held through the span: "tr" and a wavy line.
+    Trill,
 }
 
 impl LineKind {
@@ -307,6 +315,18 @@ impl LineKind {
             LineKind::Octave(_) => "8va",
             LineKind::Pedal => "ped",
             LineKind::Cue => "cue",
+            LineKind::Trill => "trill",
+        }
+    }
+
+    /// Lines of one family give way to each other (octave lines, pedals,
+    /// cues, trills).
+    pub fn family(self) -> u8 {
+        match self {
+            LineKind::Octave(_) => 0,
+            LineKind::Pedal => 1,
+            LineKind::Cue => 2,
+            LineKind::Trill => 3,
         }
     }
     pub fn from_code(c: &str) -> Option<LineKind> {
@@ -317,6 +337,7 @@ impl LineKind {
             "15mb" => LineKind::Octave(-2),
             "ped" => LineKind::Pedal,
             "cue" => LineKind::Cue,
+            "trill" => LineKind::Trill,
             _ => return None,
         })
     }
@@ -379,7 +400,7 @@ pub struct Event {
     pub pitches: Vec<Pitch>, // empty = rest
     pub art: u16,
     pub dynamic: Option<String>, // "pp" .. "fff"
-    pub spans: u8,
+    pub spans: u16,
     pub lyrics: Vec<Lyric>,
     /// Grace notes before it.
     pub graces: Vec<Grace>,
@@ -436,15 +457,70 @@ pub mod art {
     /// A cue: written small, not played.
     pub const CUE: u16 = 1 << 15;
 }
+/// The clefs by name.
+pub mod clef {
+    /// The clefs: name (LilyPond's), sign, the line it sits on (1 the
+    /// bottom), octaves up or down. Percussion and tablature read as treble.
+    pub const CLEFS: [(&str, char, i32, i32); 18] = [
+        ("treble", 'G', 2, 0),
+        ("treble_8", 'G', 2, -1),
+        ("treble^8", 'G', 2, 1),
+        ("treble_15", 'G', 2, -2),
+        ("treble^15", 'G', 2, 2),
+        ("french", 'G', 1, 0),
+        ("soprano", 'C', 1, 0),
+        ("mezzosoprano", 'C', 2, 0),
+        ("alto", 'C', 3, 0),
+        ("tenor", 'C', 4, 0),
+        ("baritone", 'C', 5, 0),
+        ("varbaritone", 'F', 3, 0),
+        ("bass", 'F', 4, 0),
+        ("bass_8", 'F', 4, -1),
+        ("bass^8", 'F', 4, 1),
+        ("bass_15", 'F', 4, -2),
+        ("subbass", 'F', 5, 0),
+        ("percussion", 'P', 3, 0),
+    ];
+
+    /// A clef's sign, line and octave (treble for an unknown name).
+    pub fn spec(clef: &str) -> (char, i32, i32) {
+        CLEFS.iter().find(|c| c.0 == clef).map_or(('G', 2, 0), |c| (c.1, c.2, c.3))
+    }
+
+    /// Diatonic step (step + 7 * octave; C4 = 28) on the clef's middle
+    /// line: the sign's note (G4, F3, C4) on its line, an octave clef's
+    /// octaves away. Percussion reads as treble (as in MusicXML).
+    pub fn middle(clef: &str) -> i32 {
+        let (sign, line, octave) = spec(clef);
+        let note = match sign {
+            'F' => 3 + 7 * 3,
+            'C' => 7 * 4,
+            'P' => return 6 + 7 * 4,
+            _ => 4 + 7 * 4,
+        };
+        note - 2 * (line - 3) + 7 * octave
+    }
+}
+
 pub mod span {
-    pub const CRESC_START: u8 = 1 << 2;
-    pub const DIM_START: u8 = 1 << 3;
-    pub const HAIRPIN_END: u8 = 1 << 4;
+    /// A glissando from this note to the next of its voice.
+    pub const GLISS: u16 = 1 << 0;
+    /// This note and the next of its voice are a tremolo between them,
+    /// written each at their combined value with strokes between.
+    pub const TREM_PAIR: u16 = 1 << 1;
+    pub const CRESC_START: u16 = 1 << 2;
+    pub const DIM_START: u16 = 1 << 3;
+    pub const HAIRPIN_END: u16 = 1 << 4;
     /// Beams by hand: a new beam starts at this note; the beam goes on
     /// from the previous note into this one; no beam (a flag).
-    pub const BEAM_BREAK: u8 = 1 << 5;
-    pub const BEAM_JOIN: u8 = 1 << 6;
-    pub const NO_BEAM: u8 = 1 << 7;
-    pub const BEAMS: u8 = BEAM_BREAK | BEAM_JOIN | NO_BEAM;
+    pub const BEAM_BREAK: u16 = 1 << 5;
+    pub const BEAM_JOIN: u16 = 1 << 6;
+    pub const NO_BEAM: u16 = 1 << 7;
+    pub const BEAMS: u16 = BEAM_BREAK | BEAM_JOIN | NO_BEAM;
+    /// Let ring (laissez vibrer): short ties into nothing; the note rings on.
+    pub const LET_RING: u16 = 1 << 8;
+    /// A crescendo or diminuendo starting here written in words ("cresc.",
+    /// "dim.") and a dashed line, not a hairpin.
+    pub const TEXT_HAIRPIN: u16 = 1 << 9;
 }
 

@@ -152,7 +152,7 @@ impl Editor {
         if to == current {
             return;
         }
-        let kind = evs[k].spans & (span::CRESC_START | span::DIM_START);
+        let kind = evs[k].spans & (span::CRESC_START | span::DIM_START | span::TEXT_HAIRPIN);
         let before = self.snapshot();
         let m = &mut self.project.movements[self.movement];
         let v = std::sync::Arc::make_mut(&mut m.lanes[loc.lane].voices[loc.voice].events);
@@ -198,7 +198,7 @@ impl Editor {
         let before = self.snapshot();
         let m = &mut self.project.movements[self.movement];
         let v = std::sync::Arc::make_mut(&mut m.lanes[loc.lane].voices[loc.voice].events);
-        v[k].spans &= !(span::CRESC_START | span::DIM_START);
+        v[k].spans &= !(span::CRESC_START | span::DIM_START | span::TEXT_HAIRPIN);
         if let Some(e) = end {
             v[e].spans &= !span::HAIRPIN_END;
         }
@@ -259,9 +259,15 @@ impl Editor {
     }
 
     pub fn add_hairpin(&mut self, crescendo: bool) {
+        self.add_hairpin_styled(crescendo, false);
+    }
+
+    /// A crescendo or diminuendo over the passage, as a hairpin or (`words`)
+    /// as "cresc." or "dim." and a dashed line.
+    pub fn add_hairpin_styled(&mut self, crescendo: bool, words: bool) {
         self.range_from_selected_note();
         let Some(r) = self.range else { return };
-        let start = if crescendo { span::CRESC_START } else { span::DIM_START };
+        let start = if crescendo { span::CRESC_START } else { span::DIM_START } | if words { span::TEXT_HAIRPIN } else { 0 };
         // One hairpin per staff, on voice 1.
         let label = if crescendo { "Crescendo" } else { "Diminuendo" };
         if !self.edit_range_voices(label, |evs, index, _| if index == 1 { edit::mark_span(evs, r.from, r.to, start, span::HAIRPIN_END) } else { None }) {

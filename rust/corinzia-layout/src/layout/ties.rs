@@ -210,7 +210,7 @@ impl<'a> Engraver<'a> {
             // the stems (by its place on the staff without one); in a chord
             // the lowest down, the highest up, a second split, the rest by
             // their side of the middle line. (+1 down, −1 up.)
-            let tied: Vec<i32> = n.heads.iter().filter(|h| h.tie_out || h.tied_in).map(|h| h.pos).collect();
+            let tied: Vec<i32> = n.heads.iter().filter(|h| h.tie_out || h.tied_in || n.let_ring).map(|h| h.pos).collect();
             let side = |h: &Head| -> f32 {
                 if tied.len() <= 1 {
                     return if n.has_stem() {
@@ -242,6 +242,16 @@ impl<'a> Engraver<'a> {
             let top = self.top(n.part);
             let chord = (n.heads[0].pos, n.heads[n.heads.len() - 1].pos);
             let mut out: Vec<(f32, f32, i32, f32, u64)> = Vec::new();
+            // Let ring: a short tie from each head into nothing.
+            if n.let_ring {
+                for h in n.heads.iter().filter(|h| !h.tie_out) {
+                    let dir = side(h);
+                    let x0 = n.x + h.shift + HEAD_W + NOTE_HEAD_GAP;
+                    // Short of what comes next on the staff (1.2 to 2.2 long).
+                    let room = self.notes[i + 1..].iter().find(|o| o.part == n.part && o.start > n.start).map_or(f32::MAX, |o| o.x - 0.4 - x0);
+                    out.push((x0, x0 + room.clamp(1.2, 2.2), h.pos, dir, h.id));
+                }
+            }
             for h in n.heads.iter().filter(|h| h.tie_out) {
                 let dir = side(h);
                 let y = self.y(n.part, h.pos);
