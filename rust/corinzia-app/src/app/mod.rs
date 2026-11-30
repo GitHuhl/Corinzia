@@ -97,6 +97,29 @@ pub(crate) struct TimeMenu {
     pub(crate) screen: iced::Point,
 }
 
+/// The keypad's own controls (its keys send `Action`s).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum KeypadMsg {
+    Page(u8),
+    Close,
+    /// The pointer over the grip (where in it).
+    Hover(iced::Point),
+    /// The grip pressed: dragging starts.
+    Grab,
+    /// The pointer moved while dragging (in the score's area).
+    Drag(iced::Point),
+    Release,
+}
+
+/// The keypad on screen: its page, and while dragged, where in the grip it
+/// was taken.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Keypad {
+    pub(crate) page: u8,
+    pub(crate) hover: iced::Point,
+    pub(crate) grab: Option<iced::Vector>,
+}
+
 /// The menu's choices.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum MenuMsg {
@@ -131,6 +154,8 @@ pub(crate) struct ScoreState {
     pub(crate) page_movements: Vec<usize>,
     /// The movement edited when the view was last brought up to date.
     pub(crate) shown_movement: usize,
+    /// The floating keypad's page and drag (shown when `prefs.keypad`).
+    pub(crate) keypad: Keypad,
 }
 
 /// The Mix tab: the mixer's selection, the arrange view and the piano roll.
@@ -242,6 +267,8 @@ pub(crate) enum Message {
     Along(along::AlongMsg),
     /// The time signature's right-click menu.
     Menu(MenuMsg),
+    /// The floating keypad: its page, closing it, dragging it.
+    Keypad(KeypadMsg),
     SetView(View),
     SetPanel(Panel),
     Mix(mix::MixMsg),
@@ -397,6 +424,7 @@ impl App {
                 pan: Vector::new(24.0, 24.0),
                 selected: HashSet::new(),
                 voices: Default::default(),
+                keypad: Keypad::default(),
                 cache: canvas::Cache::new(),
                 panel: Panel::Notes,
                 popover: None,

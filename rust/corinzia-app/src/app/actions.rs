@@ -10,8 +10,50 @@ pub(crate) enum PopoverMsg {
     Close,
 }
 
+/// The keypad card's padding and its size (about: for keeping it on screen).
+pub(crate) const KEYPAD_PAD: f32 = 8.0;
+pub(crate) const KEYPAD_SIZE: (f32, f32) = (150.0, 330.0);
+
 impl App {
     /// A choice in a time signature's right-click menu.
+    /// The keypad's page, closing it, and dragging it by its grip.
+    pub(crate) fn keypad(&mut self, msg: KeypadMsg) {
+        let k = &mut self.score.keypad;
+        match msg {
+            KeypadMsg::Page(p) => k.page = p.min(panels::KEYPAD_PAGES.len() as u8 - 1),
+            KeypadMsg::Close => {
+                self.prefs.keypad = false;
+                self.save_prefs();
+            }
+            KeypadMsg::Hover(p) => k.hover = p,
+            KeypadMsg::Grab => k.grab = Some(iced::Vector::new(k.hover.x + KEYPAD_PAD, k.hover.y + KEYPAD_PAD)),
+            KeypadMsg::Drag(p) => {
+                if let Some(g) = k.grab {
+                    let (w, h) = self.keypad_room();
+                    self.prefs.keypad_at = ((p.x - g.x).clamp(0.0, w), (p.y - g.y).clamp(0.0, h));
+                }
+            }
+            KeypadMsg::Release => {
+                if k.grab.take().is_some() {
+                    self.save_prefs();
+                }
+            }
+        }
+    }
+
+    /// How far right and down the keypad may go and still be whole on screen.
+    pub(crate) fn keypad_room(&self) -> (f32, f32) {
+        ((self.window.width - panels::WIDTH - KEYPAD_SIZE.0).max(0.0), (self.window.height - 90.0 - KEYPAD_SIZE.1).max(0.0))
+    }
+
+    /// Where the keypad stands (by default at the score's top right).
+    pub(crate) fn keypad_at(&self) -> (f32, f32) {
+        let (w, h) = self.keypad_room();
+        let (x, y) = self.prefs.keypad_at;
+        let x = if x < 0.0 { w - 16.0 } else { x };
+        (x.clamp(0.0, w), y.clamp(0.0, h))
+    }
+
     pub(crate) fn menu(&mut self, msg: MenuMsg) -> Task<Message> {
         let Some(menu) = self.score.menu.take() else { return Task::none() };
         use corinzia_score::score::ids;
@@ -247,6 +289,10 @@ impl App {
                 self.score.engraved = None;
             }
             Action::Help => self.dialogs.help = !self.dialogs.help,
+            Action::Keypad => {
+                self.prefs.keypad = !self.prefs.keypad;
+                self.save_prefs();
+            }
             Action::Flip => {} // a slur's (slur_action)
             Action::Extend(d) => ed.extend_step(d),
             Action::Edge { last } => ed.select_edge(last),

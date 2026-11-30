@@ -218,6 +218,10 @@ impl App {
                 .push(segmented(vec![("Page", self.score.view == View::Page, Message::SetView(View::Page)), ("Panorama", self.score.view == View::Panorama, Message::SetView(View::Panorama))]))
                 .push(panels::tip(self.part_picker(), "Full score or one player's part (written pitch, multi-bar rests)"))
                 .push(panels::tip(
+                    button(text("⌗  Keypad").size(13)).padding([5, 10]).style(theme::tool(self.prefs.keypad)).on_press(Message::Act(Action::Keypad)),
+                    "Floating keypad (F9): note values, marks and voices, to move anywhere over the score",
+                ))
+                .push(panels::tip(
                     button(text("Transposed").size(13)).padding([5, 10]).style(theme::tool(ed.transposed)).on_press(Message::Act(Action::Transposed)),
                     "Transposed score (Ctrl+T); off: concert pitch",
                 ));
@@ -257,6 +261,18 @@ impl App {
         if let Some(m) = self.score.menu {
             desk = desk.push(self.time_menu(m));
         }
+        if self.prefs.keypad {
+            desk = desk.push(self.keypad_card());
+            // While dragged: the whole score area follows the pointer.
+            if self.score.keypad.grab.is_some() {
+                desk = desk.push(
+                    iced::widget::mouse_area(iced::widget::Space::new().width(Length::Fill).height(Length::Fill))
+                        .on_move(|p| Message::Keypad(KeypadMsg::Drag(p)))
+                        .on_release(Message::Keypad(KeypadMsg::Release))
+                        .interaction(iced::mouse::Interaction::Grabbing),
+                );
+            }
+        }
         if let Some(n) = &self.dialogs.new_score {
             desk = desk.push(container(iced::widget::opaque(container(new_score_card(n)).padding(20).style(theme::card))).center(Length::Fill));
         }
@@ -286,6 +302,25 @@ impl App {
             desk = desk.push(container(iced::widget::opaque(export_menu(self.editor.transposed))).padding([6, 10]).width(Length::Fill).align_x(iced::Alignment::End));
         }
         desk.into()
+    }
+
+    /// The floating keypad: a grip to drag it by, its pages, and its keys.
+    fn keypad_card(&self) -> Element<'_, Message> {
+        let k = self.score.keypad;
+        let grip = iced::widget::mouse_area(container(text("⠿").size(16).style(theme::dim)).padding([0, 4]))
+            .on_move(|p| Message::Keypad(KeypadMsg::Hover(p)))
+            .on_press(Message::Keypad(KeypadMsg::Grab))
+            .interaction(iced::mouse::Interaction::Grab);
+        let mut header = row![panels::tip(grip, "Drag to move the keypad")].spacing(3).align_y(iced::Alignment::Center);
+        for (i, (label, hint)) in panels::KEYPAD_PAGES.iter().enumerate() {
+            let b = button(text(*label).size(12)).padding([2, 6]).style(theme::tool(k.page == i as u8)).on_press(Message::Keypad(KeypadMsg::Page(i as u8)));
+            header = header.push(panels::tip(b, hint));
+        }
+        header = header.push(panels::spacer()).push(panels::tip(button(text("✕").size(11)).padding([1, 5]).style(theme::flat(false)).on_press(Message::Keypad(KeypadMsg::Close)), "Put the keypad away (F9)"));
+        let keys = panels::keypad(&self.editor, k.page, self.prefs.voice_colours).map(Message::Act);
+        let card = iced::widget::opaque(container(column![header, keys].spacing(6).width(132)).padding(KEYPAD_PAD).style(theme::card));
+        let (x, y) = self.keypad_at();
+        container(card).padding(iced::Padding { top: y, left: x, right: 0.0, bottom: 0.0 }).into()
     }
 
     /// A time signature's right-click menu, by the click.

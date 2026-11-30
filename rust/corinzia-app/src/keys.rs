@@ -135,6 +135,8 @@ pub enum Action {
     Transposed,
     /// Show or hide the keyboard shortcuts.
     Help,
+    /// The floating keypad shown or put away.
+    Keypad,
     /// Flip the selected slur to the other side.
     Flip,
     // Panel-only actions.
@@ -158,6 +160,7 @@ pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
             (Named::Enter, false, false) if !input_mode => Break { page: false },
             (Named::Enter, true, false) => Break { page: true },
             (Named::F1, ..) => Help,
+            (Named::F9, ..) => Keypad,
             (Named::Space, false, false) => PlayStop,
             // Input mode moves the caret; otherwise the arrows walk notes.
             (Named::ArrowLeft | Named::ArrowRight, _, false) => {
@@ -340,6 +343,7 @@ mod tests {
         assert_eq!(map(&k("k"), Modifiers::CTRL, false), Some(Action::Popover(PopoverKind::Chord)));
         assert_eq!(map(&k("x"), none, false), Some(Action::Flip));
         assert_eq!(map(&k("2"), Modifiers::CTRL | Modifiers::ALT, false), Some(Action::MoveToVoice(2)));
+        assert_eq!(map(&Key::Named(Named::F9), none, true), Some(Action::Keypad));
         assert_eq!(map(&k("s"), Modifiers::CTRL | Modifiers::ALT, false), Some(Action::SwapVoices(1, 2)));
     }
 }

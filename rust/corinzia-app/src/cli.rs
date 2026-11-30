@@ -79,6 +79,7 @@ pub(crate) fn parse_key_token(t: &str) -> Option<(iced::keyboard::Key, iced::key
         "home" => Key::Named(Named::Home),
         "end" => Key::Named(Named::End),
         "f1" => Key::Named(Named::F1),
+        "f9" => Key::Named(Named::F9),
         "return" => Key::Named(Named::Enter),
         c => Key::Character(c.into()),
     };
