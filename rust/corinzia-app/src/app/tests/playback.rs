@@ -293,4 +293,15 @@ fn the_score_is_drawn_again_only_when_what_it_shows_changes() {
     a.engrave();
     let _ = a.score_view();
     assert_ne!(a.score.drawn.get(), after);
+    // Panning, and zooming a little, only move the drawing (placed by a
+    // transformation); zooming far draws it again at the new scale.
+    let (drawn, px) = (a.score.drawn.get(), a.score.drawn_px.get());
+    a.score.pan.x -= 300.0;
+    a.score.zoom *= 1.2;
+    let v = a.score_view();
+    assert_eq!((a.score.drawn.get(), a.score.drawn_px.get()), (drawn, px));
+    assert!((v.drawn_px - px).abs() < 1e-6);
+    a.score.zoom *= 1.3;
+    let _ = a.score_view();
+    assert!((a.score.drawn_px.get() - a.score.zoom * score_view::BASE_PX).abs() < 1e-4, "drawn again at the new scale");
 }

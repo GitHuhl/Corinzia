@@ -117,15 +117,23 @@ impl App {
         let fingerprint = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (self.score.pages_gen, self.score.view == View::Page, self.score.zoom.to_bits(), self.score.pan.x.to_bits(), self.score.pan.y.to_bits(), self.prefs.voice_colours, &self.prefs.theme, active.start, active.end).hash(&mut h);
+            // (Not the pan, nor the zoom: the cache is placed by a
+            // transformation; see `ScoreCanvas`.)
+            (self.score.pages_gen, self.score.view == View::Page, self.prefs.voice_colours, &self.prefs.theme, active.start, active.end).hash(&mut h);
             highlight.map(|x| (x.part_from, x.part_to, x.start.to_bits(), x.end.to_bits())).hash(&mut h);
             // The selection, in any order.
             let ids = self.score.selected.iter().fold(0u64, |a, id| a ^ id.wrapping_mul(0x9E37_79B9_7F4A_7C15));
             (self.score.selected.len(), ids).hash(&mut h);
             h.finish()
         };
-        if self.score.drawn.get() != fingerprint {
+        // Zoomed well away from the scale the pages are drawn at (or
+        // something on them changed): draw them again at this scale, so
+        // curves and text stay crisp.
+        let px = self.score.zoom * score_view::BASE_PX;
+        let ratio = px / self.score.drawn_px.get().max(1e-6);
+        if self.score.drawn.get() != fingerprint || !(0.75..=1.33).contains(&ratio) {
             self.score.drawn.set(fingerprint);
+            self.score.drawn_px.set(px);
             self.score.cache.clear();
         }
         ScoreView {
@@ -155,6 +163,7 @@ impl App {
                 score_view::Ghost { glyph: glyph.codepoint(), dots: ed.spec.dots, grid: quarters(grid) }
             }),
             cache: &self.score.cache,
+            drawn_px: self.score.drawn_px.get(),
         }
     }
 
@@ -273,7 +282,7 @@ impl App {
 
     /// The score canvas, with the popover, the cards and the Export menu over it.
     fn desk(&self) -> Element<'_, Message> {
-        let score = canvas(self.score_view()).width(Length::Fill).height(Length::Fill);
+        let score = crate::score_canvas::ScoreCanvas::new(self.score_view());
         let mut desk = stack![container(Element::from(score).map(Message::Canvas)).width(Length::Fill).height(Length::Fill)];
         if let Some(p) = &self.score.popover {
             desk = desk.push(self.popover_card(p));

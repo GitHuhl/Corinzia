@@ -7,6 +7,7 @@ listed here, and say so in the files that contain them.
 
 | Corinzia file | Adapted from | Licence |
 |---|---|---|
+| `rust/corinzia-app/src/score_canvas.rs` (a canvas widget's delegation, drawing in layers) | iced, `iced_widget/src/canvas.rs` 0.14, https://github.com/iced-rs/iced (Copyright 2019 Héctor Ramón, iced contributors) | MIT |
 | `rust/corinzia-audio/src/analysis.rs` (`onset_strength`, `log_bands`) | SoundCraft, `crates/dsp/src/offline.rs` (`detect_transients`, `log_bands`), https://github.com/storytold/soundcraft | MIT |
 | `rust/corinzia-ensemble/src/effects.rs` (the compressor's and gate's gain computers and ballistics) | SoundCraft, `crates/dsp/src/plugins/dynamics.rs` | MIT |
 | `rust/corinzia-ensemble/src/bowed.rs` (the bowed string instrument: string waveguides, bow friction, body modes) | Strings, `src/dsp/PhysicalModel.cpp`, https://github.com/kenotron-ms/strings-vst (whose bow-reflection equation and waveguide topology are informed by the Synthesis ToolKit's Bowed/BowTable) | MIT |
