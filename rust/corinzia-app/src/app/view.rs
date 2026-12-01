@@ -50,6 +50,8 @@ fn export_menu(transposed: bool) -> Element<'static, Message> {
             item("MIDI…", "the performance, track by track", files::Format::Midi),
             item("MusicXML…", "for other notation programs", files::Format::MusicXml),
             item("Audio (WAV)…", "the movement as it plays, mixed", files::Format::Audio),
+            item("Audio (WavPack)…", "the same, lossless, in less room", files::Format::AudioWavPack),
+            item("Audio (MP3)…", "the same, lossy, the smallest: for sharing", files::Format::AudioMp3),
             item("Audio stems (WAV)…", "each track on its own, a file each", files::Format::Stems),
         ]
         .spacing(2)

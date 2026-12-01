@@ -1,6 +1,9 @@
 MakeMusic's SMuFL music fonts, under the SIL Open Font License 1.1 with the
-Reserved Font Names listed in OFL.txt (see MakeMusic's "Fonts and Licensing
-Information" page). Kept under their own names, unmodified:
+Reserved Font Names listed in OFL.txt, as MakeMusic releases them on its
+"Fonts and Licensing Information" page:
+https://makemusic.zendesk.com/hc/en-us/articles/1500013053461-MakeMusic-Fonts-and-Licensing-Information
+
+Kept under their own names, unmodified:
 
 - Finale Maestro and Finale Broadway (`FinaleMaestro.otf`,
   `FinaleBroadway.otf`, with their SMuFL metadata), from the MuseScore

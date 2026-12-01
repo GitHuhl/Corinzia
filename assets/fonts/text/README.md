@@ -11,7 +11,7 @@ with its licence beside it:
 - `finale/`: MakeMusic's Finale Maestro Text (four styles), Finale Broadway
   Text, Finale Jazz Text and Finale Ash Text; SIL OFL 1.1 with the Reserved
   Font Names in OFL.txt, released on MakeMusic's "Fonts and Licensing
-  Information" page. (The files' own name tables still carry an older
+  Information" page (https://makemusic.zendesk.com/hc/en-us/articles/1500013053461-MakeMusic-Fonts-and-Licensing-Information). (The files' own name tables still carry an older
   EULA notice, as the music fonts' do; MakeMusic's OFL release covers them.)
 
 - `freefont/`: GNU FreeFont's FreeSerif (four styles) and FreeSans, as

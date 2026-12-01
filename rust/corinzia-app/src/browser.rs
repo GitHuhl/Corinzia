@@ -89,6 +89,8 @@ impl Browser {
             Purpose::Export(Format::Midi) => &["mid", "midi"],
             Purpose::Export(Format::MusicXml) => &["musicxml", "xml"],
             Purpose::Export(Format::Audio | Format::Stems) => &["wav"],
+            Purpose::Export(Format::AudioWavPack) => &["wv"],
+            Purpose::Export(Format::AudioMp3) => &["mp3"],
             Purpose::Audio(_) => &AUDIO_EXTENSIONS,
             Purpose::Picture => &PICTURE_EXTENSIONS,
         }

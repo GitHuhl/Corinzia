@@ -178,8 +178,9 @@ impl App {
                 self.dialogs.export_menu = false;
                 return self.pick_file_for(browser::Purpose::Export(format), false);
             }
-            Message::ExportTo(files::Format::Audio, Some(path)) => {
-                let path = if path.extension().is_none() { path.with_extension("wav") } else { path };
+            Message::ExportTo(format @ (files::Format::Audio | files::Format::AudioWavPack | files::Format::AudioMp3), Some(path)) => {
+                // (The name chosen without an extension gets the format's.)
+                let path = if path.extension().is_none() { path.with_extension(format.extension()) } else { path };
                 self.start_bounce(path);
             }
             Message::ExportTo(files::Format::Stems, Some(path)) => {
