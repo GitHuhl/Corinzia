@@ -65,6 +65,23 @@ piece for full orchestra: long string lines, woodwind solos over
 pizzicato, racing strings under brass fanfares, and a brass chorale to
 finish. Press Space.
 
+### Demo pieces to hear right away
+
+The **Demos** menu in the toolbar opens a short piece in each style, ready
+to play:
+
+* *A Festival Prelude*, for full orchestra;
+* *Old Hundredth*, the 16th-century psalm tune for SATB choir, two verses
+  sung under a repeat;
+* *Who Has Seen the Wind?*, Christina Rossetti's poem for boy soprano and
+  piano;
+* *Scherzino*, for string quartet: staccato, pizzicato and a tremolo trio;
+* *Café at Dusk*, a bossa nova for flute, piano, bass and drums, in a jazz
+  font;
+* a Byzantine chant in the first mode.
+
+Each opens as a new score: change anything, hear it, save it as your own.
+
 ## Singers who sing your words
 
 Type lyrics under a vocal part and Corinzia sings them. Each singer is a
@@ -84,6 +101,8 @@ phoneme spelling.
   voice and each note of a chord is its own line.
 * **In balance with the orchestra.** Voices sit with the instruments at
   every dynamic, in playback and in the exported audio.
+
+![Old Hundredth for SATB choir, two verses under a repeat](docs/screenshots/choir.png)
 
 ## LilyPond-quality engraving
 
@@ -146,6 +165,8 @@ time you type a note.
   title, part and page filled in; a title page; and text frames, pictures
   and blank pages between the systems.
 
+![Café at Dusk, a bossa nova in the MuseJazz font, with chord symbols](docs/screenshots/jazz.png)
+
 ## Every way you need to see it
 
 Flip between printed pages and one endless Panorama strip for writing,
@@ -188,6 +209,8 @@ in the piano roll, and export the whole thing as a finished WAV.
 * **Or the score follows the recording.** Point Corinzia at a recorded
   performance and the score's tempo bends to match it, beat by beat, so
   the orchestra plays along with the take.
+![A loop stretched onto the score's beat, its stretch markers on the grid](docs/screenshots/stretch.png)
+
 * **Finished files:** export the mix or one stem per track, with the
   loudness (LUFS) and true peak measured as broadcast standards do.
 
@@ -218,6 +241,8 @@ articulations and voices a click away. Up to four voices share a staff,
 each in its own colour so you always know which one you are writing, and
 notes and whole passages move between them. Start a new score from an
 ensemble in seconds, and find every shortcut a keystroke away (F1).
+
+![The floating keypad, with notes coloured by voice](docs/screenshots/keypad.png)
 
 ![Starting a new score](docs/screenshots/new-score.png)
 
@@ -275,7 +300,8 @@ synthesizer by Jameson Hodge, under the MIT License.
 Found a bug or missing something? Please
 [open an issue](https://github.com/githuhl/corinzia/issues).
 
-*Screenshots show A Festival Prelude and public-domain works (Beethoven,
-Handel, Stephen Foster) from the music21 corpus. The built-in instruments'
+*Screenshots show Corinzia's demo pieces (original music, and public-domain
+tunes and poems) and public-domain works (Beethoven, Handel, Stephen
+Foster) from the music21 corpus. The built-in instruments'
 tone colours were measured from the University of Iowa Musical Instrument
 Samples.*

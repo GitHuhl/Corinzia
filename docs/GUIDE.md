@@ -14,8 +14,9 @@ shorter leaves rests), A–G change the pitch, `-` `=` `0` set flat, sharp or
 natural, Alt+←/→ move notes by the rhythmic grid chosen in the status
 bar (Alt+[ / Alt+] change it). Shift+M "pickup 1/4" adds an upbeat bar.
 
-**Voices.** A staff holds up to four voices, each in its own colour on
-screen (never in print): 1 blue, 2 green, 3 amber, 4 magenta. The caret,
+**Voices.** A staff holds up to four voices, each with its own colour, shown
+on screen (never in print) when the ◐ button (or Preferences) turns voice
+colours on; they start off: 1 blue, 2 green, 3 amber, 4 magenta. The caret,
 the note shadow and the voice buttons in the Notes panel take the colour
 of the voice you are writing into; V cycles it. Ctrl+Alt+1–4 moves the
 selected notes (a passage, the notes picked, or one note: a single head
@@ -24,7 +25,7 @@ time over rests or join a chord of the same rhythm; where that voice has
 other notes they stay, and the status bar says so. Ctrl+Alt+S swaps
 voices 1 and 2 over a passage. The Notes panel's rest button leaves out
 the rests of voices 2–4 in a passage, so the voice is not written where
-it is silent. The ◐ button (or Preferences) turns the colours off.
+it is silent.
 
 **Keypad.** F9 (or Keypad in the toolbar) opens a small keypad over the
 score, to drag anywhere by its grip: three pages (note values, dots,
@@ -426,6 +427,14 @@ the output), automation playback and saving plugin settings.
   that shows the built-in instruments: long string lines, woodwind solos
   over pizzicato, fast staccato strings with brass fanfares, and a brass
   chorale. Its master has a little gain off, a hall and a limiter.
+* **Demo pieces:** the Demos menu (toolbar) opens a short piece in each
+  style, as a new score: *A Festival Prelude* (orchestra), *Old Hundredth*
+  (SATB choir, three singers a part, two verses under a repeat), *Who Has
+  Seen the Wind?* (boy soprano and piano), *Scherzino* (string quartet),
+  *Café at Dusk* (bossa nova for flute, piano, bass and drums, in the
+  MuseJazz fonts) and a Byzantine chant. `corinzia --demo N` opens demo N
+  (from 1). The pieces are written by `scripts/demo-pieces.py` into
+  `assets/demo/`.
 * **Built-in instruments:** every staff plays a sound chosen by its
   instrument's name: strings (sections in an orchestral score, soloists in
   chamber music), woodwinds, brass, voices and choir, piano, harpsichord,

@@ -876,7 +876,7 @@ fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &s
             f.stroke(&lines, Stroke::default().with_width(st.line_width * px).with_color(INK));
         }
         // The page's text family (shipped with Corinzia), else the system serif.
-        let family = corinzia_layout::display::text_family(&page.text_font).map_or(iced::font::Family::Serif, |f| iced::font::Family::Name(f.name));
+        let family = corinzia_layout::display::text_family(&page.text_font);
         for item in &page.items {
             let id = item.id();
             let color = if id != 0 && selected.contains(&id) {
@@ -942,10 +942,20 @@ fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &s
 /// Text as vector paths (shaped by cosmic-text), drawn at 10× and scaled down
 /// so small sizes keep their outlines.
 #[allow(clippy::too_many_arguments)]
-fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, size: f32, italic: bool, bold: bool, anchor: u8, angle: f32, family: iced::font::Family) {
+fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, size: f32, italic: bool, bold: bool, anchor: u8, angle: f32, family: Option<&corinzia_layout::display::TextFamily>) {
     const K: f32 = 10.0;
+    // Only the styles the family has: asking for a bold or italic face it
+    // lacks would draw in another font altogether (and wider or narrower
+    // than the engraver measured).
+    let (italic, bold) = match family {
+        Some(fam) => {
+            let (_, real_italic, real_bold) = fam.face(italic, bold);
+            (real_italic, real_bold)
+        }
+        None => (italic, bold),
+    };
     let font = iced::Font {
-        family,
+        family: family.map_or(iced::font::Family::Serif, |f| iced::font::Family::Name(f.name)),
         weight: if bold { iced::font::Weight::Bold } else { iced::font::Weight::Normal },
         style: if italic { iced::font::Style::Italic } else { iced::font::Style::Normal },
         ..iced::Font::DEFAULT
