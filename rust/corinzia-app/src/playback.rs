@@ -187,6 +187,11 @@ impl Playback {
         }
     }
 
+    /// Singers being rendered (the app checks a few times a second).
+    pub fn singing(&self) -> bool {
+        self.singing.is_some()
+    }
+
     /// Whether sung lines rendered elsewhere are done: the plan is then
     /// built again at the next sync (finding them kept).
     pub fn singers_ready(&mut self) -> bool {

@@ -7,6 +7,12 @@ pub(crate) fn midi_clock() -> impl iced::futures::Stream<Item = Message> {
     let (mut tx, rx) = iced::futures::channel::mpsc::channel(1);
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_millis(8));
+        // Only when keys came in, or playing along needs the time: every
+        // message rebuilds the interface.
+        let due = crate::midi_in::PENDING.load(std::sync::atomic::Ordering::Acquire) > 0 || crate::midi_in::TICKING.load(std::sync::atomic::Ordering::Relaxed);
+        if !due {
+            continue;
+        }
         if let Err(e) = tx.try_send(Message::MidiPoll) {
             if e.is_disconnected() {
                 break;
@@ -33,6 +39,7 @@ impl App {
     /// Keys from the MIDI keyboard: in note input they are entered (keys
     /// held together make a chord); they always sound on the staff's track.
     pub(crate) fn midi_poll(&mut self) {
+        midi_in::PENDING.store(0, std::sync::atomic::Ordering::Release);
         let msgs: Vec<midi_in::MidiMsg> = self.midi.input.as_ref().map(|i| i.rx.try_iter().collect()).unwrap_or_default();
         for m in msgs {
             match m {
