@@ -405,8 +405,11 @@ the output), automation playback and saving plugin settings.
   a choir's lines go by their staff's clef (bass clef and the tenor's
   octave treble: men). A choir is three singers on each line, a voice
   with a section size set that many (up to four); the notes of a chord are
-  separate lines. Each phrase is sung ahead of playback the first time it
-  plays and kept, so editing one phrase sings only that one again. To give
+  separate lines. The voices are rendered in the background, phrases side
+  by side on every core, as soon as a score is opened (the status bar says
+  so, then "The singers are ready"; the score can be read, edited and
+  played meanwhile, without them). They are kept, so playback has no
+  delay, and editing one phrase renders only that one again. To give
   a vocal track the old choir sound instead, choose a sound (program) for
   it in the Mix tab.
 * **Playback:** Space plays from the selection or caret with a playhead in

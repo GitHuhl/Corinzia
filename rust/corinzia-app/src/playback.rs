@@ -41,6 +41,11 @@ pub struct Playback {
     late_seen: u64,
     pub peak_load: f32,
     pub overload: Option<String>,
+    /// Sung lines being rendered on a thread of their own: set when done
+    /// (the plan is then built again, with them).
+    singing: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// Something to tell the user (the singers being rendered, then ready).
+    pub notice: Option<String>,
     /// The cycle: a movement's written stretch (quarters), and whether it is on.
     pub cycle: Option<(Id, f64, f64)>,
     pub cycling: bool,
@@ -111,6 +116,8 @@ impl Playback {
             sample_rate: rate,
             search_paths: prefs.plugin_search_paths(),
             only: None,
+            singing: None,
+            notice: None,
         }
     }
 
@@ -139,7 +146,10 @@ impl Playback {
             self.generation += 1;
             self.pool.retain_tracks(project);
             let movements: Vec<usize> = (0..project.movements.len()).collect();
-            let snap = snapshot::build_from_pool(project, self.sample_rate, self.generation, &movements, &mut self.pool);
+            let (snap, jobs) = snapshot::build_for_playback(project, self.sample_rate, self.generation, &movements, &mut self.pool);
+            if !jobs.is_empty() && self.singing.is_none() {
+                self.sing(jobs);
+            }
             self.node_tracks = snap.nodes.iter().map(|n| n.track).collect();
             self.plan_buses = snap.buses.iter().map(|b| b.id).collect();
             self.timeline = snap.timeline();
@@ -154,6 +164,46 @@ impl Playback {
             self.mixed = Some(revision);
             self.send_mix(project);
             self.send_levels(project);
+        }
+    }
+
+    /// Renders sung lines on a thread of their own (each line on one of
+    /// its own), so the interface goes on; the plan is built again when
+    /// they are done (see [`Playback::singers_ready`]).
+    fn sing(&mut self, jobs: Vec<snapshot::SingJob>) {
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.singing = Some(done.clone());
+        self.notice = Some(format!("Rendering the singers ({} line{}): they join the playback in a moment", jobs.len(), if jobs.len() == 1 { "" } else { "s" }));
+        let spawned = std::thread::Builder::new().name("singers".into()).spawn(move || {
+            std::thread::scope(|scope| {
+                for j in &jobs {
+                    scope.spawn(move || j.sing());
+                }
+            });
+            done.store(true, std::sync::atomic::Ordering::Release);
+        });
+        if spawned.is_err() {
+            self.singing = None;
+        }
+    }
+
+    /// Whether sung lines rendered elsewhere are done: the plan is then
+    /// built again at the next sync (finding them kept).
+    pub fn singers_ready(&mut self) -> bool {
+        let ready = self.singing.as_ref().is_some_and(|d| d.load(std::sync::atomic::Ordering::Acquire));
+        if ready {
+            self.singing = None;
+            self.built = None;
+            self.notice = Some("The singers are ready".into());
+        }
+        ready
+    }
+
+    /// Waits for the singers being rendered.
+    #[cfg(test)]
+    pub fn wait_for_singers(&mut self) {
+        while self.singing.is_some() && !self.singers_ready() {
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
 

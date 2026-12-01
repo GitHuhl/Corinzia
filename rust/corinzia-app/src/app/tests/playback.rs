@@ -253,3 +253,20 @@ fn play_sounds_only_the_selected_passage_and_plays_on_until_stopped() {
     render(&mut a, 256);
     assert!(a.playback.is_playing() && !a.playback.playing_only());
 }
+
+#[test]
+fn a_sung_demo_opens_at_once_and_its_singers_follow() {
+    let mut a = app(View::Page);
+    let t = std::time::Instant::now();
+    let _ = a.update(Message::OpenDemo(2));
+    let opened = t.elapsed();
+    // The song for boy soprano: open and engraved without rendering the voice.
+    assert!(opened < std::time::Duration::from_millis(1500), "opened in {opened:?}");
+    assert!(a.playback.notice.as_deref().is_some_and(|n| n.starts_with("Rendering the singers")), "{:?}", a.playback.notice);
+    a.playback.wait_for_singers();
+    a.sync();
+    let line = corinzia_sing::lines(&a.editor.project, &a.editor.project.movements[0], &corinzia_perform::perform_with(&a.editor.project.movements[0], corinzia_perform::Style::of(&a.editor.project)), a.editor.project.instruments[0].track.unwrap());
+    let (body, _, notes) = &line[0];
+    assert!(corinzia_sing::sung_line(notes, *body, 1, a.playback.sample_rate).is_some(), "sung and kept");
+    assert_eq!(a.playback.notice.as_deref(), Some("The singers are ready"));
+}

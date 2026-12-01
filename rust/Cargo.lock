@@ -817,6 +817,7 @@ dependencies = [
  "corinzia-model",
  "corinzia-perform",
  "corinzia-score",
+ "corinzia-sing",
  "iced",
  "libc",
  "midir",

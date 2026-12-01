@@ -357,8 +357,38 @@ pub enum Want {
     Effect(Id),
 }
 
-/// Builds the plan with instruments and effects from the pool.
+/// A sung line not yet rendered (see [`build_for_playback`]).
+#[derive(Clone, Debug)]
+pub struct SingJob {
+    pub notes: Vec<corinzia_sing::Note>,
+    pub body: corinzia_sing::Body,
+    pub singers: u8,
+    pub sample_rate: f64,
+}
+
+impl SingJob {
+    /// Renders it (kept: a plan built after finds it).
+    pub fn sing(&self) {
+        corinzia_sing::sing_line(&self.notes, self.body, self.singers, self.sample_rate);
+    }
+}
+
+/// Builds the plan with instruments and effects from the pool, every sung
+/// line rendered first (for export: complete, however long it takes).
 pub fn build_from_pool(project: &Project, sample_rate: f64, generation: u64, movements: &[usize], pool: &mut crate::pool::PluginPool) -> Snapshot {
+    build_pool(project, sample_rate, generation, movements, pool, None)
+}
+
+/// As [`build_from_pool`], for playback on the interface's thread: sung
+/// lines not rendered yet are left out and returned, to be rendered
+/// elsewhere (then the plan is built again, finding them kept).
+pub fn build_for_playback(project: &Project, sample_rate: f64, generation: u64, movements: &[usize], pool: &mut crate::pool::PluginPool) -> (Snapshot, Vec<SingJob>) {
+    let mut jobs = Vec::new();
+    let snap = build_pool(project, sample_rate, generation, movements, pool, Some(&mut jobs));
+    (snap, jobs)
+}
+
+fn build_pool(project: &Project, sample_rate: f64, generation: u64, movements: &[usize], pool: &mut crate::pool::PluginPool, defer: Option<&mut Vec<SingJob>>) -> Snapshot {
     let used: Vec<String> = project.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file.clone())).collect();
     // The media leaves the pool while the plugins are fetched from it.
     let mut media = std::mem::replace(&mut pool.media, crate::media::Media::new(sample_rate));
@@ -366,7 +396,7 @@ pub fn build_from_pool(project: &Project, sample_rate: f64, generation: u64, mov
     let snap = build_with(project, sample_rate, generation, movements, &mut |w| match w {
         Want::Instrument(t) => pool.plugin_for(project, t),
         Want::Effect(n) => pool.effect_for(project, n),
-    }, &mut |file| media.get(file));
+    }, &mut |file| media.get(file), defer);
     pool.media = media;
     snap
 }
@@ -558,10 +588,10 @@ pub fn build(project: &Project, sample_rate: f64, generation: u64, movements: &[
     build_with(project, sample_rate, generation, movements, &mut |w| match w {
         Want::Instrument(t) => plugins(t),
         Want::Effect(_) => None,
-    }, &mut |_| Err("no media".into()))
+    }, &mut |_| Err("no media".into()), None)
 }
 
-fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &[usize], get: &mut dyn FnMut(Want) -> Option<Arc<Plugin>>, sound: &mut dyn FnMut(&str) -> Result<Arc<AudioData>, String>) -> Snapshot {
+fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &[usize], get: &mut dyn FnMut(Want) -> Option<Arc<Plugin>>, sound: &mut dyn FnMut(&str) -> Result<Arc<AudioData>, String>, mut defer: Option<&mut Vec<SingJob>>) -> Snapshot {
     const GAP_SECONDS: f64 = 2.0;
     let mut fx_nodes: Vec<(Id, Arc<Plugin>)> = Vec::new();
     let mut effects = |ids: &[Id], get: &mut dyn FnMut(Want) -> Option<Arc<Plugin>>| -> Vec<Arc<Plugin>> {
@@ -905,10 +935,24 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
                 corinzia_sing::lines(project, m, &perf, t).into_iter().map(move |(body, _, notes)| (ni, body, singers, notes))
             })
             .collect();
-        let rendered: Vec<(usize, Vec<corinzia_sing::Sung>)> = std::thread::scope(|scope| {
-            let handles: Vec<_> = jobs.iter().map(|(ni, body, singers, notes)| scope.spawn(move || (*ni, corinzia_sing::sing_line(notes, *body, *singers, sample_rate)))).collect();
-            handles.into_iter().filter_map(|h| h.join().ok()).collect()
-        });
+        let rendered: Vec<(usize, Vec<corinzia_sing::Sung>)> = match defer.as_deref_mut() {
+            // For playback: the lines sung before; the others to be sung
+            // elsewhere (never here, on the interface's thread).
+            Some(later) => jobs
+                .into_iter()
+                .filter_map(|(ni, body, singers, notes)| match corinzia_sing::sung_line(&notes, body, singers, sample_rate) {
+                    Some(sung) => Some((ni, sung)),
+                    None => {
+                        later.push(SingJob { notes, body, singers, sample_rate });
+                        None
+                    }
+                })
+                .collect(),
+            None => std::thread::scope(|scope| {
+                let handles: Vec<_> = jobs.iter().map(|(ni, body, singers, notes)| scope.spawn(move || (*ni, corinzia_sing::sing_line(notes, *body, *singers, sample_rate)))).collect();
+                handles.into_iter().filter_map(|h| h.join().ok()).collect()
+            }),
+        };
         for (ni, phrases) in rendered {
             for p in phrases {
                 let data = sung_data(&p.samples, sample_rate);
