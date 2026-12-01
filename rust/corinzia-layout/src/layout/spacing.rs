@@ -183,9 +183,13 @@ impl<'a> Engraver<'a> {
         x += 0.8 + clef_w + 0.8;
         let nms = self.ms.len();
         // Right edge of the last syllable per (part, verse), and whether it is hyphenated.
-        let mut lyric_edge: std::collections::HashMap<(usize, u8), (f32, bool)> = Default::default();
+        // Per staff and verse: the right edge of the last syllable, whether a
+        // hyphen follows it, and how much squeeze the line had accrued at its
+        // column (what may be taken between it and the next syllable is
+        // limited by the room they have to spare).
+        let mut lyric_edge: std::collections::HashMap<(usize, u8), (f32, bool, f32)> = Default::default();
         // Right edge of the last chord symbol per part.
-        let mut chord_edge: std::collections::HashMap<usize, f32> = Default::default();
+        let mut chord_edge: std::collections::HashMap<usize, (f32, f32)> = Default::default();
         let mut pending_chords: Vec<(usize, f32)> = Vec::new();
         // How much of the line stretches when it is justified: (x, the
         // stretchability of the springs left of x), as in LilyPond, where a
@@ -257,11 +261,18 @@ impl<'a> Engraver<'a> {
                 let here: Vec<&Note> = self.notes.iter().filter(|n| n.measure == mi && n.start == t && !n.whole_bar).collect();
                 // Syllables here must clear the previous ones of their verse.
                 let mut lyric_min = f32::MIN;
+                // (Each text's least x for this column, and the squeeze at
+                // the column of the text it must clear.)
+                let mut text_rods: Vec<(f32, f32)> = Vec::new();
+                let lyric_style = self.opt.text.lyrics;
+                let lyric_width = |t: &str| text_width(t, LYRIC_SIZE * lyric_style.scale, lyric_style.bold);
                 for n in &here {
                     for l in &n.lyrics {
-                        let w = text_width(&l.text, LYRIC_SIZE, false);
-                        if let Some(&(edge, hyphen)) = lyric_edge.get(&(n.part, l.verse)) {
-                            lyric_min = lyric_min.max(edge + if hyphen { HYPHEN_GAP } else { WORD_GAP } + w / 2.0 - HEAD_W / 2.0);
+                        let w = lyric_width(&l.text);
+                        if let Some(&(edge, hyphen, at)) = lyric_edge.get(&(n.part, l.verse)) {
+                            let least = edge + if hyphen { HYPHEN_GAP } else { WORD_GAP } + w / 2.0 - HEAD_W / 2.0;
+                            lyric_min = lyric_min.max(least);
+                            text_rods.push((least, at));
                         }
                     }
                 }
@@ -296,21 +307,31 @@ impl<'a> Engraver<'a> {
                 // A chord symbol here must clear the previous one on its staff.
                 for (pi, part) in self.score.parts.iter().enumerate() {
                     if let Some(c) = part.chords.iter().find(|c| c.at == t) {
-                        if let Some(&edge) = chord_edge.get(&pi) {
+                        if let Some(&(edge, at)) = chord_edge.get(&pi) {
                             lyric_min = lyric_min.max(edge + 1.0 + 0.3);
+                            text_rods.push((edge + 1.0 + 0.3, at));
                         }
                         let w: f32 = chord_runs(&c.text).iter().map(|r| self.chord_run_width(r)).sum();
                         pending_chords.push((pi, w));
                     }
                 }
                 cx = cx.max(lyric_min);
+                // A compressed line moves this column towards the text's
+                // by at most -MAX_COMPRESSION of the squeeze between them:
+                // keep that within the room to spare, so words never touch.
+                // It may be less than the column before's (springs between
+                // them, a barline's, already counted): this gap then opens
+                // a little as the others close, the columns still in order.
+                for (least, at) in text_rods {
+                    squeeze = squeeze.min(at + (cx - least) / -MAX_COMPRESSION);
+                }
                 for (pi, w) in pending_chords.drain(..) {
-                    chord_edge.insert(pi, cx - 0.3 + w);
+                    chord_edge.insert(pi, (cx - 0.3 + w, squeeze));
                 }
                 for n in &here {
                     for l in &n.lyrics {
-                        let w = text_width(&l.text, LYRIC_SIZE, false);
-                        lyric_edge.insert((n.part, l.verse), (cx + HEAD_W / 2.0 + w / 2.0, l.hyphen));
+                        let w = lyric_width(&l.text);
+                        lyric_edge.insert((n.part, l.verse), (cx + HEAD_W / 2.0 + w / 2.0, l.hyphen, squeeze));
                     }
                 }
                 xs.push(cx);

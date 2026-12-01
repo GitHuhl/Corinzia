@@ -167,12 +167,7 @@ pub fn demo(n: usize) -> Option<(Project, bool)> {
             }
             (p, false)
         }
-        2 => {
-            // Four bars a system: room for the words.
-            let mut p = piece(include_str!("../../../assets/demo/who-has-seen-the-wind.musicxml"));
-            p.layout.bars_per_system = 4;
-            (p, false)
-        }
+        2 => (piece(include_str!("../../../assets/demo/who-has-seen-the-wind.musicxml")), false),
         3 => (piece(include_str!("../../../assets/demo/scherzino.musicxml")), false),
         4 => {
             // The jazz house style: MuseJazz and its text font.
@@ -225,5 +220,45 @@ mod tests {
         assert_eq!(corinzia_edit::bar_starts(&p.movements[0]).len(), 40);
         assert!(p.phrasing && p.master.inserts.len() == 3);
         assert!(p.tracks.iter().any(|t| t.pan < 0.0) && p.tracks.iter().any(|t| t.pan > 0.0));
+    }
+}
+
+#[cfg(test)]
+mod lyric_room {
+    /// The song's words never touch, at the default layout.
+    #[test]
+    fn the_songs_syllables_keep_a_word_space() {
+        use corinzia_layout::display::Item;
+        let (p, _) = super::demo(2).unwrap();
+        let pages = crate::files::work_pages(&p, false);
+        let mut worst = (f32::MAX, String::new());
+        for page in &pages {
+            // Per lyric line (its y): each syllable's text, left and right.
+            type Row = (f32, Vec<(String, f32, f32)>);
+            let mut rows: Vec<Row> = Vec::new();
+            for i in &page.items {
+                if let Item::Text { text, at, size, anchor: 1, .. } = i {
+                    if text == "-" || *size > 2.5 || at.y < 20.0 {
+                        continue;
+                    }
+                    let w = corinzia_layout::display::text_width(text, *size, false);
+                    match rows.iter_mut().find(|r| (r.0 - at.y).abs() < 1e-3) {
+                        Some(r) => r.1.push((text.clone(), at.x - w / 2.0, at.x + w / 2.0)),
+                        None => rows.push((at.y, vec![(text.clone(), at.x - w / 2.0, at.x + w / 2.0)])),
+                    }
+                }
+            }
+            for (_, mut r) in rows {
+                r.sort_by(|a, b| a.1.total_cmp(&b.1));
+                for w in r.windows(2) {
+                    let gap = w[1].1 - w[0].2;
+                    if gap < worst.0 {
+                        worst = (gap, format!("{} / {}", w[0].0, w[1].0));
+                    }
+                }
+            }
+        }
+        eprintln!("narrowest: {worst:?}");
+        assert!(worst.0 >= 0.85, "{worst:?}");
     }
 }
