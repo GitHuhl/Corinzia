@@ -14,6 +14,8 @@ pub(crate) struct Args {
     pub(crate) part: Option<usize>,
     /// Show Byzantine chant N (from 1).
     pub(crate) chant: Option<usize>,
+    /// Open demo piece N (from 1; see the Demos menu) when no file is given.
+    pub(crate) demo: Option<usize>,
     /// Text commands to run headless (`--do`, repeatable), a file of them
     /// (`--script`), or commands read from standard input (`--stdin`).
     pub(crate) commands: Vec<String>,
@@ -26,7 +28,7 @@ pub(crate) struct Args {
 }
 
 pub(crate) fn args() -> Args {
-    let mut a = Args { file: None, view: View::Page, screenshot: None, keys: vec![], export: None, part: None, chant: None, commands: vec![], script: None, stdin: false, mcp: false, size: None };
+    let mut a = Args { file: None, view: View::Page, screenshot: None, keys: vec![], export: None, part: None, chant: None, demo: None, commands: vec![], script: None, stdin: false, mcp: false, size: None };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -34,6 +36,7 @@ pub(crate) fn args() -> Args {
             "--screenshot" => a.screenshot = it.next().map(PathBuf::from),
             "--part" => a.part = it.next().and_then(|n| n.parse().ok()),
             "--chant" => a.chant = it.next().and_then(|n| n.parse().ok()),
+            "--demo" => a.demo = it.next().and_then(|n| n.parse().ok()),
             "--do" => a.commands.extend(it.next()),
             "--script" => a.script = it.next().map(PathBuf::from),
             "--stdin" => a.stdin = true,

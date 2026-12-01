@@ -24,6 +24,7 @@ impl App {
             }
             Message::SplitMixer(None) => self.save_prefs(),
             Message::OpenRecent(path) => self.open(path),
+            Message::OpenDemo(n) => self.open_demo(n),
             Message::ZoomBy(f) => self.score.zoom = (self.score.zoom * f).clamp(0.25, 8.0),
             Message::Resized(size) => self.window = size,
             Message::ExportMenu(open) => self.dialogs.export_menu = open,

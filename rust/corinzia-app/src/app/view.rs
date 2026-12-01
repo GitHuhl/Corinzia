@@ -233,6 +233,7 @@ impl App {
             .push(panels::tip(flat("Players", true, Message::Players(PlayersMsg::Open)), "Add, remove or reorder players (the instrumentation)"))
             .push(panels::tip(flat("New", true, Message::Act(Action::New)), "New score (Ctrl+N)"))
             .push(panels::tip(flat("Open", true, Message::Act(Action::Open)), "Open a project or MusicXML file (Ctrl+O)"))
+            .push(panels::tip(self.demo_picker(), "Demo pieces to hear what Corinzia plays: an orchestra, a choir, a singer with piano, a string quartet, a jazz band, a chant"))
             .push(panels::tip(self.recent_picker(), "Scores opened or saved lately"))
             .push(panels::tip(flat("Import", true, Message::Import), "Import MusicXML (.musicxml, .xml, .mxl) as a new score"))
             .push(panels::tip(flat("Save", true, Message::Act(Action::Save)), "Save (Ctrl+S)"))
@@ -517,6 +518,18 @@ impl App {
             None => "  –.–   –:––.–".into(),
         };
         text(label).size(13).font(iced::Font::MONOSPACE).style(if self.playback.is_playing() { theme::accent } else { theme::dim }).into()
+    }
+
+    /// The demo pieces, by name and style.
+    pub(crate) fn demo_picker(&self) -> Element<'_, Message> {
+        let labels: Vec<String> = crate::demo::DEMOS.iter().map(|d| d.to_string()).collect();
+        let pick = labels.clone();
+        iced::widget::pick_list(labels, None::<String>, move |chosen: String| Message::OpenDemo(pick.iter().position(|l| *l == chosen).unwrap_or(0)))
+            .placeholder("Demos")
+            .text_size(13)
+            .padding([5, 9])
+            .width(100)
+            .into()
     }
 
     /// The recent scores: "name · folder", the latest first.

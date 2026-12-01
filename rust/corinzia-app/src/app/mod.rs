@@ -275,6 +275,8 @@ pub(crate) enum Message {
     Arrange(arrange::ArrangeEvent),
     /// A score from the recent list.
     OpenRecent(std::path::PathBuf),
+    /// A demo piece (its index in `demo::DEMOS`).
+    OpenDemo(usize),
     /// The divider between the arrange view and the mixer dragged (pixels;
     /// none: let go).
     SplitMixer(Option<f32>),
@@ -365,13 +367,22 @@ impl App {
                 Ok(loaded) => loaded,
                 Err(e) => (demo::project(), None, format!("Could not open {}: {e} — showing the demo", f.display())),
             },
-            None => (demo::orchestra(), None, "A Festival Prelude (demo) · Space plays · N starts note input · drag selects · right-drag pans · Ctrl+wheel zooms".to_string()),
+            None => match a.demo.and_then(|n| demo::demo(n.wrapping_sub(1))) {
+                Some((p, _)) => {
+                    let name = p.title.clone();
+                    (p, None, format!("{name} (demo) · Space plays"))
+                }
+                None => (demo::orchestra(), None, "A Festival Prelude (demo) · Space plays · Demos lists more · N starts note input · drag selects · right-drag pans · Ctrl+wheel zooms".to_string()),
+            },
         };
         let mut app = App::new(project, path, a.view, status);
         app.screenshot = a.screenshot;
         app.score.part = a.part.and_then(|n| app.editor.project.players.get(n.wrapping_sub(1))).map(|p| p.id);
         if let Some(n) = a.chant {
             app.editor.show_chant(n.checked_sub(1));
+        }
+        if a.file.is_none() && a.demo.and_then(|n| demo::demo(n.wrapping_sub(1))).is_some_and(|d| d.1) {
+            app.editor.show_chant(Some(0));
         }
         app.score.engraved = None;
         for t in &a.keys {

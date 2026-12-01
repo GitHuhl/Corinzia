@@ -14,8 +14,23 @@ if [ ! -f "$cache/movement1.mxl" ]; then
         unzip -o -j -q "$cache"/music21-*.whl "music21/corpus/$f" -d "$cache"
     done
 fi
+# A loop at 100 a minute, for the stretch markers.
+if [ ! -f "$cache/loop100.wav" ]; then
+    python3 - "$cache/loop100.wav" <<'PY'
+import math, random, struct, sys, wave
+sr = 48000; x = [0.0] * (sr * 10); random.seed(1)
+for k in range(17):
+    at = int((0.1 + 0.6 * k) * sr)
+    for i in range(3000):
+        if at + i < len(x):
+            x[at + i] += 0.8 * math.exp(-i / 600) * math.sin(2 * math.pi * (80 if k % 2 == 0 else 180) * i / sr) + 0.2 * math.exp(-i / 300) * (random.random() * 2 - 1)
+w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, v)) * 32000)) for v in x)); w.close()
+PY
+fi
 shots() {
-    shot() { local name=$1; shift; "$here/scripts/screenshot.sh" "$out/$name.png" "$@" | tail -n 1; }
+    # Engraving shown in ink (voice colours off), as it prints.
+    shot() { local name=$1; shift; "$here/scripts/screenshot.sh" "$out/$name.png" --do 'voice colours off' "$@" | tail -n 1; }
     shot orchestra
     shot quartet "$cache/movement1.mxl"
     shot quartet-panorama "$cache/movement1.mxl" --view panorama
@@ -23,6 +38,10 @@ shots() {
     shot aria "$cache/Lascia_chio_pianga.mxl"
     shot leadsheet "$cache/fosterBrownHair.mxl"
     shot mix "$cache/movement1.mxl" --keys 'ctrl+2'
+    shot choir --demo 2
+    shot jazz --demo 5
+    shot keypad --demo 3 --do 'voice colours on' --keys 'f9'
+    shot stretch --demo 5 --do 'tab mix' --do 'audio track Recorded' --do 'audio track Stretched' --do 'select bar 1' --do "audio add Recorded $cache/loop100.wav" --do 'select bar 1' --do "audio add Stretched $cache/loop100.wav" --do 'audio stretch Stretched'
     shot byzantine --chant 1 --keys 'home right right right right right right right right right right right right'
     shot help --keys 'f1'
     shot new-score --keys 'ctrl+n'

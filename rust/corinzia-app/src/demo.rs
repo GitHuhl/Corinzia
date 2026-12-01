@@ -137,8 +137,85 @@ pub fn orchestra() -> Project {
     p
 }
 
+/// The demo pieces, as the Demos menu lists them: a piece in each style
+/// the built-in instruments and voices play (assets/demo, written by
+/// scripts/festival-prelude.py and scripts/demo-pieces.py), and a chant.
+pub const DEMOS: [&str; 6] = [
+    "A Festival Prelude · orchestra",
+    "Old Hundredth · SATB choir",
+    "Who Has Seen the Wind? · boy soprano and piano",
+    "Scherzino · string quartet",
+    "Café at Dusk · bossa nova",
+    "Byzantine chant · first mode",
+];
+
+/// Demo `n` (of `DEMOS`), and whether it is shown as a chant.
+pub fn demo(n: usize) -> Option<(Project, bool)> {
+    let piece = |xml: &str| {
+        let mut p = corinzia_import::musicxml_str(xml).expect("a demo piece");
+        p.sample_rate = 48000.0;
+        p.phrasing = true;
+        p
+    };
+    Some(match n {
+        0 => (orchestra(), false),
+        1 => {
+            // A chamber choir: three singers a part.
+            let mut p = piece(include_str!("../../../assets/demo/old-hundredth.musicxml"));
+            for i in p.instruments.iter_mut() {
+                i.players = Some(3);
+            }
+            (p, false)
+        }
+        2 => {
+            // Four bars a system: room for the words.
+            let mut p = piece(include_str!("../../../assets/demo/who-has-seen-the-wind.musicxml"));
+            p.layout.bars_per_system = 4;
+            (p, false)
+        }
+        3 => (piece(include_str!("../../../assets/demo/scherzino.musicxml")), false),
+        4 => {
+            // The jazz house style: MuseJazz and its text font.
+            let mut p = piece(include_str!("../../../assets/demo/cafe-at-dusk.musicxml"));
+            for l in [&mut p.layout, &mut p.part_layout] {
+                l.music_font = "MuseJazz".into();
+                l.text_font = "MuseJazz Text".into();
+            }
+            (p, false)
+        }
+        5 => (project(), true),
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_demo_opens_with_its_instruments() {
+        let names = |n: usize| super::demo(n).unwrap().0.instruments.iter().map(|i| i.kind.map(|k| k.id).unwrap_or("?")).collect::<Vec<_>>();
+        assert_eq!(names(1), ["soprano", "alto", "tenor", "bass-voice"]);
+        assert_eq!(names(2), ["boy-soprano", "piano"]);
+        assert_eq!(names(3), ["violin", "violin", "viola", "cello"]);
+        assert_eq!(names(4)[..3], ["flute", "piano", "double-bass"]);
+        let cafe = super::demo(4).unwrap().0;
+        assert_eq!(cafe.layout.music_font, "MuseJazz");
+        assert!(super::demo(5).unwrap().1 && super::demo(6).is_none());
+        // The hymn: two verses of lyrics, under a repeat; the song's poem.
+        let hymn = super::demo(1).unwrap().0;
+        let lyrics: Vec<&corinzia_model::Lyric> = hymn.movements[0].lanes[0].voices[0].events.iter().flat_map(|e| e.lyrics.iter()).collect();
+        assert_eq!(lyrics.iter().filter(|l| l.verse == 1).count(), 32);
+        assert_eq!(lyrics.iter().filter(|l| l.verse == 2).count(), 32);
+        assert!(lyrics.iter().any(|l| l.text == "peo" && l.hyphen));
+        // Every piece plays: notes in each part.
+        for n in 1..5 {
+            let p = super::demo(n).unwrap().0;
+            let perf = corinzia_perform::perform(&p.movements[0]);
+            for i in &p.instruments {
+                assert!(perf.notes.iter().any(|x| x.instrument == i.id), "demo {n}: {} plays", i.name);
+            }
+        }
+    }
+
     #[test]
     fn the_orchestral_demo_loads_whole() {
         let p = super::orchestra();

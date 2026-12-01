@@ -99,6 +99,20 @@ impl App {
         }
     }
 
+    /// A demo piece (see `demo::DEMOS`), in place of the score (as a new,
+    /// unsaved score: saving asks where).
+    pub(crate) fn open_demo(&mut self, n: usize) {
+        let Some((p, chant)) = crate::demo::demo(n) else { return };
+        let status = format!("{} (demo) · Space plays", crate::demo::DEMOS[n].split(" · ").next().unwrap_or_default());
+        let (view, pb) = (self.score.view, std::mem::replace(&mut self.playback, playback::Playback::new(false, &prefs::Prefs::default())));
+        let prefs = self.prefs.clone();
+        *self = App::with_playback(p, None, view, status, pb);
+        self.prefs = prefs;
+        if chant {
+            self.editor.show_chant(Some(0));
+        }
+    }
+
     /// A score into the recent list (kept with the preferences).
     pub(crate) fn remember(&mut self, path: &std::path::Path) {
         self.prefs.remember(path);

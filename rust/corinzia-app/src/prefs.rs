@@ -72,7 +72,7 @@ impl Layout {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { theme: "Dark".into(), output_device: String::new(), sample_rate: 48000, buffer: 2048, plugin_paths: vec![], default_plugin_paths: true, midi_input: String::new(), layout: Layout::default(), metronome: false, count_in: 0, play_selection_only: true, play_part_only: true, voice_colours: true, keypad: false, keypad_at: (-1.0, 16.0), recent: vec![] }
+        Prefs { theme: "Dark".into(), output_device: String::new(), sample_rate: 48000, buffer: 2048, plugin_paths: vec![], default_plugin_paths: true, midi_input: String::new(), layout: Layout::default(), metronome: false, count_in: 0, play_selection_only: true, play_part_only: true, voice_colours: false, keypad: false, keypad_at: (-1.0, 16.0), recent: vec![] }
     }
 }
 
