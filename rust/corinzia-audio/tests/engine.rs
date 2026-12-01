@@ -1053,3 +1053,55 @@ fn a_glissando_slides_into_its_note_by_the_beat() {
     // Legato on from the first note (the second joins it).
     assert!(snap.notes.iter().any(|e| e.kind == snapshot::Kind::Cc(68) && e.velocity > 0.5 && e.at < on(81)));
 }
+
+/// The flute's two notes as a voice's, with lyrics ("Glo-ry"): sung by
+/// CHIMERA, its tract chosen by the instrument.
+fn singer(kind: &str, name: &str) -> Project {
+    let mut p = project();
+    p.tracks[0].program = None;
+    p.instruments[0].kind = corinzia_model::catalog::kind(kind);
+    p.instruments[0].name = name.into();
+    let ly = |t: &str, hyphen| vec![Lyric { verse: 1, text: t.into(), hyphen, extend: false }];
+    let lane = &mut p.movements[0].lanes[0];
+    let mut events = (*lane.voices[0].events).clone();
+    events[0].lyrics = ly("Glo", true);
+    events[2].lyrics = ly("ry", false);
+    lane.voices[0].events = Arc::new(events);
+    p
+}
+
+#[test]
+fn voices_sing_their_lyrics_with_chimera() {
+    let p = singer("boy-soprano", "Boy soprano");
+    assert!(snapshot::sings(&p, 1));
+    let mut pool = PluginPool::new(SR, 256);
+    let snap = snapshot::build_from_pool(&p, SR, 1, &[0], &mut pool);
+    let node = snap.nodes.iter().find(|n| n.track == 1).unwrap();
+    assert!(node.plugin.is_none() && node.clips.len() == 2, "a phrase per note (a rest between): {}", node.clips.len());
+    assert!(snap.notes.iter().all(|n| n.node as usize != 0 || n.kind != snapshot::Kind::Note), "no notes to an instrument");
+    let out = render(&p, (SR * 2.2) as usize);
+    let (first, gap) = (rms(&out[(0.05 * SR) as usize..(0.4 * SR) as usize]), rms(&out[(0.95 * SR) as usize..(1.15 * SR) as usize]));
+    assert!(first > 0.01 && gap < first / 4.0, "sung, then the rest: {first} {gap}");
+    // A sound chosen for the track: the choir sound instead.
+    let mut q = p.clone();
+    q.tracks[0].program = Some(52);
+    assert!(!snapshot::sings(&q, 1));
+}
+
+#[test]
+fn boys_and_children_sing_with_a_childs_tract() {
+    use corinzia_sing::{body_of, Body};
+    for (kind, name, body) in [("boy-soprano", "Boy soprano", Body::Child), ("boys-choir", "Boys' choir", Body::Child), ("childrens-choir", "Children's choir", Body::Child), ("choir", "Treble (boys)", Body::Child), ("soprano", "Soprano", Body::Female), ("tenor", "Tenor", Body::Male), ("bass-voice", "Bass", Body::Male)] {
+        let p = singer(kind, name);
+        assert_eq!(body_of(&p, 2, "treble", 72.0), body, "{name}");
+    }
+    // A choir's lines by their clef, else their range.
+    let p = singer("choir", "Choir");
+    assert_eq!(body_of(&p, 2, "bass", 50.0), Body::Male);
+    assert_eq!(body_of(&p, 2, "treble", 67.0), Body::Female);
+    assert_eq!(body_of(&p, 2, "", 55.0), Body::Male);
+    // The catalogue knows them by name.
+    for (name, id) in [("Boy Soprano", "boy-soprano"), ("Boys Choir", "boys-choir"), ("Boys' Choir", "boys-choir"), ("Children's Choir", "childrens-choir"), ("Choir", "choir"), ("Soprano", "soprano")] {
+        assert_eq!(corinzia_model::catalog::infer(name).map(|k| k.id), Some(id), "{name}");
+    }
+}

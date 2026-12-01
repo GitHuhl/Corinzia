@@ -48,6 +48,12 @@ plays in real time on an ordinary four-core computer.
   instrument, tuning, vibrato speed and entry, each finger sliding into a
   slur in its own time, so the section sounds as large as it is. Set the
   number in the Players card; chamber music gets soloists.
+* **Singers sing the words.** Type lyrics under a vocal part and it sings
+  them: each voice is a simulated human voice (lungs, vocal folds, throat,
+  tongue and lips) shaping the consonants and vowels of the words, held
+  through melismas. Sopranos and altos get a woman's voice, tenors and
+  basses a man's, and a boy soprano or a boys' or children's choir a
+  child's; a choir is several singers on each line.
 * **Balanced like a real orchestra.** With every fader at 0 dB, the brass can
   drown the flutes at fortissimo, a solo violin sits under the section, and
   a pianissimo clarinet fades to almost nothing.
@@ -218,6 +224,10 @@ plugins you already have installed.
 
 Corinzia is free and open source, under the
 [GNU Affero General Public License, version 3](LICENSE) or later.
+
+The singing voices are made with
+[CHIMERA](https://github.com/jamesondh/chimera-vocal-synth), a voice
+synthesizer by Jameson Hodge, under the MIT License.
 
 ## Learn more
 

@@ -20,13 +20,17 @@
       # The serif text font of the score (the engraver measures and outlines text with it).
       textFont = pkgs: "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSerif.ttf";
 
+      # CHIMERA, the singing voice: a git dependency (our fork, pinned to a
+      # commit; see docs/CHIMERA.md). Its source's hash: update with the pin.
+      chimeraHashes = { "chimera-0.2.1" = "sha256-LanL0Z9BaI4gt1G5hcnnP5koSaYhU7gFpxy56RDvMEA="; };
+
       corinzia = pkgs: pkgs.rustPlatform.buildRustPackage {
         pname = "corinzia";
         inherit version;
         src = self;
         cargoRoot = "rust";
         buildAndTestSubdir = "rust";
-        cargoLock.lockFile = ./rust/Cargo.lock;
+        cargoLock = { lockFile = ./rust/Cargo.lock; outputHashes = chimeraHashes; };
         # The app, and the built-in instrument as a standalone CLAP bundle.
         cargoBuildFlags = [ "-p" "corinzia-app" "-p" "corinzia-ensemble" ];
         # Every crate's tests. The live PipeWire test is opt-in
@@ -74,7 +78,7 @@
         src = self;
         cargoRoot = "rust";
         buildAndTestSubdir = "rust";
-        cargoLock.lockFile = ./rust/Cargo.lock;
+        cargoLock = { lockFile = ./rust/Cargo.lock; outputHashes = chimeraHashes; };
         nativeBuildInputs = [ pkgs.pkg-config pkgs.rustPlatform.bindgenHook pkgs.cargo-zigbuild pkgs.zig pkgs.squashfsTools ];
         # Headers and a libpipewire to link against; the system's is used at run time.
         buildInputs = [ pkgs.pipewire ];
@@ -144,7 +148,7 @@
         src = self;
         cargoRoot = "rust";
         buildAndTestSubdir = "rust";
-        cargoLock.lockFile = ./rust/Cargo.lock;
+        cargoLock = { lockFile = ./rust/Cargo.lock; outputHashes = chimeraHashes; };
         nativeBuildInputs = [ mingw.stdenv.cc pkgs.zip ];
         doCheck = false; # the Linux package runs the tests
         dontFixup = true;

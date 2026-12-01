@@ -188,6 +188,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Mixer, buses, effects, automation | partly | partly | full DAW mixer | yes | Beyond the others |
 | Built-in sounds | yes | yes (Muse Sounds) | physical strings, hybrid winds and brass | yes | |
 | Humanised playback (phrasing, timing) | partly | partly | KTH rules, per-instrument feel | yes | |
+| Sung lyrics in playback | partly (with add-ons) | no | CHIMERA physical voice model; women's, men's and children's voices | yes | Melismas held, verses by repeat pass, choirs as several singers |
 | Live accompaniment from the score's material | no | no | play-along | yes | Beyond the others |
 
 ## The gaps, in order of what blocks publication

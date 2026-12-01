@@ -181,7 +181,11 @@ pub static KINDS: &[Kind] = &[
     k("tubular-bells", "Tubular bells", "T. B.", &[], &["tubular bell", "chimes", "bells"], PE, "treble", 14, Feel::Percussion),
     k("steel-drum", "Steel drum", "St. Dr.", &[], &["steel"], PE, "treble", 114, Feel::Percussion),
     k("percussion", "Percussion", "Perc.", &["percussion", "perc"], &["percussion", "perc", "drum", "triangle", "tam-tam", "gong", "tambourine", "woodblock"], PE, "percussion", 0, Feel::Percussion),
-    // Voices.
+    // Voices. (Boys and children first: they sing with a child's voice; see
+    // corinzia-sing.)
+    bank(k("boys-choir", "Boys' choir", "B. Ch.", &["boys' choir", "boys choir", "boychoir"], &["boys choir", "boys' choir", "boys’ choir", "boy choir", "boychoir", "knabenchor"], VO, "treble", 52, Feel::Voices), 1),
+    bank(k("childrens-choir", "Children's choir", "Ch. Ch.", &["children's choir", "childrens choir"], &["children's choir", "children’s choir", "childrens choir", "children choir", "youth choir", "kinderchor"], VO, "treble", 52, Feel::Voices), 1),
+    k("boy-soprano", "Boy soprano", "B. S.", &["boy soprano", "boy treble"], &["boy soprano", "boy treble", "treble voice", "boy"], VO, "treble", 53, Feel::Voices),
     bank(k("choir", "Choir", "Ch.", &[], &["choir", "chorus", "satb", "coro", "chor"], VO, "treble", 52, Feel::Voices), 1),
     k("soprano", "Soprano", "S.", &["soprano", "s"], &["soprano"], VO, "treble", 53, Feel::Voices),
     k("alto", "Alto", "A.", &["alto", "a", "mezzo"], &["alto", "mezzo", "contralto"], VO, "treble", 53, Feel::Voices),
