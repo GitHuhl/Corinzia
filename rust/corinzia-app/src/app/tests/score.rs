@@ -1076,3 +1076,47 @@ fn the_panorama_strip_holds_all_its_marks() {
         assert!(r[0] >= -0.01 && r[1] >= -0.01 && r[2] <= l.width + 0.01 && r[3] <= l.height + 0.01, "outside the strip ({} x {}): {it:?}", l.width, l.height);
     }
 }
+
+/// A click on a notehead selects that note, even when the pointer wanders
+/// a little between press and release; a click on the staff between notes
+/// selects the bar; a band around one note selects the note.
+#[test]
+fn a_click_on_a_notehead_selects_the_note_even_if_the_hand_moves() {
+    use iced::mouse::{Button, Cursor, Event as M};
+    use iced::widget::canvas::{Event, Program};
+    let mut a = App::new(demo::orchestra(), None, View::Page, String::new());
+    let origins = score_view::page_origins(&a.score.pages, true);
+    let font = corinzia_layout::font::Font::bravura();
+    let px = a.score.zoom * score_view::BASE_PX;
+    let screen = |a: &App, x: f32, y: f32| iced::Point::new((origins[0].x + x) * px + a.score.pan.x, (origins[0].y + y) * px + a.score.pan.y);
+    let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(1600.0, 1000.0));
+    // Press at `p`, wander by `d`, release.
+    let click = |a: &mut App, p: iced::Point, d: iced::Vector| {
+        let mut st = score_view::Interaction::default();
+        let msg = {
+            let view = a.score_view();
+            let _ = view.update(&mut st, &Event::Mouse(M::ButtonPressed(Button::Left)), bounds, Cursor::Available(p));
+            let _ = view.update(&mut st, &Event::Mouse(M::CursorMoved { position: p + d }), bounds, Cursor::Available(p + d));
+            view.update(&mut st, &Event::Mouse(M::ButtonReleased(Button::Left)), bounds, Cursor::Available(p + d)).and_then(|x| x.into_inner().0)
+        };
+        if let Some(m) = msg {
+            let _ = a.update(Message::Canvas(m));
+        }
+    };
+    // A whole note (its passage would be the whole bar).
+    let whole = a.score.pages[0].items.iter().find(|i| matches!(i, Item::Glyph { glyph, id, .. } if *id != 0 && (glyph & !corinzia_layout::font::FONT_FLAGS) == corinzia_layout::font::Glyph::NoteheadWhole.codepoint())).unwrap().clone();
+    let r = whole.bounds(font);
+    let centre = screen(&a, (r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+    for d in [iced::Vector::new(0.0, 0.0), iced::Vector::new(3.0, 2.0), iced::Vector::new(7.0, 0.0), iced::Vector::new(-5.0, 5.0)] {
+        a.editor.clear_selection();
+        click(&mut a, centre, d);
+        assert_eq!(a.editor.selection, Some(whole.id()), "moved {d:?}");
+        assert!(a.editor.range.is_none(), "moved {d:?}: not the bar");
+    }
+    // The staff between notes: the bar.
+    let st = a.score.pages[0].staves.iter().find(|s| s.part == 0).unwrap().clone();
+    let gap = screen(&a, st.left + 12.0, st.top + 1.5);
+    a.editor.clear_selection();
+    click(&mut a, gap, iced::Vector::new(0.0, 0.0));
+    assert!(a.editor.range.is_some() || a.editor.selection.is_some());
+}

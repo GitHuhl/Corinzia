@@ -106,6 +106,8 @@ pub struct RollView<'a> {
     /// The top row's key.
     pub top_key: i32,
     pub playhead: Option<f64>,
+    /// Where playback starts (quarters), shown while stopped.
+    pub cursor: Option<f64>,
 }
 
 impl RollView<'_> {
@@ -279,6 +281,11 @@ impl canvas::Program<RollEvent> for RollView<'_> {
             let x = self.x(q);
             if x >= KEYS {
                 f.stroke(&Path::line(Point::new(x, 0.0), Point::new(x, bounds.height)), Stroke::default().with_width(2.0).with_color(pal.success));
+            }
+        } else if let Some(q) = self.cursor {
+            let x = self.x(q);
+            if x >= KEYS {
+                f.stroke(&Path::line(Point::new(x, 0.0), Point::new(x, bounds.height)), Stroke::default().with_width(1.5).with_color(pal.accent));
             }
         }
         vec![f.into_geometry()]

@@ -632,6 +632,12 @@ impl Editor {
         None
     }
 
+    /// The id of the note, chord or rest an element (a head, or the event
+    /// itself) belongs to.
+    pub fn event_of_id(&self, id: Id) -> Option<Id> {
+        self.event_of(id).map(|(_, e)| e.id)
+    }
+
     pub(crate) fn event_of(&self, id: Id) -> Option<(Locator, &Event)> {
         let loc = self.locate(id)?;
         let v = &self.movement()?.lanes[loc.lane].voices[loc.voice];

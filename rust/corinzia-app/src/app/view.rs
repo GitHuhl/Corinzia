@@ -457,6 +457,7 @@ impl App {
                 lane_height: self.prefs.layout.lane_height,
                 selected: &self.score.selected,
                 playhead,
+                cursor: Some(quarters(ed.caret)),
                 cache: &self.mix.arrange_cache,
                 curves: &self.mix.arrange_curves,
                 clips: &self.mix.arrange_clips,
@@ -477,7 +478,7 @@ impl App {
     fn piano_roll<'a>(&'a self, r: &'a RollState, playhead: Option<f64>) -> Element<'a, Message> {
         let bold = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT };
         let tweaks = self.editor.movement().map(|m| m.tweaks.as_slice()).unwrap_or(&[]);
-        let view = canvas(roll::RollView { roll: &r.content, tweaks, selected: &r.selected, ppq: r.ppq, scroll_x: r.scroll_x, top_key: r.top_key, playhead }).width(Length::Fill).height(Length::Fill);
+        let view = canvas(roll::RollView { roll: &r.content, tweaks, selected: &r.selected, ppq: r.ppq, scroll_x: r.scroll_x, top_key: r.top_key, playhead, cursor: Some(quarters(self.editor.caret)) }).width(Length::Fill).height(Length::Fill);
         let what = if r.selected.is_empty() { "all notes".to_string() } else { format!("{} selected", r.selected.len()) };
         column![
             row![

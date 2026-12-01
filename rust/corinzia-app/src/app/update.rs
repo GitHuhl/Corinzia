@@ -352,7 +352,16 @@ impl App {
                 return Some(self.open_popover(PopoverKind::ChantLyric));
             }
             ViewEvent::Marquee { .. } | ViewEvent::SlurDrag { .. } | ViewEvent::Context { .. } | ViewEvent::DoubleClick { .. } if self.editor.chant.is_some() => {}
-            ViewEvent::Marquee { ids, shift } => self.editor.select_elements(&ids, shift),
+            // A band around one note (or one chord's heads) selects that
+            // note, as a click on it does; around more, the passage.
+            ViewEvent::Marquee { ids, shift } => {
+                let one = !shift && !ids.is_empty() && ids.iter().all(|id| self.editor.event_of_id(*id) == self.editor.event_of_id(ids[0]));
+                if one {
+                    self.editor.select(Some(ids[0]));
+                } else {
+                    self.editor.select_elements(&ids, shift)
+                }
+            }
             ViewEvent::SlurDrag { handle, at } => {
                 let at = Frac::new((at.quarter * 1024.0).round() as i64, 4096);
                 if self.editor.selected_hairpin().is_some() {

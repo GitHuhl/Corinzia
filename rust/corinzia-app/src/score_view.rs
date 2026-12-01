@@ -451,6 +451,9 @@ pub struct ScoreView<'a> {
     pub cache: &'a Cache,
 }
 
+/// How far (pixels) a press may move and still be a click.
+const CLICK_SLOP: f32 = 8.0;
+
 /// How soon a second click makes a double-click.
 const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(450);
 
@@ -537,10 +540,10 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                         None => canvas::Action::capture(),
                     });
                 }
-                // A press moving far enough draws a rubber band.
+                // A press moving far enough draws a rubber band (a hand's
+                // tremor while clicking stays a click).
                 if let (Some(from), Some(p)) = (state.press, pos) {
-                    let d = p - from;
-                    if state.marquee || d.x.abs() + d.y.abs() > 4.0 {
+                    if state.marquee || p.distance(from) > CLICK_SLOP {
                         state.marquee = true;
                         state.current = Some(p);
                         return Some(canvas::Action::request_redraw().and_capture());
@@ -571,8 +574,13 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                 let origins = page_origins(self.pages, self.vertical);
                 if std::mem::take(&mut state.marquee) {
                     let to = state.current.take().unwrap_or(from);
-                    let ids = ids_in(self.pages, &origins, self.to_desk(from), self.to_desk(to));
-                    return Some(canvas::Action::publish(ViewEvent::Marquee { ids, shift }).and_capture());
+                    // A band no bigger than a notehead was a click that
+                    // wandered: a click where it began.
+                    let (a, b) = (self.to_desk(from), self.to_desk(to));
+                    if (a.x - b.x).abs() > 1.2 || (a.y - b.y).abs() > 1.2 {
+                        let ids = ids_in(self.pages, &origins, a, b);
+                        return Some(canvas::Action::publish(ViewEvent::Marquee { ids, shift }).and_capture());
+                    }
                 }
                 let desk = self.to_desk(from);
                 let hit = hit_test(self.pages, &origins, desk);

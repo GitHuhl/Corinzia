@@ -394,6 +394,8 @@ pub struct ArrangeView<'a> {
     pub lane_height: f32,
     pub selected: &'a std::collections::HashSet<u64>,
     pub playhead: Option<f64>,
+    /// Where playback starts (the caret, quarters), shown while stopped.
+    pub cursor: Option<f64>,
     pub cache: &'a canvas::Cache,
     /// Per lane: its automation, when shown (clicks there edit it).
     pub curves: &'a [Option<Curve>],
@@ -975,6 +977,12 @@ impl canvas::Program<ArrangeEvent> for ArrangeView<'_> {
             let x = self.x(q);
             if x >= self.header {
                 overlay.stroke(&Path::line(Point::new(x, 0.0), Point::new(x, bounds.height)), Stroke::default().with_width(2.0).with_color(crate::theme::palette().success));
+            }
+        } else if let Some(q) = self.cursor {
+            // The cursor: where playback will start.
+            let x = self.x(q);
+            if x >= self.header {
+                overlay.stroke(&Path::line(Point::new(x, 0.0), Point::new(x, bounds.height)), Stroke::default().with_width(1.5).with_color(crate::theme::palette().accent));
             }
         }
         vec![geometry, overlay.into_geometry()]
