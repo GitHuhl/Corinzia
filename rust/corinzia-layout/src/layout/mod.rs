@@ -64,6 +64,8 @@ pub struct Options {
     pub music_font: crate::font::MusicFont,
     /// Sizes and faces of each kind of text.
     pub text: TextStyles,
+    /// The text font family (see `display::TEXT_FAMILIES`).
+    pub text_font: String,
 }
 
 /// A kind of text's look: its size (a factor of the default), italic,
@@ -113,7 +115,7 @@ impl Default for TextStyles {
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { staff_distance: 9.0, margin: 1.0, names: true, multirest: false, spacing: 1.0, hide_empty: false, bar_numbers: BarNumberStyle::default(), music_font: crate::font::MusicFont::Bravura, text: TextStyles::default() }
+        Options { staff_distance: 9.0, margin: 1.0, names: true, multirest: false, spacing: 1.0, hide_empty: false, bar_numbers: BarNumberStyle::default(), music_font: crate::font::MusicFont::Bravura, text: TextStyles::default(), text_font: "Edwin".into() }
     }
 }
 
@@ -357,6 +359,8 @@ impl<'a> Engraver<'a> {
             .flat_map(|(pi, p)| p.clefs.iter().filter(|c| c.at > range.0 && c.at < range.1).map(move |c| (pi, c.at, c.clef.clone())))
             .collect();
         clef_changes.sort_by_key(|a| a.1);
+        // Text is measured in the chosen family.
+        crate::display::set_engraving_text_font(&opt.text_font);
         Engraver {
             score,
             font: Font::get(opt.music_font),
@@ -422,6 +426,7 @@ impl<'a> Engraver<'a> {
             }
         }
         self.shrink_small_staves();
+        self.out.text_font = self.opt.text_font.clone();
         // Glyphs the chosen music font has are drawn in it.
         self.font.mark(&mut self.out.items);
         self.font.mark(&mut self.out.signposts);

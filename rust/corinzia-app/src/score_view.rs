@@ -875,6 +875,8 @@ fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &s
             });
             f.stroke(&lines, Stroke::default().with_width(st.line_width * px).with_color(INK));
         }
+        // The page's text family (shipped with Corinzia), else the system serif.
+        let family = corinzia_layout::display::text_family(&page.text_font).map_or(iced::font::Family::Serif, |f| iced::font::Family::Name(f.name));
         for item in &page.items {
             let id = item.id();
             let color = if id != 0 && selected.contains(&id) {
@@ -918,7 +920,7 @@ fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &s
                     });
                     f.fill(&path, color);
                 }
-                Item::Text { text, at, size, italic, bold, anchor, angle, .. } => draw_text(f, text, *at, *size, *italic, *bold, *anchor, *angle),
+                Item::Text { text, at, size, italic, bold, anchor, angle, .. } => draw_text(f, text, *at, *size, *italic, *bold, *anchor, *angle, family),
             }
         }
         // Signs of what is hidden (on screen only): faint, unless selected.
@@ -940,10 +942,10 @@ fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &s
 /// Text as vector paths (shaped by cosmic-text), drawn at 10× and scaled down
 /// so small sizes keep their outlines.
 #[allow(clippy::too_many_arguments)]
-fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, size: f32, italic: bool, bold: bool, anchor: u8, angle: f32) {
+fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, size: f32, italic: bool, bold: bool, anchor: u8, angle: f32, family: iced::font::Family) {
     const K: f32 = 10.0;
     let font = iced::Font {
-        family: iced::font::Family::Serif,
+        family,
         weight: if bold { iced::font::Weight::Bold } else { iced::font::Weight::Normal },
         style: if italic { iced::font::Style::Italic } else { iced::font::Style::Normal },
         ..iced::Font::DEFAULT

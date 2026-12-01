@@ -542,8 +542,11 @@ pub struct Layout {
     /// The title, composer and other credits on a page of their own, the
     /// music from the next.
     pub title_page: bool,
-    /// The music font: "Bravura", "Leland" or "Petaluma".
+    /// The music font: "Bravura", "Leland", "Emmentaler" and so on.
     pub music_font: String,
+    /// The text font family: "Edwin" (the default), "Academico" and so on,
+    /// or "System serif".
+    pub text_font: String,
     /// Each kind of text's size and face.
     pub text: TextStyles,
 }
@@ -605,7 +608,7 @@ impl BarNumbering {
 impl Default for Layout {
     /// A4 with an 18 pt staff, as LilyPond's default.
     fn default() -> Self {
-        Layout { page_width_mm: 210.0, page_height_mm: 297.0, landscape: false, staff_mm: 6.35, margin_y_mm: 12.7, margin_x_mm: 12.7, spacing: 1.0, staff_distance: 9.0, system_gap: 1.0, bars_per_system: 0, page_numbers: true, condense: false, hide_empty: false, bar_numbers: BarNumbering::Systems, bar_numbers_boxed: false, bar_numbers_below: false, header: "{part}".into(), footer: String::new(), title_page: false, music_font: "Bravura".into(), text: TextStyles::default() }
+        Layout { page_width_mm: 210.0, page_height_mm: 297.0, landscape: false, staff_mm: 6.35, margin_y_mm: 12.7, margin_x_mm: 12.7, spacing: 1.0, staff_distance: 9.0, system_gap: 1.0, bars_per_system: 0, page_numbers: true, condense: false, hide_empty: false, bar_numbers: BarNumbering::Systems, bar_numbers_boxed: false, bar_numbers_below: false, header: "{part}".into(), footer: String::new(), title_page: false, music_font: "Bravura".into(), text_font: "Edwin".into(), text: TextStyles::default() }
     }
 }
 

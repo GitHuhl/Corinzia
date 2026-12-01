@@ -359,7 +359,7 @@ the output), automation playback and saving plugin settings.
   under the staff), a running header (from page 2) and a footer (every
   page) with {title}, {movement}, {composer}, {part}, {page} and {pages}
   filled in, and a title page of its own; under "Font and text", the
-  music font (Bravura, Leland, Emmentaler, Gootville, Finale Maestro, Petaluma, MuseJazz, Finale Broadway, Finale Jazz or Finale Ash; what each lacks, drawn from Bravura, is listed in MUSIC-FONTS.md) and each kind of text's size,
+  music font (Bravura, Leland, Emmentaler, Gootville, Finale Maestro, Petaluma, MuseJazz, Finale Broadway, Finale Jazz or Finale Ash; what each lacks, drawn from Bravura, is listed in MUSIC-FONTS.md), the text font (Edwin by default; Academico, FreeSerif, FreeSans, Campania for Roman numerals, Finale Maestro Text, Petaluma Script and MuseJazz Text to go with their music fonts, Finale Broadway, Jazz and Ash Text, or the system's serif; all are built in, so a PDF looks the same on any computer) and each kind of text's size,
   italic and bold (title, credits, tempo, expression, technique, lyrics,
   chord symbols, instrument names),
   for the full score and, separately, for the parts; and the page texts:

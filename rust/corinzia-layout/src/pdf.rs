@@ -103,11 +103,17 @@ fn page_content(page: &DisplayList) -> Vec<u8> {
                 let (ox, oy) = (at.x, at.y);
                 // A point of the text turned about its baseline point.
                 let turn = move |x: f32, y: f32| (ox + (x - ox) * cs - (y - oy) * sn, oy + (x - ox) * sn + (y - oy) * cs);
-                let Some(face) = (if *is_bold { bold.as_ref().or(regular.as_ref()) } else { regular.as_ref() }) else { continue };
+                // The page's text family (its own italic and bold where it
+                // has them), else the system serif set at startup.
+                let family = crate::display::text_family(&page.text_font);
+                let chosen = family.map(|f| f.face(*italic, *is_bold));
+                let own_face = chosen.and_then(|(d, _, _)| ttf_parser::Face::parse(d, 0).ok());
+                let Some(face) = own_face.as_ref().or(if *is_bold { bold.as_ref().or(regular.as_ref()) } else { regular.as_ref() }) else { continue };
+                let real_italic = chosen.is_some_and(|c| c.1);
                 let u = size / face.units_per_em() as f32;
                 let width: f32 = text.chars().filter_map(|ch| face.glyph_index(ch)).filter_map(|g| face.glyph_hor_advance(g)).map(|a| a as f32 * u).sum();
                 let mut x = at.x - width * (*anchor as f32) / 2.0;
-                let slant = if *italic { 0.2 } else { 0.0 };
+                let slant = if *italic && !real_italic { 0.2 } else { 0.0 };
                 for ch in text.chars() {
                     let Some(gid) = face.glyph_index(ch) else { continue };
                     let (gx, gy) = (x, at.y);
@@ -229,5 +235,23 @@ mod tests {
         assert_eq!(page_objects, pages.len());
         assert!(s.contains("/MediaBox"));
         assert!(bytes.len() > 4000, "outlines written: {} bytes", bytes.len());
+    }
+
+    #[test]
+    fn text_is_drawn_in_each_shipped_family() {
+        // Every family has letters, and its text reaches the PDF as outlines
+        // without any system font.
+        for fam in crate::display::TEXT_FAMILIES.iter().filter(|f| !f.regular.is_empty()) {
+            for (italic, bold) in [(false, false), (true, false), (false, true), (true, true)] {
+                let face = ttf_parser::Face::parse(fam.face(italic, bold).0, 0).expect(fam.name);
+                for ch in "AZaz09".chars() {
+                    assert!(face.glyph_index(ch).is_some(), "{} lacks {ch}", fam.name);
+                }
+            }
+            let mut list = DisplayList { width: 200.0, height: 100.0, text_font: fam.name.into(), ..Default::default() };
+            let blank = page_content(&list).len();
+            list.items.push(Item::Text { text: "Title".into(), at: crate::display::pt(20.0, 50.0), size: 20.0, italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
+            assert!(page_content(&list).len() > blank + 200, "{}: text drawn", fam.name);
+        }
     }
 }

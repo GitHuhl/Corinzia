@@ -159,7 +159,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Feature | Professional editors | MuseScore 4 | Corinzia | Status | Notes |
 |---|---|---|---|---|---|
 | Music fonts (several SMuFL fonts) | yes | yes | Bravura, Leland, Emmentaler, Gootville, Finale Maestro, Petaluma, MuseJazz, Finale Broadway, Finale Jazz, Finale Ash | yes | Layout → Font and text, for the score and the parts; glyphs a font lacks come from Bravura (listed in MUSIC-FONTS.md) |
-| Text styles (font, size, weight per kind of text) | yes | yes | size, italic, bold for eight kinds | partly | Title, credits, tempo, expression, technique, lyrics, chord symbols, instrument names; one text typeface |
+| Text styles (font, size, weight per kind of text) | yes | yes | text font, plus size, italic, bold for eight kinds | partly | Title, credits, tempo, expression, technique, lyrics, chord symbols, instrument names; one text typeface per score, chosen from eleven built-in families (Edwin, Academico, FreeSerif, FreeSans, Campania, the music fonts' text companions) or the system serif |
 | Engraving options (thicknesses, gaps, distances) | yes | yes | from the font's metadata | partly | Not editable |
 | Saved house styles shared between scores | yes | yes | — | no | |
 

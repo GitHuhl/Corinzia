@@ -130,7 +130,7 @@ pub fn page_setup(l: &corinzia_model::Layout, part: bool) -> (Options, PageSpec)
     };
     let text = corinzia_layout::layout::TextStyles { title: st(0), credits: st(1), tempo: st(2), expression: st(3), technique: st(4), lyrics: st(5), chords: st(6), names: st(7) };
     let music_font = corinzia_layout::font::MusicFont::from_name(&l.music_font).unwrap_or_default();
-    let opt = Options { staff_distance: l.staff_distance as f32, spacing: l.spacing as f32, multirest: part, names: !part, hide_empty: l.hide_empty && !part, bar_numbers, music_font, text, ..Options::default() };
+    let opt = Options { staff_distance: l.staff_distance as f32, spacing: l.spacing as f32, multirest: part, names: !part, hide_empty: l.hide_empty && !part, bar_numbers, music_font, text, text_font: l.text_font.clone(), ..Options::default() };
     let spec = PageSpec {
         width: w as f32,
         height: h as f32,

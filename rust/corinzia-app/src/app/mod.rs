@@ -592,6 +592,7 @@ impl App {
                         })
                         .collect(),
                     pictures: l.pictures.into_iter().map(|p| p.translated(dx, dy)).collect(),
+                    text_font: l.text_font,
                 };
                 vec![l]
             }
