@@ -10,6 +10,9 @@ The design is described in [ARCHITECTURE.md](ARCHITECTURE.md); how
 Corinzia compares with DAWproject, in [DAW-PARITY.md](DAW-PARITY.md).
 How ready it is to publish scores, against the professional notation
 editors and MuseScore, is in [NOTATION-PARITY.md](NOTATION-PARITY.md).
+The singing voice comes from CHIMERA, built from our fork of it; the
+version pinned, our changes to it and how to update are in
+[CHIMERA.md](CHIMERA.md).
 
 ## Run, build & test (Nix only)
 
