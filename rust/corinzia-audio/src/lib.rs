@@ -7,6 +7,7 @@
 //! * [`media`]: sound files for audio tracks, decoded and resampled;
 //! * [`snapshot`]: the immutable, sample-positioned render plan built from
 //!   the project through the performance compiler;
+//! * [`stretch`]: clips' sound stretched between their stretch markers;
 //! * [`analysis`]: beats in recorded sound (a tempo map that follows it);
 //! * [`loudness`]: integrated loudness and true peak of a render;
 //! * [`bounce`]: audio export, rendered offline to a WAV file;
@@ -25,6 +26,7 @@ pub mod media;
 pub mod pool;
 pub mod scan;
 pub mod snapshot;
+pub mod stretch;
 pub mod vst3;
 pub mod workers;
 #[cfg(all(feature = "pipewire", target_os = "linux"))]

@@ -282,6 +282,19 @@ the output), automation playback and saving plugin settings.
   dB; Shift: finely). "Strip silence" cuts the selected clip where it is
   silent (under −50 dB for a quarter of a second or more): the quiet
   parts go, the rest stay where they were, with short fades at the cuts.
+* **Stretch markers (fitting a recording to the beat):** double-click a
+  clip to pin its sound at that point with a stretch marker (drawn as a
+  gold line with a handle at the clip's foot), then drag the marker to
+  where that sound should play: it lands on the grid (quarters, or
+  eighths and sixteenths as you zoom in; Shift: anywhere), and the sound
+  either side stretches or squeezes to follow, so the clip gets longer
+  or shorter. Alt+click a marker to remove it. "Stretch to the beat"
+  (beside the strips, a clip selected) does it for the whole clip: it
+  finds the recording's beats and puts each on the score's beat, so a
+  loop at 100 a minute plays at the score's 120. "Clear" removes the
+  markers. Stretched sound keeps its pitch, or choose "Varispeed" to
+  have it change like tape. This is the other way round from "Follow
+  this clip" below, which moves the score's tempo to the recording.
 * **Tempo from a recording** (Mix tab, a clip selected): "Follow this
   clip" finds the clip's beats and sets the movement's tempo so that the
   score's beats fall on them: the bars, the built-in orchestra and the

@@ -839,6 +839,8 @@ fn clip_from(c: &Value) -> Option<AudioClip> {
         cue_line: c["cue_line"].as_bool().unwrap_or(false),
         fade_in_shape: FadeShape::from_code(c["fade_in_shape"].as_u64().unwrap_or(0)),
         fade_out_shape: FadeShape::from_code(c["fade_out_shape"].as_u64().unwrap_or(0)),
+        warp: c["warp"].as_array().map(|a| a.iter().filter_map(|m| Some(WarpMarker { file: m[0].as_f64()?, played: m[1].as_f64()? })).collect()).unwrap_or_default(),
+        warp_mode: if c["warp_mode"].as_u64() == Some(1) { WarpMode::Varispeed } else { WarpMode::KeepPitch },
     })
 }
 
@@ -850,6 +852,12 @@ fn clip_json(c: &AudioClip) -> Value {
     }
     if c.fade_out_shape != FadeShape::Linear {
         v["fade_out_shape"] = json!(c.fade_out_shape.code());
+    }
+    if !c.warp.is_empty() {
+        v["warp"] = json!(c.warp.iter().map(|m| [m.file, m.played]).collect::<Vec<_>>());
+    }
+    if c.warp_mode == WarpMode::Varispeed {
+        v["warp_mode"] = json!(1);
     }
     v
 }

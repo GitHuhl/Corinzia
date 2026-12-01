@@ -25,6 +25,7 @@ pub(crate) const HELP: &[(&str, &str)] = &[
     ("program <track> <label> | color <track> <#rrggbb|none> | folder <track> <name>", "A track's MIDI program, colour and folder"),
     ("automate <strip> gain|pan|bend|cc <n>|send <bus>|param <effect n> <parameter> at <bar>[:<beat>] <value> | automate <…> clear", "Automation points (bar as numbered, beat from 1)"),
     ("audio track <name> | audio add <track> <file>", "An audio track; a sound file at the caret (select a bar first)"),
+    ("audio stretch|unstretch <track> [clip n]", "A clip (the last by default) stretched onto the score's beat (stretch markers on its beats), or played as recorded again"),
     ("mix <message as JSON>", "Any Mix tab message: mix {\"Gain\":[12,-6.0]} (strips by id: see get mixer)"),
 ];
 
@@ -283,7 +284,21 @@ impl App {
                             return Err(app.editor.status.clone());
                         }
                     }
-                    _ => return Err("audio track <name> | audio add <track> <file>".into()),
+                    "stretch" | "unstretch" => {
+                        // A track's clip (from 1; the last by default).
+                        let t = app.track_named(arg(1))?;
+                        let clips: Vec<Id> = app.editor.project.track(t).map(|x| x.clips.iter().map(|c| c.id).collect()).unwrap_or_default();
+                        let n = if arg(2).is_empty() { clips.len() } else { arg(2).parse().map_err(|_| "audio stretch <track> [clip n]")? };
+                        let clip = *clips.get(n.wrapping_sub(1)).ok_or(format!("No clip {n}: the track has {}", clips.len()))?;
+                        app.mix.selected_clip = Some((t, clip));
+                        app.mix_now(if arg(0) == "stretch" { MixMsg::StretchToBeats } else { MixMsg::ClearStretch });
+                        let markers = app.editor.clip(t, clip).map_or(0, |c| c.warp.len());
+                        if arg(0) == "stretch" && markers == 0 {
+                            return Err(app.editor.status.clone());
+                        }
+                        return Ok(json!({"markers": markers}));
+                    }
+                    _ => return Err("audio track <name> | audio add <track> <file> | audio stretch|unstretch <track> [clip n]".into()),
                 },
                 _ => unreachable!(),
             }

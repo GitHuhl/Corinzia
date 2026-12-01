@@ -874,8 +874,8 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
                 }
             };
             let frames = |s: f64| (s.max(0.0) * sample_rate).round() as usize;
-            let offset = frames(c.offset).min(data.frames());
-            let len = (data.frames() - offset).min(if c.length > 0.0 { frames(c.length) } else { usize::MAX });
+            // Stretched between its markers, if it has any.
+            let (data, offset, len) = crate::stretch::clip_sound(c, &data);
             if len == 0 {
                 continue;
             }

@@ -25,7 +25,7 @@ impl App {
             SplitSide(..) | Select(..) | Editor(..) | AddBus | AddAudioTrack | RemoveTrack(..) | RemoveBus(..) | Output(..) | BusOutput(..) | ToggleSend(..) | SendPre(..) | Color(..) | Folder(..) | Assign(..) | Rescan | Share(..) | AddAudio(..) => self.mix_strips(m),
             Gain(..) | Pan(..) | Mute(..) | Solo(..) | SendLevel(..) | Released => self.mix_levels(m),
             AddEffect(..) | SelectEffect(..) | EffectEditor(..) | RemoveEffect(..) | MoveEffect(..) | Bypass(..) | Param(..) => self.mix_effects(m),
-            ClipName(..) | ClipGain(..) | ClipMute | ClipCue(..) | ClipCueLine | ClearClip(..) | FollowClip | FadeInShape(..) | FadeOutShape(..) | StripSilence | FollowUnit(..) | FollowBars(..) | ForgetFollowed | ClipSplit | ClipRemove => self.mix_clips(m),
+            ClipName(..) | ClipGain(..) | ClipMute | ClipCue(..) | ClipCueLine | ClearClip(..) | FollowClip | FadeInShape(..) | FadeOutShape(..) | StripSilence | StretchToBeats | ClearStretch | WarpMode(..) | FollowUnit(..) | FollowBars(..) | ForgetFollowed | ClipSplit | ClipRemove => self.mix_clips(m),
             PresetName(..) | SavePreset(..) | LoadPreset(..) | DeletePreset(..) => self.mix_presets(m),
             AutoShow(..) | DynamicsCc(..) | TechAdd(..) | TechRemove(..) | TechEdit(..) | Program(..) => self.mix_midi(m),
         }
@@ -219,6 +219,12 @@ impl App {
                 self.edit_selected_clip("Fade shape", false, move |c| c.fade_out_shape = s);
             }
             StripSilence => self.strip_silence(),
+            StretchToBeats => self.stretch_to_beats(),
+            ClearStretch => self.edit_selected_clip("Clear stretch markers", false, |c| c.warp.clear()),
+            WarpMode(n) => {
+                let m = corinzia_model::WarpMode::ALL.into_iter().find(|m| m.name() == n).unwrap_or_default();
+                self.edit_selected_clip("Stretch mode", false, move |c| c.warp_mode = m);
+            }
             FollowUnit(label) => self.mix.follow.unit = mix::FOLLOW_UNITS.iter().find(|u| u.0 == label).and_then(|u| u.1),
             FollowBars(b) => self.mix.follow.bars = b,
             ForgetFollowed => self.editor.forget_followed_tempo(),
@@ -548,11 +554,10 @@ impl App {
                 return;
             }
         };
-        // The part of the file the clip plays.
-        let played = arrange::clip_length(&c, Some(&data));
+        // The sound the clip plays (stretched, if it is).
         let sr = data.sample_rate;
-        let (a, b) = ((c.offset * sr) as usize, ((c.offset + played) * sr) as usize);
-        let part: Vec<Vec<f32>> = data.channels.iter().map(|ch| ch[a.min(ch.len())..b.min(ch.len())].to_vec()).collect();
+        let (sound, a, n) = corinzia_audio::stretch::clip_sound(&c, &data);
+        let part: Vec<Vec<f32>> = sound.channels.iter().map(|ch| ch[a.min(ch.len())..(a + n).min(ch.len())].to_vec()).collect();
         let style = corinzia_perform::Style::of(&self.editor.project);
         let tempo = corinzia_perform::perform_with(&m, style.clone()).tempo;
         let q = tempo.quarter_at(c.at);
@@ -583,10 +588,11 @@ impl App {
                 return;
             }
         };
+        // The sound the clip plays (stretched, if it is).
         let played = arrange::clip_length(&c, Some(&data));
         let sr = data.sample_rate;
-        let (a, b) = ((c.offset * sr) as usize, ((c.offset + played) * sr) as usize);
-        let part: Vec<Vec<f32>> = data.channels.iter().map(|ch| ch[a.min(ch.len())..b.min(ch.len())].to_vec()).collect();
+        let (sound, a, n) = corinzia_audio::stretch::clip_sound(&c, &data);
+        let part: Vec<Vec<f32>> = sound.channels.iter().map(|ch| ch[a.min(ch.len())..(a + n).min(ch.len())].to_vec()).collect();
         let pieces = corinzia_audio::analysis::sounding(&part, sr, -50.0, 0.25, 0.01);
         match pieces.as_slice() {
             [] => self.editor.status = format!("\"{}\" is silent throughout", c.name),
@@ -596,6 +602,68 @@ impl App {
                 self.editor.status = format!("\"{}\": {n} part{} kept", c.name, if n == 1 { "" } else { "s" });
             }
         }
+    }
+
+    /// Stretch markers on the selected clip's beats (as recorded), each
+    /// moved onto the score's beat nearest the first and on from there one
+    /// beat apart, so the recording plays in the score's tempo. Its beat is
+    /// the meter's (or the one chosen to follow a recording by), or half
+    /// or twice it, whichever the recording's pace is nearest. One undo
+    /// step.
+    pub(crate) fn stretch_to_beats(&mut self) {
+        let Some((track, clip)) = self.mix.selected_clip else { return };
+        let (Some(c), Some(m)) = (self.editor.clip(track, clip).cloned(), self.editor.movement().cloned()) else { return };
+        let media = &mut self.playback.pool.media;
+        let data = match media.get(&media.resolve(&c.file).to_string_lossy()) {
+            Ok(d) => d,
+            Err(e) => {
+                self.editor.status = e;
+                return;
+            }
+        };
+        let sr = data.sample_rate;
+        // The part of the file it plays, as recorded.
+        let played = arrange::clip_length(&c, Some(&data));
+        let (f0, f1) = (c.file_at(c.offset).max(0.0), c.file_at(c.offset + played).min(data.seconds()));
+        let (a, b) = ((f0 * sr) as usize, (f1 * sr) as usize);
+        let part: Vec<Vec<f32>> = data.channels.iter().map(|ch| ch[a.min(ch.len())..b.min(ch.len())].to_vec()).collect();
+        let sec = self.movement_section().cloned();
+        let sec = sec.as_ref();
+        let q_at = |file: f64| arrange::quarter_of(sec, c.at + c.played_at(file) - c.offset);
+        let q0 = q_at(f0);
+        let style = corinzia_perform::Style::of(&self.editor.project);
+        let tempo = corinzia_perform::perform_with(&m, style).tempo;
+        let unit = self.mix.follow.unit.unwrap_or_else(|| corinzia_perform::follow::beat_unit(&m, q0));
+        let guess = unit * 60.0 / tempo.tempo_at(tempo.quarter_at(c.at)).max(1.0);
+        let beats: Vec<f64> = corinzia_audio::analysis::track_beats(&part, sr, Some(guess)).into_iter().map(|t| t + f0).collect();
+        if beats.len() < 2 {
+            self.editor.status = format!("Could not find a beat in \"{}\"", c.name);
+            return;
+        }
+        // The recording's beat in the score's quarters, as it plays now.
+        let mut gaps: Vec<f64> = beats.windows(2).map(|w| q_at(w[1]) - q_at(w[0])).collect();
+        gaps.sort_by(f64::total_cmp);
+        let pace = gaps[gaps.len() / 2].max(1e-6);
+        let step = [unit / 2.0, unit, unit * 2.0].into_iter().min_by(|x, y| (pace / x).ln().abs().total_cmp(&(pace / y).ln().abs())).unwrap_or(unit);
+        // The first beat onto the grid's nearest beat, the rest one by one.
+        let first = (q_at(beats[0]) / step).round() * step;
+        let mut warp: Vec<corinzia_model::WarpMarker> = Vec::new();
+        // The clip's start stays where it is.
+        if c.offset > 0.01 {
+            warp.push(corinzia_model::WarpMarker { file: f0, played: c.offset });
+        }
+        for (i, &file) in beats.iter().enumerate() {
+            let q = first + i as f64 * step;
+            let played = arrange::seconds_of(sec, q) - c.at + c.offset;
+            if warp.last().is_some_and(|w| played <= w.played + 0.01 || file <= w.file) {
+                continue;
+            }
+            warp.push(corinzia_model::WarpMarker { file, played });
+        }
+        let n = warp.len();
+        self.editor.edit_clip(track, clip, "Stretch to the beat", false, move |c| c.warp = warp);
+        let bpm = 60.0 / ((beats[beats.len() - 1] - beats[0]) / (beats.len() - 1) as f64) * (unit / step);
+        self.editor.status = format!("\"{}\" stretched onto the score's beat: {n} markers (it was about {bpm:.0} a minute)", c.name);
     }
 
     /// Where S splits the selected clip: the playhead while playing, else
@@ -635,12 +703,13 @@ impl App {
             self.editor.end_gesture();
         }
         let s = arrange::seconds_of(self.movement_section(), q);
-        let file = self.playback.pool.media.loaded(&o.file).map(|d| d.seconds()).unwrap_or(f64::INFINITY);
+        let file = self.playback.pool.media.loaded(&o.file).map(|d| o.played_length(d.seconds())).unwrap_or(f64::INFINITY);
         let label = match edit {
             ClipEdit::Move => "Move audio",
             ClipEdit::TrimStart | ClipEdit::TrimEnd => "Trim audio",
             ClipEdit::FadeIn | ClipEdit::FadeOut => "Fade audio",
             ClipEdit::Gain => "Audio gain",
+            ClipEdit::Marker(_) => "Stretch audio",
         };
         self.mix.clip_dragged = true;
         self.editor.edit_clip(track, id, label, true, |c| match edit {
@@ -661,6 +730,11 @@ impl App {
             ClipEdit::FadeIn => c.fade_in = (s - o.at).clamp(0.0, o.length - o.fade_out),
             ClipEdit::FadeOut => c.fade_out = (o.at + o.length - s).clamp(0.0, o.length - o.fade_in),
             ClipEdit::Gain => c.gain_db = q.clamp(crate::fader::MIN_DB, 12.0),
+            ClipEdit::Marker(i) => {
+                // The marker's sound moves to the pointer (seconds as played).
+                c.warp = o.warp.clone();
+                c.move_marker(i, s - o.at + o.offset);
+            }
         });
     }
 
@@ -693,6 +767,21 @@ impl App {
         arrange::ArrangeEvent::ClipSplit { track, clip, q } => {
             self.mix.selected_clip = Some((track, clip));
             self.split_clip_at(track, clip, q);
+        }
+        arrange::ArrangeEvent::MarkerAdd { track, clip, q } => {
+            self.mix.selected_clip = Some((track, clip));
+            let s = arrange::seconds_of(self.movement_section(), q);
+            self.editor.edit_clip(track, clip, "Stretch marker", false, |c| {
+                c.add_marker(s - c.at + c.offset);
+            });
+        }
+        arrange::ArrangeEvent::MarkerDelete { track, clip, index } => {
+            self.mix.selected_clip = Some((track, clip));
+            self.editor.edit_clip(track, clip, "Remove stretch marker", false, |c| {
+                if index < c.warp.len() {
+                    c.warp.remove(index);
+                }
+            });
         }
         arrange::ArrangeEvent::Cycle { from, to } => {
             if let Some(m) = self.editor.movement().map(|m| m.id) {
