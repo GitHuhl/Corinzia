@@ -468,7 +468,7 @@ fn a_roll_note_is_grabbed_by_its_body_or_its_right_edge() {
 #[test]
 fn a_clip_is_grabbed_by_its_body_edges_and_corners() {
     let content = arrange::Content { lanes: vec![arrange::Lane { track: 1, name: "A".into(), audio: true, color: iced::Color::WHITE, folder: String::new(), mixer: false, min_key: 60, max_key: 72 }], rows: vec![arrange::Row::Lane(0)], row_of: vec![Some(0)], length_q: 16.0, ..Default::default() };
-    let block = arrange::ClipBlock { lane: 0, track: 1, clip: 2, name: "x".into(), start_q: 2.0, end_q: 6.0, fade_in_q: 2.0, fade_out_q: 6.0, in_shape: Default::default(), out_shape: Default::default(), gain_db: 0.0, muted: false, data: None, offset: 0.0, length: 2.0 };
+    let block = arrange::ClipBlock { lane: 0, track: 1, clip: 2, name: "x".into(), start_q: 2.0, end_q: 6.0, fade_in_q: 2.0, fade_out_q: 6.0, in_shape: Default::default(), out_shape: Default::default(), gain_db: 0.0, muted: false, data: None, offset: 0.0, length: 2.0, warp: vec![corinzia_model::WarpMarker { file: 1.0, played: 1.0 }], markers_q: vec![Some(4.5)] };
     let cache = canvas::Cache::new();
     let sel = HashSet::new();
     let clips = [block];
@@ -482,6 +482,10 @@ fn a_clip_is_grabbed_by_its_body_edges_and_corners() {
     assert_eq!(at(r.x + 4.0, r.y + 3.0), Some(arrange::ClipEdit::FadeIn));
     assert_eq!(at(r.x + r.width - 4.0, r.y + 3.0), Some(arrange::ClipEdit::FadeOut));
     assert_eq!(at(r.x - 10.0, mid_y), None);
+    // A stretch marker's line, below the fade corners.
+    let mx = arrange::HEADER + 4.5 * 40.0;
+    assert_eq!(at(mx + 2.0, mid_y + 10.0), Some(arrange::ClipEdit::Marker(0)));
+    assert_eq!(at(mx + 8.0, mid_y + 10.0), Some(arrange::ClipEdit::Move));
 }
 
 #[test]
@@ -808,6 +812,69 @@ fn silence_strips_gain_drags_and_fades_take_shapes() {
     assert!(p.gain_db == -6.0 && q.fade_out_shape == corinzia_model::FadeShape::EqualPower);
     a.editor.undo();
     assert_eq!(a.editor.project.track(track).unwrap().clips.len(), 1);
+    a.sync();
+    assert!(a.playback.clip_errors.is_empty());
+}
+
+#[test]
+fn stretch_markers_put_a_recording_on_the_scores_beat() {
+    use arrange::{ArrangeEvent as E, ClipEdit};
+    let mut a = app(View::Page);
+    let _ = a.update(Message::Act(Action::ShowMix));
+    let rate = a.playback.sample_rate;
+    // Clicks at 100 a minute (0.6 s apart) for 9 s, starting 0.1 s in.
+    let n = (rate * 9.0) as usize;
+    let mut x = vec![0.0f32; n];
+    for k in 0..15 {
+        let at = ((0.1 + 0.6 * k as f64) * rate) as usize;
+        for (i, v) in x[at..(at + 400).min(n)].iter_mut().enumerate() {
+            *v = 0.8 * (1.0 - i as f32 / 400.0) * if i % 8 < 4 { 1.0 } else { -1.0 };
+        }
+    }
+    a.playback.pool.media.insert("loop.wav", corinzia_audio::media::AudioData::from_channels(vec![x], rate));
+    a.editor.caret = Frac::int(0);
+    let _ = a.update(Message::AudioChosen(0, Some("loop.wav".into())));
+    a.sync();
+    let (track, clip) = a.mix.selected_clip.unwrap();
+    let _ = a.update(Message::Mix(mix::MixMsg::StretchToBeats));
+    let c = a.editor.clip(track, clip).unwrap().clone();
+    assert!(c.warp.len() >= 10, "{} / {:?}", a.editor.status, c.warp);
+    let sec = a.movement_section().cloned();
+    // Each click now plays on a beat of the score, one beat apart.
+    let qs: Vec<f64> = c.warp.iter().map(|m| arrange::quarter_of(sec.as_ref(), c.at + m.played - c.offset)).collect();
+    for w in qs.windows(2) {
+        assert!((w[1] - w[0] - 1.0).abs() < 0.01, "{qs:?}");
+    }
+    for (m, q) in c.warp.iter().zip(&qs) {
+        assert!((q - q.round()).abs() < 0.01, "{q}");
+        assert!(((m.file - 0.1) / 0.6 - ((m.file - 0.1) / 0.6).round()).abs() < 0.05, "a marker on a click: {}", m.file);
+    }
+    a.sync();
+    assert!(a.playback.clip_errors.is_empty());
+    // Clear; then a marker by hand: double-click adds, a drag moves it
+    // (one undo step), Alt+click removes it.
+    let _ = a.update(Message::Mix(mix::MixMsg::ClearStretch));
+    assert!(a.editor.clip(track, clip).unwrap().warp.is_empty());
+    let q2 = arrange::quarter_of(sec.as_ref(), c.at + 1.3);
+    let _ = a.update(Message::Arrange(E::MarkerAdd { track, clip, q: q2 }));
+    let c = a.editor.clip(track, clip).unwrap().clone();
+    assert_eq!(c.warp.len(), 1);
+    assert!((c.warp[0].file - 1.3).abs() < 1e-6);
+    let _ = a.update(Message::Arrange(E::ClipPress { track, clip, copy: false }));
+    let _ = a.update(Message::Arrange(E::ClipDrag { edit: ClipEdit::Marker(0), q: 3.0 }));
+    let _ = a.update(Message::Arrange(E::ClipDrag { edit: ClipEdit::Marker(0), q: 4.0 }));
+    let _ = a.update(Message::Arrange(E::ClipRelease));
+    let c = a.editor.clip(track, clip).unwrap().clone();
+    let target = arrange::seconds_of(sec.as_ref(), 4.0) - c.at;
+    assert!((c.warp[0].played - target).abs() < 1e-6 && (c.warp[0].file - 1.3).abs() < 1e-6);
+    // The clip is longer or shorter to match, and plays.
+    let file_len = 9.0;
+    assert!((arrange::clip_length(&c, a.playback.pool.media.loaded("loop.wav").as_deref()) - file_len * target / 1.3).abs() < 0.01);
+    a.editor.undo();
+    assert_eq!(a.editor.clip(track, clip).unwrap().warp[0].played, 1.3, "the drag was one step");
+    a.editor.redo();
+    let _ = a.update(Message::Arrange(E::MarkerDelete { track, clip, index: 0 }));
+    assert!(a.editor.clip(track, clip).unwrap().warp.is_empty());
     a.sync();
     assert!(a.playback.clip_errors.is_empty());
 }

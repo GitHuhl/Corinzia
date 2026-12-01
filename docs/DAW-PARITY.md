@@ -90,7 +90,7 @@ Status: **yes** — has it; **partly** — some of it; **no** — missing;
 | `enable`, `name`, `color`, `comment` | `mute`, `name` | partly | Clips take their track's colour |
 | `loopStart` / `loopEnd` (looped clips) | — | no | |
 | `Audio`: file, `channels`, `sampleRate` | `file`; decoded mono or stereo, resampled | yes | WAV, FLAC, MP3, Ogg Vorbis; held in memory, not streamed from disk |
-| `Warps` / `Warp`, `algorithm` | — | no | Clips play at their own speed |
+| `Warps` / `Warp`, `algorithm` | `AudioClip.warp` (file s → played s), `warp_mode` | yes | Stretch markers (by hand, or on the clip's beats onto the score's); keep-pitch (WSOLA) or varispeed |
 | `Video` | — | no | |
 | Clips on note tracks (MIDI clips) | — | n/a | Notes come from the score |
 
@@ -113,6 +113,13 @@ Status: **yes** — has it; **partly** — some of it; **no** — missing;
   dragged at either edge to trim, and dragged at a top corner to fade.
   Click selects; Delete removes; Ctrl+drag duplicates; S splits at the
   playhead (or caret), Alt+click splits where clicked.
+* **Stretch markers:** a clip's markers pin points of its file to points
+  of the clip as played (piecewise straight between them, from the
+  file's start, and on at the last stretch past the last). Its offset
+  and length are then in played seconds. The stretched part is rendered
+  once when the playback plan is built (WSOLA grains for keep-pitch,
+  linear resampling for varispeed) and kept while unchanged, so the
+  audio thread only reads samples, as for any clip.
 * **Tempo from audio:** a clip's beats (spectral-flux onsets, then
   dynamic-programming beat tracking guided by the score's tempo) become
   the movement's tempo, as hidden tempo changes on each beat or bar.
@@ -126,7 +133,7 @@ Status: **yes** — has it; **partly** — some of it; **no** — missing;
 
 Done so far: audio tracks and cues, the mixer and automation gaps, the
 EQ and limiter, the cycle. Still open from the map: streaming long files
-from disk, warping, looped clips, video, per-note expression, release
+from disk, looped clips, video, per-note expression, release
 velocity, VCAs, analyzers, comments. (Done since: a compressor and gate,
 the export's integrated loudness and true peak, stems, fade curves,
-crossfades, clip gain lines and strip silence.)
+crossfades, clip gain lines, strip silence and stretch markers.)

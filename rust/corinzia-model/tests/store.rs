@@ -201,6 +201,8 @@ fn audio_tracks_and_clips_round_trip() {
     let mut a = sample();
     let mut clip = AudioClip::new(60, "Tape 1", "audio/rain.wav", 4, 12.5);
     (clip.offset, clip.length, clip.fade_in, clip.fade_out, clip.gain_db, clip.mute, clip.cue, clip.cue_line) = (0.25, 8.0, 0.1, 1.5, -4.0, true, Some(2), true);
+    clip.warp = vec![WarpMarker { file: 1.0, played: 1.25 }, WarpMarker { file: 2.5, played: 2.5 }];
+    clip.warp_mode = WarpMode::Varispeed;
     a.tracks.push(Track { id: 50, name: "Tape".into(), instrument_node: None, note_port: 0, output_bus: None, midi_channel: 0, gain_db: -2.0, pan: 0.5, mute: false, solo: false, inserts: vec![], sends: vec![], dynamics_cc: None, program: None, bank: None, techniques: vec![], color: None, folder: String::new(), audio: true, clips: vec![clip, AudioClip::new(61, "Tape 2", "/abs/b.flac", 4, 30.0)] });
     save(&a, &path).unwrap();
     let b = load(&path).unwrap();

@@ -226,11 +226,15 @@ pub struct ClipBlock {
     pub data: Option<Arc<AudioData>>,
     pub offset: f64,
     pub length: f64,
+    /// Its stretch markers, and where each is (quarters; none when
+    /// outside the part played).
+    pub warp: Vec<corinzia_model::WarpMarker>,
+    pub markers_q: Vec<Option<f64>>,
 }
 
 /// A clip's length in seconds: as set, or the rest of its file.
 pub fn clip_length(c: &corinzia_model::AudioClip, data: Option<&AudioData>) -> f64 {
-    let file = data.map(|d| (d.seconds() - c.offset).max(0.0));
+    let file = data.map(|d| (c.played_length(d.seconds()) - c.offset).max(0.0));
     match (c.length > 0.0, file) {
         (true, Some(f)) => c.length.min(f),
         (true, None) => c.length,
@@ -263,6 +267,8 @@ pub fn clips(project: &Project, movement: usize, sec: Option<&Section>, media: &
                 data,
                 offset: c.offset,
                 length,
+                warp: c.warp.clone(),
+                markers_q: c.warp.iter().map(|m| (m.played >= c.offset && m.played <= c.offset + length).then(|| q(c.at + m.played - c.offset))).collect(),
             });
         }
     }
@@ -305,6 +311,9 @@ pub enum ClipEdit {
     FadeOut,
     /// The gain line, dragged up or down.
     Gain,
+    /// A stretch marker (its index), dragged along: the sound before and
+    /// after it stretches to follow.
+    Marker(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -334,6 +343,10 @@ pub enum ArrangeEvent {
     /// Alt+click on a clip: split it there (`q`: quarters, on the beat
     /// unless Shift is held too).
     ClipSplit { track: Id, clip: Id, q: f64 },
+    /// A double-click on a clip: a stretch marker there (`q`: quarters);
+    /// Alt+click on a marker: it goes.
+    MarkerAdd { track: Id, clip: Id, q: f64 },
+    MarkerDelete { track: Id, clip: Id, index: usize },
     /// A double-click on a track's lane: its piano roll.
     OpenRoll(Id),
     /// Shift+drag along the ruler: the cycle over [from, to) (quarters).
@@ -376,6 +389,8 @@ pub struct State {
     cycle_from: Option<f64>,
     /// The last click on a lane (for double-clicks).
     last_click: Option<(std::time::Instant, usize)>,
+    /// The last click on a clip (for double-clicks).
+    last_clip: Option<(std::time::Instant, Id)>,
     /// Resizing: the lanes from a row's bottom edge (the row, the height
     /// and the y where the drag began), or the headers.
     resize_lanes: Option<(usize, f32, f32)>,
@@ -523,6 +538,8 @@ impl ArrangeView<'_> {
             ClipEdit::FadeIn
         } else if p.y < r.y + 10.0 && p.x > r.x + r.width - corner {
             ClipEdit::FadeOut
+        } else if let Some(i) = self.marker_at(c, p) {
+            ClipEdit::Marker(i)
         } else if (p.y - self.gain_y(c)).abs() <= 3.0 && r.height >= 24.0 {
             ClipEdit::Gain
         } else if p.x < r.x + edge {
@@ -533,6 +550,22 @@ impl ArrangeView<'_> {
             ClipEdit::Move
         };
         Some((c, edit))
+    }
+
+    /// The stretch marker of a clip under a point (below the fade corners).
+    fn marker_at(&self, c: &ClipBlock, p: Point) -> Option<usize> {
+        let r = self.clip_rect(c);
+        if p.y < r.y + 10.0 {
+            return None;
+        }
+        c.markers_q.iter().enumerate().filter_map(|(i, q)| Some((i, (self.x((*q)?) - p.x).abs()))).filter(|m| m.1 <= 4.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|m| m.0)
+    }
+
+    /// Quarters snapped to the grid a stretch marker lands on (finer as
+    /// the view zooms in: quarters, eighths, sixteenths), unless Shift.
+    fn grid(&self, q: f64, free: bool) -> f64 {
+        let step = if self.pixels_per_quarter >= 160.0 { 0.25 } else if self.pixels_per_quarter >= 70.0 { 0.5 } else { 1.0 };
+        if free { q.max(0.0) } else { ((q / step).round() * step).max(0.0) }
     }
 
     /// Quarters snapped to the beat (quarter notes), unless Shift is held.
@@ -604,6 +637,7 @@ impl canvas::Program<ArrangeEvent> for ArrangeView<'_> {
                     ClipEdit::Move => self.beat(at - grab, free),
                     ClipEdit::TrimStart | ClipEdit::TrimEnd => self.beat(at, free),
                     ClipEdit::FadeIn | ClipEdit::FadeOut => at,
+                    ClipEdit::Marker(_) => self.grid(at, free),
                     // The gain (dB) where the pointer is in the clip.
                     ClipEdit::Gain => {
                         let c = self.clips.iter().find(|c| Some(c.clip) == self.selected_clip)?;
@@ -681,11 +715,22 @@ impl canvas::Program<ArrangeEvent> for ArrangeView<'_> {
                     state.drag = Some((lane, index));
                     return Some(canvas::Action::publish(ArrangeEvent::AutoAdd { lane, q, value: self.curve_value(lane, c, p.y) }).and_capture());
                 }
+                if let Some((c, ClipEdit::Marker(index))) = self.clip_at(p).filter(|_| mods.alt()) {
+                    return Some(canvas::Action::publish(ArrangeEvent::MarkerDelete { track: c.track, clip: c.clip, index }).and_capture());
+                }
                 if let Some((c, ClipEdit::Move)) = self.clip_at(p).filter(|_| mods.alt()) {
                     let q = self.beat(self.quarter_at(p.x), mods.shift());
                     return Some(canvas::Action::publish(ArrangeEvent::ClipSplit { track: c.track, clip: c.clip, q }).and_capture());
                 }
                 if let Some((c, edit)) = self.clip_at(p) {
+                    // A second click on a clip's body: a stretch marker there.
+                    let now = std::time::Instant::now();
+                    let double = edit == ClipEdit::Move && state.last_clip.is_some_and(|(t, id)| id == c.clip && now.duration_since(t) < std::time::Duration::from_millis(450));
+                    state.last_clip = if double { None } else { Some((now, c.clip)) };
+                    if double {
+                        state.clip_drag = None;
+                        return Some(canvas::Action::publish(ArrangeEvent::MarkerAdd { track: c.track, clip: c.clip, q: self.quarter_at(p.x) }).and_capture());
+                    }
                     state.clip_drag = Some((edit, self.quarter_at(p.x) - c.start_q));
                     return Some(canvas::Action::publish(ArrangeEvent::ClipPress { track: c.track, clip: c.clip, copy: mods.control() && edit == ClipEdit::Move }).and_capture());
                 }
@@ -739,6 +784,8 @@ impl canvas::Program<ArrangeEvent> for ArrangeView<'_> {
             mouse::Interaction::ResizingHorizontally
         } else if state.resize_lanes.is_some() || self.edge_at(p.x, p.y).is_some() {
             mouse::Interaction::ResizingVertically
+        } else if matches!(state.clip_drag, Some((ClipEdit::Marker(_), _))) || matches!(self.clip_at(p), Some((_, ClipEdit::Marker(_)))) {
+            mouse::Interaction::ResizingHorizontally
         } else {
             mouse::Interaction::default()
         }
@@ -1008,7 +1055,9 @@ fn draw_clip(f: &mut Frame, v: &ArrangeView, c: &ClipBlock, width: f32) {
         let mut x = x0.floor();
         while x < x1 {
             // The peaks under this pixel column.
-            let (s0, s1) = (((x - r.x) / px) as f64 + c.offset, ((x + 1.0 - r.x) / px) as f64 + c.offset);
+            // (Through the stretch markers: seconds as played -> in the file.)
+            let file_at = |t: f64| corinzia_model::warp_file_at(&c.warp, t);
+            let (s0, s1) = (file_at(((x - r.x) / px) as f64 + c.offset), file_at(((x + 1.0 - r.x) / px) as f64 + c.offset));
             let (k0, k1) = ((s0 * d.sample_rate) as usize / corinzia_audio::media::PEAK_FRAMES, ((s1 * d.sample_rate) as usize / corinzia_audio::media::PEAK_FRAMES + 1).min(d.peaks.len()));
             if k0 < k1 {
                 let (lo, hi) = d.peaks[k0..k1].iter().fold((0.0f32, 0.0f32), |a, p| (a.0.min(p.0), a.1.max(p.1)));
@@ -1016,6 +1065,22 @@ fn draw_clip(f: &mut Frame, v: &ArrangeView, c: &ClipBlock, width: f32) {
             }
             x += 1.0;
         }
+    }
+    // Stretch markers: a line through the clip with a handle at its foot.
+    for q in c.markers_q.iter().flatten() {
+        let x = v.x(*q);
+        if x < x0 || x > x1 {
+            continue;
+        }
+        let gold = Color::from_rgb(0.98, 0.78, 0.25);
+        f.stroke(&Path::line(Point::new(x, r.y + 10.0), Point::new(x, r.y + r.height)), Stroke::default().with_width(1.0).with_color(Color { a: 0.8, ..gold }));
+        let b = r.y + r.height;
+        f.fill(&Path::new(|p| {
+            p.move_to(Point::new(x, b - 7.0));
+            p.line_to(Point::new(x + 4.0, b));
+            p.line_to(Point::new(x - 4.0, b));
+            p.close();
+        }), gold);
     }
     // Fades: their curves, from the bottom corner to the top where they end.
     let fade = Stroke::default().with_width(1.5).with_color(Color::WHITE);

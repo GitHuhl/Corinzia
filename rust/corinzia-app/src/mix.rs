@@ -29,6 +29,11 @@ pub enum MixMsg {
     FadeOutShape(String),
     /// The selected clip cut at its silences (the quiet parts gone).
     StripSilence,
+    /// Stretch markers: put on the selected clip's beats, each moved onto
+    /// the score's beat; all removed; how the sound is stretched (by name).
+    StretchToBeats,
+    ClearStretch,
+    WarpMode(String),
     /// The score's tempo follows the selected clip's beats; its beat
     /// ("Auto" or a note value); every beat or bar by bar.
     FollowClip,
@@ -490,6 +495,22 @@ fn clip_panel<'a>(p: &'a Project, c: &'a corinzia_model::AudioClip, follow: Foll
         .align_y(Alignment::Center),
     );
     col = col.push(crate::panels::tip(button(text("Strip silence").size(12)).padding([4, 10]).style(crate::theme::tool(false)).on_press(MixMsg::StripSilence), "Cut the clip where it is silent (under −50 dB for a quarter of a second or more): the quiet parts go, the rest stay where they are"));
+    // Stretch markers.
+    let modes: Vec<String> = corinzia_model::WarpMode::ALL.iter().map(|m| m.name().to_string()).collect();
+    let n = c.warp.len();
+    col = col.push(crate::panels::tip(
+        text(if n == 0 { "Stretch: none (double-click the clip for a marker)".to_string() } else { format!("Stretch: {n} marker{}", if n == 1 { "" } else { "s" }) }).size(12).style(crate::theme::dim),
+        "Double-click a clip to pin its sound there with a stretch marker, then drag the marker's handle (at the clip's foot) to where it should play: it lands on the grid (Shift: anywhere), and the sound either side stretches to follow. Alt+click a marker to remove it.",
+    ));
+    let mut stretch_row = row![
+        crate::panels::tip(button(text("Stretch to the beat").size(12)).padding([4, 10]).style(crate::theme::tool(false)).on_press(MixMsg::StretchToBeats), "Find the clip's beats and stretch each onto the score's nearest beat, so the recording plays in the score's tempo (the beat is the meter's, or the one chosen under \"Tempo from the recording\")"),
+    ]
+    .spacing(6);
+    if n > 0 {
+        stretch_row = stretch_row.push(crate::panels::tip(button(text("Clear").size(12)).padding([4, 10]).style(crate::theme::tool(false)).on_press(MixMsg::ClearStretch), "Remove the stretch markers: the clip plays as recorded"));
+    }
+    col = col.push(stretch_row);
+    col = col.push(crate::panels::tip(pick_list(modes, Some(c.warp_mode.name().to_string()), MixMsg::WarpMode).text_size(12).padding([3, 6]).width(Length::Fill), "Keep pitch: stretched sound keeps its pitch. Varispeed: like tape, slower is lower."));
     // The score's tempo from the recording.
     let units: Vec<String> = FOLLOW_UNITS.iter().map(|u| u.0.to_string()).collect();
     let unit = FOLLOW_UNITS.iter().find(|u| u.1 == follow.unit).map(|u| u.0.to_string());

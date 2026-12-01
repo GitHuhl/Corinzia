@@ -839,6 +839,41 @@ pub struct AudioClip {
     /// The fades' curves.
     pub fade_in_shape: FadeShape,
     pub fade_out_shape: FadeShape,
+    /// Stretch markers: points of the file pinned to points of the clip as
+    /// played, the sound between them stretched or squeezed to fit (see
+    /// [`AudioClip::played_at`]). Sorted, both times rising. With markers,
+    /// `offset` and `length` are in seconds as played.
+    pub warp: Vec<WarpMarker>,
+    /// How stretched sound is made.
+    pub warp_mode: WarpMode,
+}
+
+/// A stretch marker: `file` seconds into the sound file play `played`
+/// seconds into the stretched sound (both from the file's start).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WarpMarker {
+    pub file: f64,
+    pub played: f64,
+}
+
+/// How a clip's sound is stretched between its markers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum WarpMode {
+    /// Longer or shorter at the same pitch.
+    #[default]
+    KeepPitch,
+    /// Like tape: slower is lower, faster higher.
+    Varispeed,
+}
+
+impl WarpMode {
+    pub const ALL: [WarpMode; 2] = [WarpMode::KeepPitch, WarpMode::Varispeed];
+    pub fn name(self) -> &'static str {
+        match self {
+            WarpMode::KeepPitch => "Keep pitch",
+            WarpMode::Varispeed => "Varispeed (like tape)",
+        }
+    }
 }
 
 /// How a fade's level moves (a fade in, from silence; a fade out is the
@@ -895,8 +930,83 @@ impl FadeShape {
 
 impl AudioClip {
     pub fn new(id: Id, name: &str, file: &str, movement: Id, at: f64) -> AudioClip {
-        AudioClip { id, name: name.into(), file: file.into(), movement, at, offset: 0.0, length: 0.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, mute: false, cue: None, cue_line: false, fade_in_shape: FadeShape::Linear, fade_out_shape: FadeShape::Linear }
+        AudioClip { id, name: name.into(), file: file.into(), movement, at, offset: 0.0, length: 0.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, mute: false, cue: None, cue_line: false, fade_in_shape: FadeShape::Linear, fade_out_shape: FadeShape::Linear, warp: vec![], warp_mode: WarpMode::KeepPitch }
     }
+
+    /// Seconds into the file -> seconds into the stretched sound: straight
+    /// between markers, from (0, 0) to the first; past the last, at the
+    /// last stretch (so one marker sets the whole clip's speed).
+    pub fn played_at(&self, file: f64) -> f64 {
+        warp_map(&self.warp, file, |m| (m.file, m.played))
+    }
+
+    /// Seconds into the stretched sound -> seconds into the file.
+    pub fn file_at(&self, played: f64) -> f64 {
+        warp_map(&self.warp, played, |m| (m.played, m.file))
+    }
+
+    /// The stretched sound's length, for a file `file_seconds` long.
+    pub fn played_length(&self, file_seconds: f64) -> f64 {
+        self.played_at(file_seconds)
+    }
+
+    /// Whether it plays its file as recorded.
+    pub fn unwarped(&self) -> bool {
+        self.warp.iter().all(|m| (m.file - m.played).abs() < 1e-9)
+    }
+
+    /// A marker pinning the file at `played` (seconds into the stretched
+    /// sound) there; the clip's start is pinned too when this is its first
+    /// marker, so the sound before stays put. The new marker's index.
+    pub fn add_marker(&mut self, played: f64) -> Option<usize> {
+        const GAP: f64 = 0.01;
+        if self.warp.is_empty() && self.offset > GAP {
+            let start = self.offset;
+            self.warp.push(WarpMarker { file: self.file_at(start), played: start });
+        }
+        let m = WarpMarker { file: self.file_at(played), played };
+        if m.played <= GAP || self.warp.iter().any(|w| (w.played - played).abs() < GAP) {
+            return None;
+        }
+        let i = self.warp.partition_point(|w| w.played < played);
+        self.warp.insert(i, m);
+        Some(i)
+    }
+
+    /// Marker `i` moved to `played` (kept between its neighbours).
+    pub fn move_marker(&mut self, i: usize, played: f64) {
+        const GAP: f64 = 0.01;
+        let lo = if i == 0 { GAP } else { self.warp[i - 1].played + GAP };
+        let hi = self.warp.get(i + 1).map_or(f64::INFINITY, |m| m.played - GAP);
+        if let Some(m) = self.warp.get_mut(i) {
+            m.played = played.max(lo).min(hi.max(lo));
+        }
+    }
+}
+
+/// Seconds into a stretched sound -> seconds into its file, for these
+/// markers (see [`AudioClip::file_at`]).
+pub fn warp_file_at(markers: &[WarpMarker], played: f64) -> f64 {
+    warp_map(markers, played, |m| (m.played, m.file))
+}
+
+/// The piecewise-straight map through (0, 0) and the markers (`ends`:
+/// a marker's (from, to)), continued past the last at its slope.
+fn warp_map(markers: &[WarpMarker], x: f64, ends: impl Fn(&WarpMarker) -> (f64, f64)) -> f64 {
+    let mut prev = (0.0, 0.0);
+    let mut slope = 1.0;
+    for m in markers {
+        let (a, b) = ends(m);
+        if a <= prev.0 {
+            continue;
+        }
+        slope = (b - prev.1) / (a - prev.0);
+        if x <= a {
+            return prev.1 + (x - prev.0) * slope;
+        }
+        prev = (a, b);
+    }
+    prev.1 + (x - prev.0) * slope
 }
 
 /// One line of an expression map: a technique ("pizz.", "staccato"…) and
@@ -1081,5 +1191,42 @@ impl Project {
     }
     pub fn node(&self, id: Id) -> Option<&AudioNode> {
         self.nodes.iter().find(|n| n.id == id)
+    }
+}
+
+#[cfg(test)]
+mod warp_tests {
+    use super::*;
+
+    #[test]
+    fn markers_map_file_time_to_played_time_and_back() {
+        let mut c = AudioClip::new(1, "a", "a.wav", 1, 0.0);
+        assert!(c.unwarped() && c.played_at(3.0) == 3.0);
+        // One marker: the whole clip at its speed (2 s of file in 3 s).
+        assert_eq!(c.add_marker(2.0), Some(0));
+        c.move_marker(0, 3.0);
+        assert!((c.played_at(1.0) - 1.5).abs() < 1e-9 && (c.played_at(4.0) - 6.0).abs() < 1e-9);
+        assert!((c.played_length(10.0) - 15.0).abs() < 1e-9);
+        // A second marker further on: past it the sound plays at its own pace.
+        let i = c.add_marker(6.0).unwrap();
+        assert_eq!(c.warp[i].file, 4.0);
+        c.move_marker(i, 5.0);
+        assert!((c.played_at(3.0) - 4.0).abs() < 1e-9, "{}", c.played_at(3.0));
+        for t in [0.5, 2.0, 3.7, 4.5, 9.0] {
+            assert!((c.played_at(c.file_at(t)) - t).abs() < 1e-9);
+        }
+        // Markers stay in order.
+        c.move_marker(1, 1.0);
+        assert!(c.warp[1].played > c.warp[0].played);
+    }
+
+    #[test]
+    fn the_first_marker_of_a_trimmed_clip_pins_its_start() {
+        let mut c = AudioClip::new(1, "a", "a.wav", 1, 0.0);
+        c.offset = 2.0;
+        c.add_marker(4.0);
+        assert_eq!(c.warp.len(), 2);
+        c.move_marker(1, 5.0);
+        assert!((c.file_at(2.0) - 2.0).abs() < 1e-9, "the clip still starts at the same sound");
     }
 }
