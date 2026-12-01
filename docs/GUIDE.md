@@ -392,6 +392,22 @@ the output), automation playback and saving plugin settings.
   (Space moves to the next note, `-` hyphenates, `_` draws an extender;
   Ctrl+Shift+L for verse 2). Ctrl+K types chord symbols ("F#m7b5/E" is
   engraved as F♯m7♭5/E). Staves move apart where they need the room.
+* **Singing:** voices (soprano, alto, tenor, baritone, bass, voice, choir,
+  boy soprano, boys' and children's choir) sing their lyrics, with
+  CHIMERA, a physical model of the human voice. Words are read whole
+  ("glo-ry" as "glory") and split again as the notes have them; a note
+  without a syllable (under an extender, or after one) holds the vowel
+  before it (a melisma); a rest is a breath. In a repeat, the second time
+  through sings verse 2. Sopranos and altos sing with a woman's voice,
+  tenors, baritones and basses a man's, and a boy soprano, a boys' choir
+  or a children's choir (or any voice named "boy" or "child") a child's;
+  a choir's lines go by their staff's clef (bass clef and the tenor's
+  octave treble: men). A choir is three singers on each line, a voice
+  with a section size set that many (up to four); the notes of a chord are
+  separate lines. Each phrase is sung ahead of playback the first time it
+  plays and kept, so editing one phrase sings only that one again. To give
+  a vocal track the old choir sound instead, choose a sound (program) for
+  it in the Mix tab.
 * **Playback:** Space plays from the selection or caret with a playhead in
   the score; repeats, endings, ties, ornaments, dynamics and hairpins are
   performed. With a passage selected, only its staves play, from its start

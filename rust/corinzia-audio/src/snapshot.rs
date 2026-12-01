@@ -437,6 +437,39 @@ pub fn plays_builtin(project: &Project, track: Id) -> bool {
     }
 }
 
+/// Whether a track sings with CHIMERA: its instrument is a voice played by
+/// the built-in instruments, without a sound chosen for the track (choosing
+/// one gives the choir sound instead).
+pub fn sings(project: &Project, track: Id) -> bool {
+    plays_builtin(project, track) && project.track(track).is_some_and(|t| t.program.is_none()) && project.instruments.iter().any(|i| i.track == Some(track) && corinzia_sing::is_voice(project, i.id))
+}
+
+/// How many singers a sung track's lines get: as many as set for it (up to
+/// four), a choir three, a soloist one.
+pub fn singers(project: &Project, track: Id) -> u8 {
+    let Some(inst) = project.instruments.iter().find(|i| i.track == Some(track)) else { return 1 };
+    match inst.players {
+        Some(n) => n.clamp(1, 4),
+        None if inst.kind.is_some_and(|k| k.id.ends_with("choir")) => 3,
+        None => 1,
+    }
+}
+
+/// A sung phrase's sound as the engine's audio (kept with it, so a rebuild
+/// does not copy it again).
+fn sung_data(samples: &Arc<Vec<f32>>, sample_rate: f64) -> Arc<AudioData> {
+    type Kept = Vec<(std::sync::Weak<Vec<f32>>, Arc<AudioData>)>;
+    static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(Vec::new());
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    kept.retain(|(w, _)| w.strong_count() > 0);
+    if let Some((_, d)) = kept.iter().find(|(w, _)| w.upgrade().is_some_and(|s| Arc::ptr_eq(&s, samples))) {
+        return d.clone();
+    }
+    let d = Arc::new(AudioData::from_channels(vec![samples.to_vec()], sample_rate));
+    kept.push((Arc::downgrade(samples), d.clone()));
+    d
+}
+
 /// Whether the score is for orchestra (its strings play as sections): it
 /// has a double bass, or five string staves or more.
 pub fn orchestral(project: &Project) -> bool {
@@ -555,10 +588,14 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
         .collect();
     let bus_index = |id: Id| buses.iter().position(|b| b.id == id).map(|i| i as u32);
     let mut nodes: Vec<Node> = Vec::new();
+    // Tracks whose voices sing (with their lyrics): their phrases rendered
+    // ahead, played like clips; no instrument plugin.
+    let sung: Vec<Id> = project.tracks.iter().map(|t| t.id).filter(|&t| sings(project, t)).collect();
     for (track, gain, pan, audible, direct) in mix(project) {
         let audio = project.track(track).is_some_and(|t| t.audio);
-        let plugin = if audio { None } else { get(Want::Instrument(track)) };
-        if audio || plugin.is_some() {
+        let singing = sung.contains(&track);
+        let plugin = if audio || singing { None } else { get(Want::Instrument(track)) };
+        if audio || singing || plugin.is_some() {
             let t = project.track(track);
             let inserts = effects(&t.map(|t| t.inserts.clone()).unwrap_or_default(), get);
             let out = t.and_then(|t| t.output_bus).and_then(bus_index);
@@ -582,6 +619,7 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
     let node_of = |track: Id| strip_of(track).map(|i| nodes[i as usize].host.unwrap_or(i));
     let mut sections = Vec::new();
     let mut notes = Vec::new();
+    let mut sung_clips: Vec<(usize, ScheduledClip)> = Vec::new();
     let mut start = 0i64;
     let mut note_id = 0i32;
     for &mi in movements {
@@ -657,6 +695,9 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
                 continue;
             }
             let Some(track) = project.instrument(n.instrument).and_then(|i| i.track) else { continue };
+            if sung.contains(&track) {
+                continue;
+            }
             let Some(node) = node_of(track) else { continue };
             let channel = channels[ni].map(|c| c as i16).unwrap_or_else(|| project.track(track).map(|t| t.midi_channel as i16 & 15).unwrap_or(0));
             let port = project.track(track).map(|t| t.note_port as i16).unwrap_or(0);
@@ -854,13 +895,44 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
                 }
             }
         }
+        // Sung tracks: every line's phrases (rendered in parallel, those
+        // not already kept), as clips from this movement's start.
+        let jobs: Vec<(usize, corinzia_sing::Body, u8, Vec<corinzia_sing::Note>)> = sung
+            .iter()
+            .filter_map(|&t| Some((nodes.iter().position(|n| n.track == t)?, t)))
+            .flat_map(|(ni, t)| {
+                let singers = singers(project, t);
+                corinzia_sing::lines(project, m, &perf, t).into_iter().map(move |(body, _, notes)| (ni, body, singers, notes))
+            })
+            .collect();
+        let rendered: Vec<(usize, Vec<corinzia_sing::Sung>)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = jobs.iter().map(|(ni, body, singers, notes)| scope.spawn(move || (*ni, corinzia_sing::sing_line(notes, *body, *singers, sample_rate)))).collect();
+            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+        for (ni, phrases) in rendered {
+            for p in phrases {
+                let data = sung_data(&p.samples, sample_rate);
+                let len = data.frames();
+                // (Fades of 5 ms: a phrase never starts or stops with a click.)
+                let edge = ((0.005 * sample_rate) as usize).min(len / 2);
+                sung_clips.push((ni, ScheduledClip { start: start + (p.start * sample_rate).round() as i64, offset: 0, len, fade_in: edge, fade_out: edge, in_shape: corinzia_model::FadeShape::Linear, out_shape: corinzia_model::FadeShape::Linear, gain: p.gain, data }));
+            }
+        }
         let end = to_sample(perf.length_q);
         sections.push(Section { movement: m.id, start, end, sample_rate, tempo: perf.tempo.clone(), meters: perf.meter_points.clone(), spans: perf.spans.clone() });
         start = end + (GAP_SECONDS * sample_rate) as i64;
     }
+    for (ni, c) in sung_clips {
+        nodes[ni].clips.push(c);
+    }
     // Audio tracks' clips, at fixed times after their movements' starts.
     let mut clip_errors = Vec::new();
     for node in nodes.iter_mut().filter(|n| n.plugin.is_none()) {
+        if sung.contains(&node.track) {
+            // (Sung phrases overlap as voices do: no crossfades.)
+            node.clips.sort_by_key(|c| c.start);
+            continue;
+        }
         let Some(t) = project.track(node.track) else { continue };
         for c in t.clips.iter().filter(|c| !c.mute) {
             let Some(sec) = sections.iter().find(|s| s.movement == c.movement) else { continue };

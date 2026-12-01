@@ -573,6 +573,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
+name = "chimera"
+version = "0.2.1"
+source = "git+https://github.com/GitHuhl/chimera-vocal-synth?rev=3bcba2f0276c6c182e4f14b33b661cbb425c56a1#3bcba2f0276c6c182e4f14b33b661cbb425c56a1"
+dependencies = [
+ "libm",
+ "serde",
+ "serde_json",
+ "smallvec",
+]
+
+[[package]]
 name = "clang-sys"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -827,6 +838,7 @@ dependencies = [
  "corinzia-model",
  "corinzia-perform",
  "corinzia-score",
+ "corinzia-sing",
  "cpal",
  "libc",
  "libloading",
@@ -937,6 +949,17 @@ dependencies = [
 [[package]]
 name = "corinzia-score"
 version = "0.3.2"
+
+[[package]]
+name = "corinzia-sing"
+version = "0.3.2"
+dependencies = [
+ "chimera",
+ "corinzia-model",
+ "corinzia-perform",
+ "corinzia-score",
+ "flate2",
+]
 
 [[package]]
 name = "cosmic-text"

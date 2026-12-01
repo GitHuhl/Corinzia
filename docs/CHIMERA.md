@@ -7,7 +7,7 @@ from the lyrics. No recordings, no neural models. This page tracks the
 upstream project alongside ours: the version we build against, what we use of
 it, what changed upstream since, and how to move to a newer version.
 
-**Status:** being evaluated; not yet built into Corinzia.
+**Status:** built in (crate `rust/corinzia-sing`): voices sing their lyrics in playback and audio export.
 
 ## Repositories
 
@@ -31,9 +31,16 @@ it, what changed upstream since, and how to move to a newer version.
 | Workspace version | 0.2.1 (`Cargo.toml`); latest tag `plugin-v0.2.1` |
 | Pinned on | 2026-12-01 |
 | From | our fork (`GitHuhl/chimera-vocal-synth`), whose `main` is at this commit: no changes of ours yet |
-| How | a git dependency on the fork's `chimera` crate at that exact `rev` (not a branch), so a build never moves on its own |
+| How | a git dependency on the fork's `chimera` crate at that exact `rev` (not a branch) in `rust/corinzia-sing/Cargo.toml`, so a build never moves on its own |
 
 When the pin moves, update this table and add a line to the review log below.
+
+## Credit
+
+Plainly, where Corinzia's licence is stated (README): "The singing voices
+are made with CHIMERA, a voice synthesizer by Jameson Hodge, under the MIT
+License", linked to the upstream repository. Its licence and the
+dictionaries' licences ship in `assets/chimera/`.
 
 ## What we use
 
@@ -69,16 +76,23 @@ Anything else we start calling goes in this list.
   | Choir (SATB on shared staves) | per voice: the upper voices `female`, the lower `male` (a boys' or children's choir: `child` throughout) |
   | Voice (unspecified) | by range: `female` above middle C mostly, else `male` |
 
-  Boy soprano and boys' choir must always use the child tract. (The catalogue
-  gains "Boy soprano", "Boys' choir" and "Children's choir" with the
-  integration.)
+  Boy soprano and boys' choir always use the child tract. The catalogue has
+  "Boy soprano", "Boys' choir" and "Children's choir" (`corinzia_sing::body_of`;
+  tested in `corinzia-audio/tests/engine.rs`).
 - **Cost:** at the pinned commit, upstream's CLI renders a 22.7 s hymn
   melody (16 notes, one voice) in 5.7 s (child), 6.0 s (female) and 7.4 s
   (male) on one core: 3 to 4 times faster than real time per voice.
-- **Rendering:** a sung part is rendered ahead of time when the playback plan
-  is built (as stretched audio clips are) and kept while its notes, lyrics and
-  tempo are unchanged; the audio thread only reads samples. A choir section is
-  one CHIMERA voice per desk, slightly detuned and offset, mixed.
+- **Rendering:** each phrase (notes joined without a rest) is rendered when
+  the playback plan is built, lines in parallel, and kept while its notes,
+  syllables and timing are unchanged (about 20 minutes of sound kept); the
+  audio thread only reads samples. A choir is three singers per line (a set
+  section size: that many, up to four), each a few cents and milliseconds
+  apart. A track with a program chosen keeps the built-in choir sound.
+- **Data:** the CMU dictionary and the Mandarin lexicon are embedded from
+  `assets/chimera/` (copied from upstream's `public/data/` at the pin; copy
+  them again when the pin moves if they changed).
+- **Nix:** the flake's `chimeraHashes` holds the hash of the pinned source
+  (`nix hash path` of `git archive <rev>`); update it with the pin.
 
 ## Our changes (the fork)
 
@@ -117,7 +131,9 @@ upstream/main` in a clone with `upstream` pointing at the original):
    and the API we use: `git diff <pinned>..origin/main -- crates/chimera/src/voice crates/chimera/src/phonetics/sing.rs crates/chimera/src/phonetics/syllables.rs crates/chimera/src/lib.rs`.
 2. Read upstream's own notes for the range: merged PR titles, `docs/architecture.md`,
    `docs/language-front-ends.md`, `docs/rust-engine.md`.
-3. Move the `rev` in our `Cargo.toml` to the fork's commit; build; run our tests (they render a
+3. Move the `rev` in `rust/corinzia-sing/Cargo.toml` to the fork's commit,
+   and the hash in `flake.nix` (`chimeraHashes`); copy `public/data/` files
+   that changed into `assets/chimera/`; build; run our tests (they render a
    short SATB excerpt and check pitch, timing and that every syllable sounds).
 4. Listen to the reference excerpt before and after; note what changed.
 5. Update "Pinned version" and add a line to the review log.
@@ -131,6 +147,7 @@ What we read upstream, and what it means for us. Newest first.
 
 | Date | Upstream range | Notes |
 |---|---|---|
+| 2026-12-01 | `3bcba2f` | Built in (`corinzia-sing`). The model's level varies with body and pitch (a male tract about 6 dB over a female one here), so each phrase is normalised to one RMS before its dynamics. |
 | 2026-12-01 | start → `3bcba2f` (#195) | Fork made at this commit. First read. Engine API as listed above. Bodies male/female/child. Lyric front ends: English, Turkish, Korean, Japanese (kana), Russian, Mandarin. Not built upstream yet (and not needed by us): two-mass vocal folds, sung Mandarin tones, kanji. Plugin marked "early". |
 
 ## Talking to the author
