@@ -170,6 +170,10 @@ fn main() -> iced::Result {
         .antialiasing(true)
         .font(corinzia_layout::font::FONT_DATA)
         .font(corinzia_layout::byz_font::BYZ_FONT_DATA);
+    // The shipped text fonts, for the score's text in its chosen family.
+    for face in corinzia_layout::display::TEXT_FAMILIES.iter().flat_map(|f| f.faces()).filter(|d| !d.is_empty()) {
+        app = app.font(face);
+    }
     LIVE_AUDIO.store(true, std::sync::atomic::Ordering::Relaxed);
     for font in load_text_fonts() {
         app = app.font(font);

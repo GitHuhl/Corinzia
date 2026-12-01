@@ -97,6 +97,9 @@ pub struct DisplayList {
     pub signposts: Vec<Item>,
     /// Pictures (frames), drawn under the marks.
     pub pictures: Vec<Picture>,
+    /// The text family its text is in (a name from `TEXT_FAMILIES`; empty
+    /// or unknown: the system serif).
+    pub text_font: String,
 }
 
 /// A picture on the page: its pixels (8-bit RGBA, straight alpha) and the
@@ -157,9 +160,103 @@ pub fn text_fonts() -> (Option<&'static [u8]>, Option<&'static [u8]>) {
     (TEXT_FONT.get().map(Vec::as_slice), TEXT_FONT_BOLD.get().map(Vec::as_slice))
 }
 
-/// Advance of `text` (staff spaces) in the score's serif text font: measured
-/// when the renderer's font is known (`set_text_font`), else estimated.
+/// A text font family shipped with Corinzia: its faces (a missing style is
+/// drawn from the regular face, slanted or heavier).
+#[derive(Debug)]
+pub struct TextFamily {
+    /// Its name, as the font files give it (screen renderers find it by
+    /// this).
+    pub name: &'static str,
+    pub regular: &'static [u8],
+    pub italic: Option<&'static [u8]>,
+    pub bold: Option<&'static [u8]>,
+    pub bold_italic: Option<&'static [u8]>,
+}
+
+impl TextFamily {
+    /// The face for a style: its data, and whether that face is really
+    /// italic and really bold (else the renderer slants or thickens it).
+    pub fn face(&self, italic: bool, bold: bool) -> (&'static [u8], bool, bool) {
+        match (italic, bold) {
+            (true, true) => match (self.bold_italic, self.bold, self.italic) {
+                (Some(f), ..) => (f, true, true),
+                (None, Some(f), _) => (f, false, true),
+                (None, None, Some(f)) => (f, true, false),
+                _ => (self.regular, false, false),
+            },
+            (true, false) => self.italic.map_or((self.regular, false, false), |f| (f, true, false)),
+            (false, true) => self.bold.map_or((self.regular, false, false), |f| (f, false, true)),
+            (false, false) => (self.regular, false, false),
+        }
+    }
+    /// Every face, for a renderer to load.
+    pub fn faces(&self) -> impl Iterator<Item = &'static [u8]> {
+        std::iter::once(self.regular).chain(self.italic).chain(self.bold).chain(self.bold_italic)
+    }
+}
+
+macro_rules! font_file {
+    ($p:literal) => {
+        include_bytes!(concat!("../../../assets/fonts/text/", $p)) as &'static [u8]
+    };
+}
+
+/// The text fonts shipped (assets/fonts/text), Edwin first: the default.
+pub static TEXT_FAMILIES: [TextFamily; 12] = [
+    TextFamily { name: "Edwin", regular: font_file!("edwin/edwin-roman.otf"), italic: Some(font_file!("edwin/edwin-italic.otf")), bold: Some(font_file!("edwin/edwin-bold.otf")), bold_italic: Some(font_file!("edwin/edwin-bold-italic.otf")) },
+    TextFamily { name: "Academico", regular: font_file!("academico/academico.otf"), italic: None, bold: Some(font_file!("academico/academico-bold.otf")), bold_italic: None },
+    TextFamily { name: "Finale Maestro Text", regular: font_file!("finale/finalemaestrotext-regular.otf"), italic: Some(font_file!("finale/finalemaestrotext-italic.otf")), bold: Some(font_file!("finale/finalemaestrotext-bold.otf")), bold_italic: Some(font_file!("finale/finalemaestrotext-bolditalic.otf")) },
+    TextFamily { name: "Petaluma Script", regular: font_file!("petalumascript/petalumascript.otf"), italic: None, bold: None, bold_italic: None },
+    TextFamily { name: "MuseJazz Text", regular: font_file!("musejazztext/musejazztext.otf"), italic: None, bold: None, bold_italic: None },
+    TextFamily { name: "Finale Broadway Text", regular: font_file!("finale/finalebroadwaytext.otf"), italic: None, bold: None, bold_italic: None },
+    TextFamily { name: "Finale Jazz Text", regular: font_file!("finale/finalejazztext.otf"), italic: None, bold: None, bold_italic: None },
+    TextFamily { name: "Finale Ash Text", regular: font_file!("finale/finaleashtext.otf"), italic: None, bold: None, bold_italic: None },
+    TextFamily { name: "FreeSerif", regular: font_file!("freefont/FreeSerif.ttf"), italic: Some(font_file!("freefont/FreeSerifItalic.ttf")), bold: Some(font_file!("freefont/FreeSerifBold.ttf")), bold_italic: Some(font_file!("freefont/FreeSerifBoldItalic.ttf")) },
+    TextFamily { name: "FreeSans", regular: font_file!("freefont/FreeSans.ttf"), italic: None, bold: None, bold_italic: None },
+    // For Roman numeral analysis (figures as superscripts and the like).
+    TextFamily { name: "Campania", regular: font_file!("campania/Campania.otf"), italic: None, bold: None, bold_italic: None },
+    // (A placeholder name: the system's serif, or the font set with
+    // `set_text_font`.)
+    TextFamily { name: SYSTEM_SERIF, regular: &[], italic: None, bold: None, bold_italic: None },
+];
+
+/// The text family name meaning the system's serif font (as before text
+/// fonts could be chosen).
+pub const SYSTEM_SERIF: &str = "System serif";
+
+/// A shipped text family by name (none for the system serif, or a name
+/// not known).
+pub fn text_family(name: &str) -> Option<&'static TextFamily> {
+    TEXT_FAMILIES.iter().find(|f| f.name.eq_ignore_ascii_case(name.trim()) && !f.regular.is_empty())
+}
+
+thread_local! {
+    /// The text family being engraved with (measured with it).
+    static CURRENT_TEXT: std::cell::Cell<&'static str> = const { std::cell::Cell::new("Edwin") };
+}
+
+/// Engraving from here on (on this thread) measures text in this family.
+pub fn set_engraving_text_font(name: &str) {
+    let f = TEXT_FAMILIES.iter().find(|f| f.name.eq_ignore_ascii_case(name.trim())).map_or("Edwin", |f| f.name);
+    CURRENT_TEXT.with(|c| c.set(f));
+}
+
+/// The text family being engraved with.
+pub fn engraving_text_font() -> &'static str {
+    CURRENT_TEXT.with(|c| c.get())
+}
+
+/// Advance of `text` (staff spaces) in the text family being engraved with
+/// (else the font set with `set_text_font`, else estimated).
 pub fn text_width(text: &str, size: f32, bold: bool) -> f32 {
+    if let Some(fam) = text_family(engraving_text_font()) {
+        let (data, _, real_bold) = fam.face(false, bold);
+        if let Ok(face) = ttf_parser::Face::parse(data, 0) {
+            let k = size / face.units_per_em() as f32;
+            let w: f32 = text.chars().map(|c| face.glyph_index(c).and_then(|g| face.glyph_hor_advance(g)).unwrap_or(face.units_per_em() / 2) as f32 * k).sum();
+            return if bold && !real_bold { w * 1.07 } else { w };
+        }
+    }
     let bold_face = if bold { TEXT_FONT_BOLD.get() } else { None };
     if let Some(face) = bold_face.or(TEXT_FONT.get()).and_then(|b| ttf_parser::Face::parse(b, 0).ok()) {
         let k = size / face.units_per_em() as f32;
@@ -225,5 +322,27 @@ impl Item {
                 span(&[*from, *to, mid(from, c1), mid(to, c2), mid(from, d1), mid(to, d2)])
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod text_font_tests {
+    use super::*;
+
+    #[test]
+    fn text_is_measured_in_the_engraving_family() {
+        let mut widths = Vec::new();
+        for name in ["Edwin", "FreeSans", "Petaluma Script"] {
+            set_engraving_text_font(name);
+            assert_eq!(engraving_text_font(), name);
+            widths.push(text_width("Allegro moderato", 12.0, false));
+        }
+        set_engraving_text_font("Edwin");
+        assert!(widths[0] != widths[1] && widths[1] != widths[2], "{widths:?}");
+        // Names are matched loosely; unknown ones fall back to Edwin.
+        assert!(text_family(" freeserif ").is_some());
+        assert!(text_family(SYSTEM_SERIF).is_none());
+        set_engraving_text_font("No such font");
+        assert_eq!(engraving_text_font(), "Edwin");
     }
 }

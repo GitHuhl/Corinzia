@@ -56,10 +56,12 @@ pub fn render(list: &DisplayList, scale: f32, pad: f32) -> Pixmap {
     }
     for item in &all {
         match item {
-            Item::Text { text, at, size, anchor, angle, .. } => {
-                // Optional text font for previews (CORINZIA_TEXT_FONT: a .ttf);
-                // without one text is left out. No shaping: Latin text only.
-                let Some(tf) = text_font.as_ref() else { continue };
+            Item::Text { text, at, size, anchor, angle, italic, bold, .. } => {
+                // The list's text family, else the preview font
+                // (CORINZIA_TEXT_FONT: a .ttf); without either, text is left
+                // out. No shaping: Latin text only.
+                let family = crate::display::text_family(&list.text_font).map(|f| f.face(*italic, *bold).0);
+                let Some(tf) = family.or(text_font.as_deref()) else { continue };
                 let Ok(tface) = ttf_parser::Face::parse(tf, 0) else { continue };
                 let k = size / tface.units_per_em() as f32;
                 let width: f32 = text.chars().filter_map(|c| tface.glyph_index(c)).filter_map(|g| tface.glyph_hor_advance(g)).map(|a| a as f32 * k).sum();

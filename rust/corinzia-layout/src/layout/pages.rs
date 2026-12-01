@@ -262,7 +262,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
 
     // Lay out each system, then stack them on pages by their real extents.
     let mut pages: Vec<DisplayList> = Vec::new();
-    let new_page = || DisplayList { width: page.width, height: page.height, space_pt: page.space_pt, ..Default::default() };
+    let new_page = || DisplayList { width: page.width, height: page.height, space_pt: page.space_pt, text_font: opt.text_font.clone(), ..Default::default() };
     let mut cur = new_page();
     let mut y = page.margin_y;
     // The header, as LilyPond sets it: the title centred and bold, the

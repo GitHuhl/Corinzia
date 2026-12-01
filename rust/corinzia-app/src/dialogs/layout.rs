@@ -39,6 +39,7 @@ pub(crate) struct LayoutFields {
     pub(crate) footer: String,
     pub(crate) title_page: bool,
     pub(crate) music_font: String,
+    pub(crate) text_font: String,
     /// Each kind of text: size (percent, as typed), italic, bold.
     pub(crate) styles: [(String, bool, bool); 8],
 }
@@ -81,6 +82,7 @@ impl LayoutFields {
             footer: l.footer.clone(),
             title_page: l.title_page,
             music_font: l.music_font.clone(),
+            text_font: l.text_font.clone(),
             styles: l.text.0.map(|s| (n(s.scale * 100.0), s.italic, s.bold)),
         }
     }
@@ -111,6 +113,7 @@ impl LayoutFields {
             footer: self.footer.clone(),
             title_page: self.title_page,
             music_font: self.music_font.clone(),
+            text_font: self.text_font.clone(),
             text: {
                 let mut t = corinzia_model::TextStyles::default();
                 for (k, (pct, italic, bold)) in self.styles.iter().enumerate() {
@@ -138,6 +141,7 @@ pub(crate) enum LayoutMsg {
     Footer(String),
     TitlePage(bool),
     MusicFont(String),
+    TextFont(String),
     StyleSize(usize, String),
     StyleItalic(usize, bool),
     StyleBold(usize, bool),
@@ -190,7 +194,14 @@ pub(crate) fn layout_card(d: &LayoutDialog) -> Element<'_, Message> {
     let mut card = column![header].spacing(10).width(600);
     if d.styles {
         let fonts: Vec<String> = corinzia_layout::font::MusicFont::ALL.iter().map(|f| f.name().to_string()).collect();
-        card = card.push(column![text("Music font").size(12).style(theme::dim), iced::widget::pick_list(fonts, Some(f.music_font.clone()), |s| Message::Layout(LayoutMsg::MusicFont(s))).text_size(13).padding([5, 9]).width(Length::Fill)].spacing(3));
+        let texts: Vec<String> = corinzia_layout::display::TEXT_FAMILIES.iter().map(|f| f.name.to_string()).collect();
+        card = card.push(
+            row![
+                column![text("Music font").size(12).style(theme::dim), iced::widget::pick_list(fonts, Some(f.music_font.clone()), |s| Message::Layout(LayoutMsg::MusicFont(s))).text_size(13).padding([5, 9]).width(Length::Fill)].spacing(3).width(Length::Fill),
+                column![text("Text font").size(12).style(theme::dim), iced::widget::pick_list(texts, Some(f.text_font.clone()), |s| Message::Layout(LayoutMsg::TextFont(s))).text_size(13).padding([5, 9]).width(Length::Fill)].spacing(3).width(Length::Fill),
+            ]
+            .spacing(10),
+        );
         card = card.push(text("Text: size (% of the default), italic, bold").size(12).style(theme::dim));
         for (k, kind) in corinzia_model::TEXT_KINDS.iter().enumerate() {
             let (pct, italic, bold) = &f.styles[k];
@@ -296,6 +307,7 @@ impl App {
             LayoutMsg::Footer(t) => f.footer = t,
             LayoutMsg::TitlePage(on) => f.title_page = on,
             LayoutMsg::MusicFont(name) => f.music_font = name,
+            LayoutMsg::TextFont(name) => f.text_font = name,
             LayoutMsg::StyleSize(k, v) => f.styles[k].0 = v,
             LayoutMsg::StyleItalic(k, on) => f.styles[k].1 = on,
             LayoutMsg::StyleBold(k, on) => f.styles[k].2 = on,
