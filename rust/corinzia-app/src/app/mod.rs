@@ -145,6 +145,8 @@ pub(crate) struct ScoreState {
     /// The fingerprint of what `cache` holds (see `App::score_view`): it
     /// is cleared only when that changes, not on every message.
     pub(crate) drawn: std::cell::Cell<u64>,
+    /// The scale the cached pages are drawn at (0: not yet).
+    pub(crate) drawn_px: std::cell::Cell<f32>,
     pub(crate) panel: Panel,
     pub(crate) popover: Option<Popover>,
     /// The right-click menu of a time signature, open by the click.
@@ -448,6 +450,7 @@ impl App {
                 cache: canvas::Cache::new(),
                 pages_gen: 0,
                 drawn: std::cell::Cell::new(0),
+                drawn_px: std::cell::Cell::new(0.0),
                 panel: Panel::Notes,
                 popover: None,
                 menu: None,

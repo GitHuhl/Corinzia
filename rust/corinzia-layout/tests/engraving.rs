@@ -1897,3 +1897,21 @@ fn barlines_do_not_cut_through_lyrics() {
     assert!(!reaches(0), "the sopranos' barline stops above their words");
     assert!(reaches(2), "the strings' barline joins their staves");
 }
+
+#[test]
+fn a_whole_note_in_voice_two_sits_right_of_voice_ones_quarter_as_in_lilypond() {
+    // LilyPond 2.26, << { \voiceOne e4 g a b } \new Voice { \voiceTwo e1 } >>:
+    // the whole E starts one quarter head right of the quarter E (they
+    // touch), the quarter's stem between them.
+    let s = score(&[("treble", &["e'4 g' a' b'", "e'1"])], (4, 4), 0);
+    let l = layout_line(&s, &Options::default());
+    preview("collision_lilypond_example", &l);
+    let whole = glyphs(&l, Glyph::NoteheadWhole);
+    let mut quarters = glyphs(&l, Glyph::NoteheadBlack);
+    quarters.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let wq = corinzia_layout::font::Font::bravura().bbox(Glyph::NoteheadBlack).width();
+    assert!((whole[0].0 - quarters[0].0 - wq).abs() < 0.05, "{whole:?} {quarters:?}");
+    // The G after the whole note clears it.
+    let ww = corinzia_layout::font::Font::bravura().bbox(Glyph::NoteheadWhole).width();
+    assert!(quarters[1].0 > whole[0].0 + ww, "{quarters:?}");
+}

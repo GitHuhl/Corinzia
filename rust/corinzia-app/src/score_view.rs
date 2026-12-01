@@ -426,6 +426,7 @@ pub struct Highlight {
     pub end: f64,
 }
 
+#[derive(Clone)]
 pub struct ScoreView<'a> {
     pub pages: &'a [DisplayList],
     pub vertical: bool,
@@ -449,6 +450,10 @@ pub struct ScoreView<'a> {
     /// In note input: the note a click would write.
     pub ghost: Option<Ghost>,
     pub cache: &'a Cache,
+    /// The scale (pixels per staff space) `cache` holds the pages at: they
+    /// are drawn once there, unpanned, and placed by a transformation (see
+    /// `ScoreCanvas`), so panning and zooming do not draw them again.
+    pub drawn_px: f32,
 }
 
 /// How far (pixels) a press may move and still be a click.
@@ -660,20 +665,47 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
         }
     }
 
-    fn draw(&self, state: &Interaction, renderer: &Renderer, _theme: &Theme, bounds: Rectangle, _cursor: mouse::Cursor) -> Vec<Geometry> {
+    fn draw(&self, state: &Interaction, renderer: &Renderer, theme: &Theme, bounds: Rectangle, cursor: mouse::Cursor) -> Vec<Geometry> {
+        // (Drawn by `ScoreCanvas` in layers; this is the plain-canvas form.)
+        let layers = self.layers(state, renderer, theme, bounds, cursor);
+        layers.below.into_iter().chain(layers.content).chain(layers.above).collect()
+    }
+
+    fn mouse_interaction(&self, state: &Interaction, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        self.interaction(state, bounds, cursor)
+    }
+}
+
+/// The score canvas's drawing in three layers: the desk below, the pages
+/// (cached at `drawn_px`, unpanned) placed by `transform`, and the
+/// overlay above (caret, playhead, shadow, rubber band), drawn fresh.
+pub struct Layers {
+    pub below: Vec<Geometry>,
+    pub content: Vec<Geometry>,
+    pub transform: iced::Transformation,
+    pub above: Vec<Geometry>,
+}
+
+impl ScoreView<'_> {
+    pub fn layers(&self, state: &Interaction, renderer: &Renderer, _theme: &Theme, bounds: Rectangle, _cursor: mouse::Cursor) -> Layers {
         let px = self.scale();
         let origins = page_origins(self.pages, self.vertical);
-        let geometry = self.cache.draw(renderer, bounds.size(), |frame| {
-            frame.fill_rectangle(Point::ORIGIN, bounds.size(), crate::theme::palette().desk);
-            frame.translate(self.pan);
-            frame.scale(px);
+        let mut desk = Frame::new(renderer, bounds.size());
+        desk.fill_rectangle(Point::ORIGIN, bounds.size(), crate::theme::palette().desk);
+        // The whole score at the cache's scale, from the desk's origin (its
+        // frame as large as the pages: a frame clips to its size).
+        let dpx = if self.drawn_px > 0.0 { self.drawn_px } else { px };
+        let extent = self.pages.iter().zip(&origins).fold(Size::new(1.0f32, 1.0f32), |s: Size, (p, o)| Size::new(s.width.max((o.x + p.width) * dpx + 4.0), s.height.max((o.y + p.height) * dpx + 4.0)));
+        let geometry = self.cache.draw(renderer, extent, |frame| {
+            frame.scale(dpx);
             for (k, (page, origin)) in self.pages.iter().zip(&origins).enumerate() {
-                draw_page(frame, page, *origin, self.selected, self.voices, px);
+                draw_page(frame, page, *origin, self.selected, self.voices, dpx);
                 if let (Some(h), true) = (self.highlight, self.active.contains(&k)) {
                     draw_highlight(frame, page, *origin, h);
                 }
             }
         });
+        let transform = iced::Transformation::translate(self.pan.x, self.pan.y) * iced::Transformation::scale(px / dpx);
         // The overlay (caret, rubber band) changes often: drawn fresh each frame.
         let mut overlay = Frame::new(renderer, bounds.size());
         overlay.with_save(|f| {
@@ -708,10 +740,10 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
             overlay.fill_rectangle(r.position(), r.size(), Color { a: 0.12, ..SELECTED });
             overlay.stroke(&Path::rectangle(r.position(), r.size()), Stroke::default().with_width(1.0).with_color(SELECTED));
         }
-        vec![geometry, overlay.into_geometry()]
+        Layers { below: vec![desk.into_geometry()], content: vec![geometry], transform, above: vec![overlay.into_geometry()] }
     }
 
-    fn mouse_interaction(&self, state: &Interaction, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+    fn interaction(&self, state: &Interaction, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
         if state.panning.is_some() || state.slur_drag.is_some() {
             mouse::Interaction::Grabbing
         } else if cursor.position_in(bounds).and_then(|p| self.slur_target(self.to_desk(p))).is_some() {

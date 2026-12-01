@@ -29,6 +29,7 @@ mod playback;
 mod prefs;
 mod presets;
 mod roll;
+mod score_canvas;
 mod score_view;
 mod splitter;
 #[cfg(target_os = "linux")]
