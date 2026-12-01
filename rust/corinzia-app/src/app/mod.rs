@@ -140,6 +140,11 @@ pub(crate) struct ScoreState {
     /// Each note's, rest's and chord's voice (1 to 4), by id: their colour.
     pub(crate) voices: std::collections::HashMap<u64, u8>,
     pub(crate) cache: canvas::Cache,
+    /// Bumped whenever `pages` change (an engraving).
+    pub(crate) pages_gen: u64,
+    /// The fingerprint of what `cache` holds (see `App::score_view`): it
+    /// is cleared only when that changes, not on every message.
+    pub(crate) drawn: std::cell::Cell<u64>,
     pub(crate) panel: Panel,
     pub(crate) popover: Option<Popover>,
     /// The right-click menu of a time signature, open by the click.
@@ -275,6 +280,8 @@ pub(crate) enum Message {
     Arrange(arrange::ArrangeEvent),
     /// A score from the recent list.
     OpenRecent(std::path::PathBuf),
+    /// Are the singers being rendered done?
+    SingersPoll,
     /// A demo piece (its index in `demo::DEMOS`).
     OpenDemo(usize),
     /// The divider between the arrange view and the mixer dragged (pixels;
@@ -439,6 +446,8 @@ impl App {
                 voices: Default::default(),
                 keypad: Keypad::default(),
                 cache: canvas::Cache::new(),
+                pages_gen: 0,
+                drawn: std::cell::Cell::new(0),
                 panel: Panel::Notes,
                 popover: None,
                 menu: None,
@@ -505,6 +514,7 @@ impl App {
         if let Some(c) = self.editor.shown_chant() {
             let t = Instant::now();
             self.score.pages = corinzia_layout::byz::engrave(c, &corinzia_layout::byz::ByzPage::default());
+            self.score.pages_gen += 1;
             self.score.staff_lanes.clear();
             self.score.page_movements = vec![self.editor.movement; self.score.pages.len()];
             self.score.engrave_ms = t.elapsed().as_secs_f64() * 1000.0;
@@ -608,6 +618,7 @@ impl App {
                 vec![l]
             }
         };
+        self.score.pages_gen += 1;
         if self.score.page_movements.len() != self.score.pages.len() {
             self.score.page_movements = vec![self.editor.movement; self.score.pages.len()];
         }
@@ -627,6 +638,9 @@ impl App {
             self.show_movement_pages();
         }
         self.playback.sync(&self.editor.project, self.editor.music_revision, self.editor.revision, self.doc.path.as_deref().and_then(|p| p.parent()));
+        if let Some(note) = self.playback.notice.take() {
+            self.editor.status = note;
+        }
         arrange::layout_rows(&mut self.mix.arrange, &self.editor.project, &self.mix.folded);
         self.mix.arrange_clips = arrange::clips(&self.editor.project, self.editor.movement, self.movement_section(), &self.playback.pool.media);
         if self.mix.selected_clip.is_some_and(|(t, c)| self.editor.clip(t, c).is_none()) {
@@ -667,7 +681,8 @@ impl App {
         sel.extend(self.editor.picked.iter().copied());
         self.score.selected = sel;
         self.undo_tip = self.editor.undo_label().map(|l| format!("Undo {l} (Ctrl+Z)")).unwrap_or_else(|| "Nothing to undo".into());
-        self.score.cache.clear();
+        // (The score's drawing is redone only when what it shows changes:
+        // see `score_view`.)
         self.mix.arrange_cache.clear();
     }
 
@@ -764,7 +779,10 @@ impl App {
         });
         let keys = Subscription::batch([iced::keyboard::listen().map(Message::Key), window, Subscription::run(dnd_events)]);
         let keys = if self.playback.editors_busy() { Subscription::batch([keys, Subscription::run(plugin_clock)]) } else { keys };
-        // (Playing along is timed by these ticks too.)
+        // Singers being rendered: checked four times a second.
+        let keys = if self.playback.singing() { Subscription::batch([keys, Subscription::run(singers_clock)]) } else { keys };
+        // (Playing along is timed by these ticks too: then they always come.)
+        crate::midi_in::TICKING.store(self.along.on, std::sync::atomic::Ordering::Relaxed);
         let keys = if self.midi.input.is_some() || self.along.on { Subscription::batch([keys, Subscription::run(midi_clock)]) } else { keys };
         if self.screenshot.is_some() || self.playback.busy() || self.doc.autosave_at.is_some() || self.exports.bounce.is_some() {
             Subscription::batch([keys, iced::window::frames().map(|_| Message::Frame)])
@@ -824,6 +842,21 @@ pub(crate) fn listen_for_drops(display: usize, surface: usize) -> Result<(), Str
 /// Ticks for plugin editors (their timers, descriptors and windows), about
 /// 60 a second, whatever the main window is doing. The thread ends when the
 /// subscription is dropped.
+/// Ticks while singers are rendered elsewhere: when they are done, the
+/// playback plan is built again with them (see `Playback::singers_ready`).
+pub(crate) fn singers_clock() -> impl iced::futures::Stream<Item = Message> {
+    let (mut tx, rx) = iced::futures::channel::mpsc::channel(1);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        if let Err(e) = tx.try_send(Message::SingersPoll) {
+            if e.is_disconnected() {
+                break;
+            }
+        }
+    });
+    rx
+}
+
 pub(crate) fn plugin_clock() -> impl iced::futures::Stream<Item = Message> {
     let (mut tx, rx) = iced::futures::channel::mpsc::channel(1);
     std::thread::spawn(move || loop {

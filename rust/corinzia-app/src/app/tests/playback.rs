@@ -262,11 +262,35 @@ fn a_sung_demo_opens_at_once_and_its_singers_follow() {
     let opened = t.elapsed();
     // The song for boy soprano: open and engraved without rendering the voice.
     assert!(opened < std::time::Duration::from_millis(1500), "opened in {opened:?}");
-    assert!(a.playback.notice.as_deref().is_some_and(|n| n.starts_with("Rendering the singers")), "{:?}", a.playback.notice);
+    assert!(a.editor.status.starts_with("Rendering the singers"), "{}", a.editor.status);
     a.playback.wait_for_singers();
     a.sync();
     let line = corinzia_sing::lines(&a.editor.project, &a.editor.project.movements[0], &corinzia_perform::perform_with(&a.editor.project.movements[0], corinzia_perform::Style::of(&a.editor.project)), a.editor.project.instruments[0].track.unwrap());
     let (body, _, notes) = &line[0];
     assert!(corinzia_sing::sung_line(notes, *body, 1, a.playback.sample_rate).is_some(), "sung and kept");
-    assert_eq!(a.playback.notice.as_deref(), Some("The singers are ready"));
+    assert_eq!(a.editor.status, "The singers are ready");
+}
+
+#[test]
+fn the_score_is_drawn_again_only_when_what_it_shows_changes() {
+    let mut a = app(View::Page);
+    let _ = a.score_view();
+    let drawn = a.score.drawn.get();
+    // Messages that change nothing on the page keep the drawing.
+    let _ = a.update(Message::Frame);
+    let _ = a.update(Message::SingersPoll);
+    a.sync();
+    let _ = a.score_view();
+    assert_eq!(a.score.drawn.get(), drawn);
+    // A selection does not.
+    let id = a.editor.movement().unwrap().lanes[0].voices[0].events[0].id;
+    a.editor.select(Some(id));
+    a.sync();
+    let _ = a.score_view();
+    assert_ne!(a.score.drawn.get(), drawn);
+    // Nor a new engraving.
+    let after = a.score.drawn.get();
+    a.engrave();
+    let _ = a.score_view();
+    assert_ne!(a.score.drawn.get(), after);
 }

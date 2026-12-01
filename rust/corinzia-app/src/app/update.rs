@@ -118,6 +118,11 @@ impl App {
             Message::Prefs(m) => self.prefs_msg(m),
             Message::Motif(m) => self.motif_msg(m),
             Message::MidiPoll => self.midi_poll(),
+            Message::SingersPoll => {
+                if !self.playback.singers_ready() {
+                    return Task::none();
+                }
+            }
             Message::New(NewMsg::Create) => return Task::done(Message::Guarded(Box::new(Message::Proceed(Box::new(Message::New(NewMsg::Create)))))),
             Message::Guarded(next) => {
                 if !self.editor.modified {
@@ -196,9 +201,6 @@ impl App {
                 self.playback.tick();
                 if self.playback.singers_ready() {
                     self.sync();
-                }
-                if let Some(note) = self.playback.notice.take() {
-                    self.editor.status = note;
                 }
                 self.watch_selection_play();
                 if let Some(report) = self.playback.overload.take() {

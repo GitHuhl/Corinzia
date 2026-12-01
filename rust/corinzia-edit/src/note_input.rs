@@ -470,6 +470,35 @@ pub fn set_durations(list: &[Event], from: Frac, to: Frac, f: impl Fn(Frac) -> F
     Some(EditResult { events: out, focus: Some(focus), from: start, to: end, caret: at })
 }
 
+/// A voice other than the first after an entry over `[from, to)`: the bars
+/// it touches (`bars`: each bar's start and length) given rests wherever
+/// the voice has nothing, so it reads whole in them as voice 1 always does
+/// (the rests can be left out again: see `remove_rests`).
+pub fn fill_voice_bars(list: &[Event], bars: &[(Frac, Frac)], from: Frac, to: Frac, ids: &mut Ids) -> Vec<Event> {
+    let mut out = list.to_vec();
+    for &(b0, len) in bars {
+        let b1 = b0 + len;
+        let touched = if to > from { b0 < to && b1 > from } else { b0 <= from && from < b1 };
+        if !touched {
+            continue;
+        }
+        let mut here: Vec<(Frac, Frac)> = list.iter().filter(|e| e.end() > b0 && e.start < b1).map(|e| (e.start, e.end())).collect();
+        here.sort();
+        let mut t = b0;
+        for (s, e) in here {
+            if s > t {
+                out.push(rest_of(ids, t, s - t));
+            }
+            t = t.max(e);
+        }
+        if t < b1 {
+            out.push(rest_of(ids, t, b1 - t));
+        }
+    }
+    sort_events(&mut out);
+    out
+}
+
 /// Joins rests that follow each other inside `[lo, hi]` into one, never
 /// across a bar start in `bars` (the engraver writes a long rest as the
 /// meter wants it).

@@ -111,6 +111,23 @@ impl App {
             let shown: Vec<usize> = (r.lane_from..=r.lane_to).filter_map(staff_of).collect();
             Some(Highlight { part_from: *shown.first()?, part_to: *shown.last()?, start: quarters(r.from), end: quarters(r.to) })
         });
+        let active = self.pages_of(ed.movement);
+        // What the cached drawing shows: redrawn (all its glyphs tessellated
+        // again) only when one of these changes, not on every message.
+        let fingerprint = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (self.score.pages_gen, self.score.view == View::Page, self.score.zoom.to_bits(), self.score.pan.x.to_bits(), self.score.pan.y.to_bits(), self.prefs.voice_colours, &self.prefs.theme, active.start, active.end).hash(&mut h);
+            highlight.map(|x| (x.part_from, x.part_to, x.start.to_bits(), x.end.to_bits())).hash(&mut h);
+            // The selection, in any order.
+            let ids = self.score.selected.iter().fold(0u64, |a, id| a ^ id.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            (self.score.selected.len(), ids).hash(&mut h);
+            h.finish()
+        };
+        if self.score.drawn.get() != fingerprint {
+            self.score.drawn.set(fingerprint);
+            self.score.cache.clear();
+        }
         ScoreView {
             pages: &self.score.pages,
             vertical: self.score.view == View::Page,
@@ -124,7 +141,7 @@ impl App {
                 let mi = ed.project.movements.iter().position(|m| m.id == id)?;
                 (self.score.all_movements || mi == ed.movement).then(|| (q, self.pages_of(mi)))
             }),
-            active: self.pages_of(ed.movement),
+            active,
             slur: ed.selected_slur().or(ed.selected_hairpin().map(corinzia_score::score::ids::hairpin)),
             ghost: ed.input_mode.then(|| {
                 use corinzia_edit::BaseDuration as B;

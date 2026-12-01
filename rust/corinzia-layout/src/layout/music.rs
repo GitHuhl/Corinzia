@@ -352,6 +352,7 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                             beam: if trem > 0 { span::NO_BEAM } else if first && k == 0 { e.spans & span::BEAMS } else { 0 },
                             gliss: last_piece && e.spans & span::GLISS != 0 && !rest,
                             let_ring: last_piece && e.spans & span::LET_RING != 0 && !rest,
+                            col_shift: 0.0,
                             trem,
                             strokes: span::strokes(e.spans),
                             bar_style: if rest {
@@ -413,6 +414,7 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                     bar_style: (0, 0),
                     wavy: false,
                     let_ring: false,
+                    col_shift: 0.0,
                     stem_up: true,
                     beamed: false,
                     stem_x: 0.0,

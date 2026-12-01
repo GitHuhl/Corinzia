@@ -18,7 +18,10 @@ impl Editor {
             if let Some((loc, e)) = self.selection.and_then(|id| self.event_of(id)) {
                 let (start, index) = (e.start, self.movement().unwrap().lanes[loc.lane].voices[loc.voice].index);
                 self.caret_lane = loc.lane;
-                self.voice = index;
+                // The selected note's voice, unless one was picked since.
+                if !self.voice_picked {
+                    self.voice = index;
+                }
                 self.caret = start;
             } else if let Some(r) = self.range {
                 self.caret_lane = r.lane_from;
@@ -29,9 +32,11 @@ impl Editor {
 
     pub fn set_voice(&mut self, v: u8) {
         self.voice = v.clamp(1, 4);
+        self.voice_picked = true;
     }
     pub fn cycle_voice(&mut self) {
         self.voice = self.voice % 4 + 1;
+        self.voice_picked = true;
     }
     /// Toggles an explicit accidental (pressing the same one again clears it).
     pub fn toggle_accidental(&mut self, a: i8) {
@@ -91,6 +96,7 @@ impl Editor {
                 extend_to(m, r.to);
                 r
             };
+            let r = voice_rests(m, voice, r, ids);
             set_events(m, lane, vi, &r);
             out = Some(r);
             true
@@ -143,6 +149,7 @@ impl Editor {
                     r
                 }
             };
+            let r = voice_rests(m, voice, r, ids);
             set_events(m, lane, vi, &r);
             out = Some(r);
             true
@@ -225,6 +232,7 @@ impl Editor {
             let evs = m.lanes[lane].voices[vi].events.clone();
             let r = edit::insert_event(&evs, edit::make_event(ids, caret, dur, &[], 0), voice == 1, ids);
             extend_to(m, r.to);
+            let r = voice_rests(m, voice, r, ids);
             set_events(m, lane, vi, &r);
             out = Some(r);
             true
@@ -275,6 +283,7 @@ impl Editor {
                 extend_to(m, r.to);
                 r
             };
+            let r = voice_rests(m, voice, r, ids);
             set_events(m, lane, vi, &r);
             out = Some(r);
             true
@@ -292,6 +301,28 @@ impl Editor {
         let len = self.movement().map(|m| m.length).unwrap_or(Frac::ZERO);
         let next = self.caret + self.grid_value() * Frac::int(direction);
         self.caret = next.max(Frac::ZERO).min(len);
+    }
+
+    /// The caret to the previous bar's start (or its own bar's, when
+    /// inside one), or to the next bar's.
+    pub fn move_caret_bar(&mut self, direction: i64) {
+        let Some(m) = self.movement() else { return };
+        let starts = edit::bar_starts(m);
+        let caret = self.caret;
+        self.caret = if direction < 0 {
+            starts.iter().rev().find(|&&b| b < caret).copied().unwrap_or(Frac::ZERO)
+        } else {
+            starts.iter().find(|&&b| b > caret).copied().unwrap_or(m.length)
+        };
+    }
+
+    /// The caret to the start or the end of its bar.
+    pub fn caret_to_bar_edge(&mut self, end: bool) {
+        let Some(m) = self.movement() else { return };
+        let starts = edit::bar_starts(m);
+        let caret = self.caret;
+        let start = starts.iter().rev().find(|&&b| b <= caret).copied().unwrap_or(Frac::ZERO);
+        self.caret = if end { start + edit::bar_length(m, start).min(m.length - start) } else { start };
     }
 
     pub fn move_caret_staff(&mut self, direction: i64) {
@@ -340,4 +371,15 @@ impl Editor {
         }
         self.caret = prev.start;
     }
+}
+
+/// After an entry in voices 2-4: the bars it touched filled with rests
+/// where that voice has nothing (voice 1 is always whole already).
+fn voice_rests(m: &Movement, voice: u8, r: edit::EditResult, ids: &mut Ids) -> edit::EditResult {
+    if voice == 1 {
+        return r;
+    }
+    let bars: Vec<(Frac, Frac)> = edit::bar_starts(m).into_iter().map(|b| (b, edit::bar_length(m, b).min(m.length - b))).collect();
+    let events = edit::fill_voice_bars(&r.events, &bars, r.from, r.to, ids);
+    edit::EditResult { events, ..r }
 }

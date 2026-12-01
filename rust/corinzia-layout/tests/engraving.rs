@@ -1836,3 +1836,64 @@ fn lyrics_keep_apart_in_full_systems() {
     }
     assert!(checked > 50, "{checked} gaps");
 }
+
+#[test]
+fn voices_on_one_note_merge_or_move_apart_as_lilypond_does() {
+    let heads = |l: &corinzia_layout::DisplayList, g: Glyph| {
+        let mut v = glyphs(l, g);
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v
+    };
+    // A whole note against a quarter on the same E: whole notes never
+    // merge; they touch, so the down-stem quarter goes right of the whole.
+    let s = score(&[("treble", &["e'1", "e'4 g' b' d''"])], (4, 4), 0);
+    let l = layout_line(&s, &Options::default());
+    preview("collision_whole_quarter", &l);
+    let (whole, quarter) = (heads(&l, Glyph::NoteheadWhole), heads(&l, Glyph::NoteheadBlack));
+    let w = corinzia_layout::font::Font::bravura().bbox(Glyph::NoteheadWhole).width();
+    assert!((quarter[0].0 - whole[0].0 - w).abs() < 0.05, "the quarter just right of the whole: {:?} {:?}", whole[0], quarter[0]);
+    // The same quarter in both voices: one head, shared.
+    let s = score(&[("treble", &["e'4 r2.", "e'4 r2."])], (4, 4), 0);
+    let l = layout_line(&s, &Options::default());
+    let q = heads(&l, Glyph::NoteheadBlack);
+    assert!(q.len() == 2 && (q[0].0 - q[1].0).abs() < 1e-3 && (q[0].1 - q[1].1).abs() < 1e-3, "merged: {q:?}");
+    // A second between the voices (F above, stem up; E below, stem down):
+    // the heads just touch, so the down-stem E goes one head right and the
+    // two stems share a line.
+    let s = score(&[("treble", &["f'4 r2.", "e'4 r2."])], (4, 4), 0);
+    let l = layout_line(&s, &Options::default());
+    let q = heads(&l, Glyph::NoteheadBlack);
+    let (e, f) = if q[0].1 > q[1].1 { (q[0], q[1]) } else { (q[1], q[0]) };
+    let wq = corinzia_layout::font::Font::bravura().bbox(Glyph::NoteheadBlack).width();
+    assert!((e.0 - f.0 - wq).abs() < 0.05, "E a head right of F: {e:?} {f:?}");
+    preview("collision_second", &l);
+    // A half note against a quarter on one note: not merged (they would
+    // read as one), moved apart.
+    let s = score(&[("treble", &["g'2 r2", "g'4 r4 r2"])], (4, 4), 0);
+    let l = layout_line(&s, &Options::default());
+    let (h, q) = (heads(&l, Glyph::NoteheadHalf), heads(&l, Glyph::NoteheadBlack));
+    assert!((h[0].0 - q[0].0).abs() > 0.5, "apart: {h:?} {q:?}");
+}
+
+#[test]
+fn barlines_do_not_cut_through_lyrics() {
+    // Two bracketed voices with words, then two bracketed strings: the
+    // singers' barlines stop at each staff, the strings' join.
+    let mut s = score(&[("treble", &["c''4\\ly=All d''\\ly=the e''\\ly=earth f''\\ly=sing"]), ("bass", &["c4\\ly=All d\\ly=the e\\ly=earth f\\ly=sing"]), ("treble", &["c''1"]), ("bass", &["c1"])], (4, 4), 0);
+    for (k, p) in s.parts.iter_mut().enumerate() {
+        p.group = if k < 2 { 1 } else { 2 };
+    }
+    let l = layout_line(&s, &Options::default());
+    preview("barlines_lyrics", &l);
+    let tops: Vec<f32> = l.staves.iter().map(|st| st.top).collect();
+    // The barline at the end of bar 1, by staff: its bottom.
+    // (Not the system's opening line, which spans every staff.)
+    let left = l.staves[0].left + 1.0;
+    let bars: Vec<(f32, f32)> = l.items.iter().filter_map(|i| match i {
+        Item::Line { from, to, .. } if (from.x - to.x).abs() < 1e-4 && from.x > left && (to.y - from.y).abs() > 3.9 => Some((from.y.min(to.y), from.y.max(to.y))),
+        _ => None,
+    }).collect();
+    let reaches = |staff: usize| bars.iter().any(|b| (b.0 - tops[staff]).abs() < 0.01 && b.1 > tops[staff + 1] - 0.01);
+    assert!(!reaches(0), "the sopranos' barline stops above their words");
+    assert!(reaches(2), "the strings' barline joins their staves");
+}

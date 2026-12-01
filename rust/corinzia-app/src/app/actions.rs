@@ -88,7 +88,7 @@ impl App {
         let audition = matches!(a, Action::Note { .. } | Action::Pitch(_) | Action::Nudge(_) | Action::Accidental(_) | Action::Transpose(_) | Action::Step { .. } | Action::Edge { .. } | Action::Staff(_));
         let reveal = matches!(
             a,
-            Action::Note { .. } | Action::Rest | Action::Step { .. } | Action::Edge { .. } | Action::Staff(_) | Action::Extend(_) | Action::CaretBy(_) | Action::CaretStaff(_) | Action::Paste | Action::PasteCue
+            Action::Note { .. } | Action::Rest | Action::Step { .. } | Action::Edge { .. } | Action::Staff(_) | Action::Extend(_) | Action::CaretBy(_) | Action::CaretBar(_) | Action::CaretBarEdge { .. } | Action::CaretStaff(_) | Action::Paste | Action::PasteCue
         );
         let task = self.act_inner(a);
         if reveal {
@@ -280,6 +280,8 @@ impl App {
             Action::Hairpin { crescendo } => ed.add_hairpin(crescendo),
             Action::Repeat => ed.repeat_selection(),
             Action::CaretBy(d) => ed.move_caret(d),
+            Action::CaretBar(d) => ed.move_caret_bar(d),
+            Action::CaretBarEdge { end } => ed.caret_to_bar_edge(end),
             Action::CaretStaff(d) => ed.move_caret_staff(d),
             Action::Step { dir, bar } => ed.select_step(dir, bar),
             Action::FitWidth => self.fit_width(),

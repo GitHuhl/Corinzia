@@ -242,6 +242,9 @@ struct Note {
     wavy: bool,             // the glissando is a wavy line
     let_ring: bool,         // short ties into nothing (its last piece)
     // layout
+    /// Moved right of its column, clear of another voice's notes at the
+    /// same time (LilyPond's NoteCollision: see `note_collisions`).
+    col_shift: f32,
     stem_up: bool,
     beamed: bool,
     stem_x: f32,
@@ -391,6 +394,7 @@ impl<'a> Engraver<'a> {
                 self.beam_of[i] = k + 1;
             }
         }
+        self.note_collisions();
         self.space();
         self.draw_staves();
         self.draw_measure_furniture();

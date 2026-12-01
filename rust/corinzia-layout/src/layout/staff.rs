@@ -31,10 +31,13 @@ pub(super) fn decoration_width(score: &Score) -> f32 {
 }
 
 /// Barlines run on from staff `pi` to the next: a grand staff, or a family
-/// under one bracket.
+/// under one bracket, but not through the words under a staff with lyrics
+/// (as LilyPond's ChoirStaff has no span bars: the barlines would cut the
+/// syllables).
 pub(super) fn joined_to_next(score: &Score, pi: usize) -> bool {
     let (Some(a), Some(b)) = (score.parts.get(pi), score.parts.get(pi + 1)) else { return false };
-    a.brace || a.group != 0 && a.group == b.group
+    let sung = a.voices.iter().any(|v| v.events.iter().any(|e| !e.lyrics.is_empty()));
+    a.brace || a.group != 0 && a.group == b.group && !sung
 }
 
 /// A brace from `top` to `bottom` whose right edge is at `right`: two

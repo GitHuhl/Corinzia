@@ -372,7 +372,7 @@ fn chords_accidentals_rests_and_durations() {
 }
 
 #[test]
-fn voice_two_is_created_with_holes() {
+fn voice_two_is_created_and_its_bar_filled_with_rests() {
     let mut e = blank();
     e.set_input_mode(true);
     e.voice = 2;
@@ -381,7 +381,11 @@ fn voice_two_is_created_with_holes() {
     let m = e.movement().unwrap();
     assert_eq!(m.lanes[0].voices.len(), 2);
     assert_eq!(m.lanes[0].voices[1].index, 2);
-    assert_eq!(m.lanes[0].voices[1].events.len(), 1, "no filler rests in voice 2");
+    // The note, with rests before and after it in its bar (the "rests
+    // off" button leaves them out); the other bar untouched.
+    let v2 = &m.lanes[0].voices[1].events;
+    assert_eq!(v2.iter().filter(|ev| !ev.is_rest()).count(), 1);
+    assert!(v2.iter().all(|ev| ev.end() <= f(1, 1)), "only the bar written in");
 }
 
 #[test]
@@ -618,4 +622,67 @@ fn musicxml_round_trip_keeps_the_newer_notation() {
     assert_eq!(q.instrument(b.lanes[4].changes[0].instrument).unwrap().tuning, GUITAR_TUNING);
     assert_eq!(b.breaks.iter().map(|x| (x.at, x.page)).collect::<Vec<_>>(), [(f(1, 1), false), (f(2, 1), true)]);
     assert_eq!(b.meter.iter().find(|m| m.at == f(3, 1)).map(|m| m.beams), Some([2, 2, 3, 0, 0, 0, 0, 0]));
+}
+
+#[test]
+fn the_voice_picked_is_the_voice_entered() {
+    let mut e = blank();
+    e.set_input_mode(true);
+    e.spec = edit::DurationSpec { base: edit::BaseDuration::Whole, dots: 0 };
+    e.enter_note(2, false); // a whole E in voice 1
+    e.set_input_mode(false);
+    let whole = events(&e, 0, 0)[0].heads[0].id;
+    // Click the note, pick voice 2, start note input: voice 2 it is.
+    e.select(Some(whole));
+    e.set_voice(2);
+    e.set_input_mode(true);
+    assert_eq!((e.voice, e.caret), (2, f(0, 1)));
+    e.spec = edit::DurationSpec { base: edit::BaseDuration::Quarter, dots: 0 };
+    e.enter_note(2, false);
+    let m = e.movement().unwrap();
+    let v2 = m.lanes[0].voices.iter().find(|v| v.index == 2).expect("voice 2 written");
+    assert!(v2.events.iter().any(|ev| ev.start == f(0, 1) && !ev.is_rest()));
+    assert_eq!(events(&e, 0, 0).iter().filter(|ev| !ev.is_rest()).count(), 1, "voice 1 untouched");
+    // Selecting a note after picking: its voice again.
+    e.set_input_mode(false);
+    e.select(Some(whole));
+    e.set_input_mode(true);
+    assert_eq!(e.voice, 1);
+}
+
+#[test]
+fn a_second_voice_written_mid_bar_gets_rests_around_it() {
+    let mut e = blank();
+    e.set_input_mode(true);
+    e.set_voice(2);
+    e.caret = f(1, 2); // beat 3
+    e.spec = edit::DurationSpec { base: edit::BaseDuration::Quarter, dots: 0 };
+    e.enter_note(0, false);
+    let m = e.movement().unwrap();
+    let v2: Vec<(Frac, Frac, bool)> = m.lanes[0].voices.iter().find(|v| v.index == 2).unwrap().events.iter().map(|ev| (ev.start, ev.duration, ev.is_rest())).collect();
+    assert_eq!(v2, [(f(0, 1), f(1, 2), true), (f(1, 2), f(1, 4), false), (f(3, 4), f(1, 4), true)], "a half rest before, a quarter rest after");
+    // The next note takes the rest after it.
+    e.enter_note(1, false);
+    let m = e.movement().unwrap();
+    let v2 = &m.lanes[0].voices.iter().find(|v| v.index == 2).unwrap().events;
+    assert_eq!(v2.iter().filter(|ev| ev.is_rest()).count(), 1);
+    assert_eq!(v2.iter().map(|ev| ev.duration).fold(Frac::ZERO, |a, b| a + b), f(1, 1), "the bar whole");
+}
+
+#[test]
+fn the_caret_jumps_by_bars_in_note_input() {
+    let mut e = blank();
+    e.set_input_mode(true);
+    e.caret = f(5, 4);
+    e.move_caret_bar(-1);
+    assert_eq!(e.caret, f(1, 1), "back to its bar's start");
+    e.move_caret_bar(-1);
+    assert_eq!(e.caret, f(0, 1));
+    e.move_caret_bar(1);
+    assert_eq!(e.caret, f(1, 1));
+    e.caret = f(5, 4);
+    e.caret_to_bar_edge(true);
+    assert_eq!(e.caret, f(2, 1));
+    e.caret_to_bar_edge(false);
+    assert_eq!(e.caret, f(1, 1));
 }

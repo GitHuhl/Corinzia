@@ -7,6 +7,17 @@ use std::sync::mpsc::{channel, Receiver};
 #[cfg(not(windows))]
 use std::sync::mpsc::Sender;
 
+/// Messages sent and not yet taken by the app: the clock that wakes the
+/// app (see `midi_clock`) only does so when there are some, so an idle
+/// keyboard costs nothing.
+pub static PENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// The app wants the clock's ticks anyway (playing along is timed by them).
+pub static TICKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn arrived() {
+    PENDING.fetch_add(1, std::sync::atomic::Ordering::Release);
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MidiMsg {
     On { key: u8, velocity: u8 },
@@ -134,7 +145,9 @@ impl Input {
                     move |_, bytes, _| {
                         for &b in bytes {
                             parser.feed(b, &mut |m| {
-                                let _ = tx.send(m);
+                                if tx.send(m).is_ok() {
+                                    arrived();
+                                }
                             });
                         }
                     },
@@ -181,7 +194,13 @@ fn spawn_reader(mut file: std::fs::File, tx: Sender<MidiMsg>, alive: std::sync::
             };
             let mut gone = false;
             for &b in &buf[..n] {
-                parser.feed(b, &mut |m| gone |= tx.send(m).is_err());
+                parser.feed(b, &mut |m| {
+                    let failed = tx.send(m).is_err();
+                    gone |= failed;
+                    if !failed {
+                        arrived();
+                    }
+                });
             }
             if gone || !alive.load(std::sync::atomic::Ordering::Relaxed) {
                 return;
