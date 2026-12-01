@@ -16,9 +16,9 @@ back in the true intervals of each mode.
 
 ![A Festival Prelude for full orchestra, the piece Corinzia opens with](docs/screenshots/orchestra.png)
 
-> **Alpha.** Corinzia is under active development and moving fast. It's great
-> for trying out and for real sketches, but keep MusicXML exports of
-> anything important while the file format settles.
+> **Beta.** Corinzia is ready for real work and still moving fast. Projects
+> from earlier versions keep opening, but keep MusicXML exports of anything
+> important while the file format settles.
 
 ## An orchestra that plays what you write
 
