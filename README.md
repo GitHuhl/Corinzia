@@ -4,12 +4,13 @@
 
 [![Listed on Remade](https://remade.wiki/badges/listed-on-remade.svg)](https://remade.wiki/projects/corinzia/)
 
-Corinzia is a music notation program with its own orchestra inside. Write
-your music on pages engraved to **LilyPond quality**, the standard the
-finest open-source engraving is measured by, press Space, and hear it played
-back with the expression of a finished mockup: phrased, balanced and
-alive, with nothing to download, set up or route. When you want more, it is
-also a full DAW for your own CLAP and VST3 instruments and effects.
+Corinzia is a music notation program with its own orchestra and choir
+inside. Write your music on pages engraved to **LilyPond quality**, the
+standard the finest open-source engraving is measured by, press Space, and
+hear it played back like a finished mockup: phrased, balanced and alive,
+with singers who sing the words you typed. There is nothing to download,
+set up or route. When you want more, it is also a full DAW for your own
+CLAP and VST3 instruments, effects and recordings.
 
 It also writes **Byzantine chant** alongside Western music, and sings it
 back in the true intervals of each mode.
@@ -23,19 +24,11 @@ back in the true intervals of each mode.
 ## An orchestra that plays what you write
 
 Corinzia's playback engine was built for one job: making a score sound like
-an orchestra the moment you write it. There are no sample libraries to
+real players the moment you write it. There are no sample libraries to
 install, no gigabytes to download and no articulations to wire up. Every
 staff finds its sound from the instrument's name, and the whole orchestra
 plays in real time on an ordinary four-core computer.
 
-* **Real instruments, measured.** Each string, woodwind and brass sound is
-  shaped by measurements of real players: how bright a trumpet gets as it
-  swells to fortissimo, why a clarinet sounds hollow in its low register,
-  the resonances of a violin's body that make its vibrato shimmer.
-* **Synthesis that breathes.** A blend of efficient techniques does the
-  playing: the measured tone colours, a physical model of the bow, reed or
-  lips for each attack and every slurred join, and the breath and bow noise
-  of a real player. Notes speak, connect and fade the way instruments do.
 * **Strings that are really bowed.** Every violin, viola, cello and double
   bass is a physical model of the real instrument: four strings, a bow that
   grips the string and lets it slip, and a body that resonates, with the
@@ -45,44 +38,52 @@ plays in real time on an ordinary four-core computer.
   sordino change how it is played.
 * **Sections, not single instruments.** A section is as many players as you
   say: fourteen first violins are fourteen players, each with their own
-  instrument, tuning, vibrato speed and entry, each finger sliding into a
-  slur in its own time, so the section sounds as large as it is. Set the
-  number in the Players card; chamber music gets soloists.
-* **Singers sing the words.** Type lyrics under a vocal part and it sings
-  them: each voice is a simulated human voice (lungs, vocal folds, throat,
-  tongue and lips) shaping the consonants and vowels of the words, held
-  through melismas. Sopranos and altos get a woman's voice, tenors and
-  basses a man's, and a boy soprano or a boys' or children's choir a
-  child's; a choir is several singers on each line.
+  instrument, tuning, vibrato speed and entry, so the section sounds as
+  large as it is. Chamber music gets soloists.
+* **Winds and brass, measured.** Each woodwind and brass sound is shaped by
+  measurements of real players (how bright a trumpet gets as it swells to
+  fortissimo, why a clarinet sounds hollow in its low register), with a
+  physical model of the reed or lips for every attack and slurred join,
+  and the breath noise of a real player.
 * **Balanced like a real orchestra.** With every fader at 0 dB, the brass can
   drown the flutes at fortissimo, a solo violin sits under the section, and
   a pianissimo clarinet fades to almost nothing.
 * **Played the way it's written.** Staccato is short whatever the tempo,
-  quick passages go off the string, accents and marcato bite and then
-  settle, an *sfz* or *fp* strikes and falls away, and down-bows and
-  up-bows alternate. Hairpins swell through held notes, slurs join without
-  a new attack (with a slide on a wide leap), fermatas are held, and
-  pizz., tremolo, con sordino, sul ponticello, col legno and
+  accents bite and settle, an *sfz* or *fp* strikes and falls away, and
+  down-bows and up-bows alternate. Hairpins swell through held notes, slurs
+  join without a new attack, glissandi slide, trills and tremolos are
+  played, fermatas are held, and pizz., con sordino, col legno and
   flutter-tonguing change the sound.
 * **Phrased like a musician.** Turn on Phrasing and Corinzia shapes each
   phrase, leans on downbeats and melodic peaks, and slows the final bar, as
-  players do. No player sits exactly on the beat: each one drifts a little
-  ahead and behind, in the way of their instrument, from a string
-  section's breadth to a drummer's tight hi-hat and laid-back snare. Turn
-  it off to hear exactly what's on the page.
-* **A bank of your motifs.** Select a melody, a bass line, a call or its
-  answer, and keep it in the motif bank, named and tagged with what it
-  is, drawn and ready to hear.
-* **It plays along with you.** Play chords on a MIDI keyboard and
-  Corinzia hears them as you go, naming the chord, its place in the key,
-  and the key itself. Choose motifs from your bank for a bass line or an
-  accompaniment and it plays them in tempo, every note fitted to the
-  chord under your hands.
+  players do. No player sits exactly on the beat: each drifts a little
+  ahead and behind, in the way of their instrument. Turn it off to hear
+  exactly what's on the page.
 
 Open Corinzia and it greets you with *A Festival Prelude*, a short original
 piece for full orchestra: long string lines, woodwind solos over
 pizzicato, racing strings under brass fanfares, and a brass chorale to
 finish. Press Space.
+
+## Singers who sing your words
+
+Type lyrics under a vocal part and Corinzia sings them. Each singer is a
+simulated human voice, with lungs, vocal folds, throat, tongue and lips,
+shaping the consonants and vowels of the actual words: no "aah" pad, no
+phoneme spelling.
+
+* **Words, not syllables.** Corinzia reads each word whole ("glo-ry" is
+  sung as *glory*), then shares it out over the notes as you wrote it.
+  Extenders hold the vowel through a melisma, rests are breaths, and the
+  second time through a repeat sings verse 2.
+* **The right voice for the part.** Sopranos and altos sing with a
+  woman's voice, tenors, baritones and basses with a man's, and a boy
+  soprano or a boys' or children's choir with a child's.
+* **Choirs that sound like choirs.** A choir is several singers on each
+  line, each a little apart in pitch and timing; on a shared staff, each
+  voice and each note of a chord is its own line.
+* **In balance with the orchestra.** Voices sit with the instruments at
+  every dynamic, in playback and in the exported audio.
 
 ## LilyPond-quality engraving
 
@@ -92,45 +93,66 @@ typesetting. Its engraver is built on LilyPond's rules and, more and more,
 on LilyPond's own algorithms: the same decisions, made the same way, every
 time you type a note.
 
-* **Slurs and beams placed by LilyPond's own methods.** Every possible
-  slur and beam is shaped by LilyPond's laws and scored by its rules: how
-  close a slur hugs the notes and what it clears; how a beam slopes with
-  the music, how long its stems are, and that it never leaves a sliver of
-  white against a staff line. The best one wins, exactly as in LilyPond.
-* **Ties, accidentals and rests as LilyPond sets them.** Ties take
-  LilyPond's shape and split up and down through a chord; a chord's
-  accidentals stack in LilyPond's order, octaves aligned; rests step aside
-  for another voice just as far as LilyPond moves them.
-* **Every mark where LilyPond puts it.** Staccatos, accents, fermatas and
-  trills sit at LilyPond's distances and in its order; tuplet brackets
-  slope with the notes; dotted chords get a dot for every note, each in its
-  own space.
-* **Spacing with LilyPond's proportions.** Notes take room by their length
-  as LilyPond spaces them, dynamics and hairpins sit as close to the staff
-  as LilyPond puts them, lines are broken and justified the way LilyPond
-  breaks them, and pages are filled with LilyPond's own system spacing.
-* **Live, as you write.** Unlike a compile-and-wait engraver, Corinzia
-  re-engraves the page the instant you change a note, and PDFs come straight
-  from the same engraver, so what you see is exactly what prints.
-
-Lyrics and chord symbols find their room, and every page is crisp at any
-zoom.
+* **Slurs, beams and ties by LilyPond's own methods.** Every possible slur
+  and beam is shaped by LilyPond's laws and scored by its rules, and the
+  best one wins; ties split up and down through a chord as LilyPond sets
+  them.
+* **Everything in its place.** Accidentals stack in LilyPond's order,
+  rests step aside for another voice, articulations sit at LilyPond's
+  distances, tuplet brackets slope with the notes, and dynamics and
+  hairpins sit as close to the staff as LilyPond puts them.
+* **Spacing with LilyPond's proportions.** Notes take room by their length,
+  lines are broken and justified the way LilyPond breaks them, and pages
+  are filled with LilyPond's own system spacing.
+* **Live, as you write.** Corinzia re-engraves the page the instant you
+  change a note, and PDFs come straight from the same engraver, so what you
+  see is exactly what prints.
 
 ![A Beethoven string quartet engraved in Corinzia](docs/screenshots/quartet.png)
 
-![Handel's "Lascia ch'io pianga": voice and piano, with two verses of lyrics](docs/screenshots/aria.png)
+### Everything a score needs
 
-Songs and lead sheets get the same care: lyrics in several verses,
-hyphens and extenders, and chord symbols written as you'd say them
-("F#m7b5/E").
+* **Lines and ornaments:** trills with their wavy lines, glissandi
+  (straight or wavy, with "gliss." along them where it fits), tremolos of
+  one to four strokes on a note or between two, let-ring ties, and
+  cresc., dim., rit. and accel. written out in words with dashes.
+* **Shorthand:** one-, two- and four-bar repeats, and slash notation for
+  rhythm sections.
+* **Harmony:** chord symbols written as you'd say them ("F#m7b5/E"),
+  guitar chord diagrams, figured bass, Roman numeral analysis and harp
+  pedal diagrams.
+* **Songs:** lyrics in several verses, with hyphens and extenders.
+* **Staves:** small staves for cues and solos, ossias, empty staves hidden
+  in full scores, courtesy key and time signatures and courtesy
+  accidentals, every clef, and common and cut time.
+
+![Handel's "Lascia ch'io pianga": voice and piano, with two verses of lyrics](docs/screenshots/aria.png)
 
 ![A lead sheet with chord symbols and two verses](docs/screenshots/leadsheet.png)
 
+### Your house style
+
+* **Ten music fonts:** Bravura, Leland, Petaluma (handwritten), Gootville,
+  MuseJazz, LilyPond's Emmentaler, and MakeMusic's Finale Maestro, Finale
+  Broadway, Finale Jazz and Finale Ash, all built in. Change the font and
+  the whole score follows.
+* **Text fonts to match:** Edwin, Academico, FreeSerif, FreeSans, Campania
+  for Roman numerals, and the text companions of the music fonts, also
+  built in, so a PDF looks the same on every computer. Set each kind of
+  text's size and style: title, tempo, expression, lyrics, chord symbols
+  and more.
+* **Pages your way:** bar numbers on every system, every five or ten bars,
+  or every bar, boxed if you like; running headers and footers with the
+  title, part and page filled in; a title page; and text frames, pictures
+  and blank pages between the systems.
+
 ## Every way you need to see it
 
-Flip between printed pages and one endless Panorama strip for writing. Each
-player gets their own part, laid out on its own pages with multi-bar rests,
-ready to hand out.
+Flip between printed pages and one endless Panorama strip for writing,
+scrolled in any direction and zoomed with Ctrl+wheel or a pinch on a
+touchscreen. Each player gets
+their own part, laid out on its own pages with multi-bar rests, ready to
+hand out.
 
 ![The quartet in Panorama view](docs/screenshots/quartet-panorama.png)
 
@@ -140,9 +162,8 @@ ready to hand out.
 
 Switch to the Mix tab and your score becomes a session. Each player is a
 track with Corinzia's own instrument or a plugin of yours, with effects,
-sends, buses and automation.
-Drop in audio files, shape how notes are played in the piano roll, and
-export the whole thing as a finished WAV.
+sends, buses and automation. Drop in recordings, shape how notes are played
+in the piano roll, and export the whole thing as a finished WAV.
 
 ![The Mix tab: the arrange view and the mixer](docs/screenshots/mix.png)
 
@@ -159,11 +180,24 @@ export the whole thing as a finished WAV.
   split, crossfade and move them, with fade curves, gain lines and strip
   silence. Each audio track gets its own staff in the score, showing each
   clip by its file's name.
-* **The score follows your recording.** Point Corinzia at a recorded
+* **Recordings on your beat grid.** Pin any moment of a clip with a stretch
+  marker and drag it onto the beat; the sound either side stretches to
+  follow, keeping its pitch (or changing like tape, if you prefer). Or let
+  "Stretch to the beat" find the recording's beats and put every one on the
+  score's.
+* **Or the score follows the recording.** Point Corinzia at a recorded
   performance and the score's tempo bends to match it, beat by beat, so
   the orchestra plays along with the take.
 * **Finished files:** export the mix or one stem per track, with the
   loudness (LUFS) and true peak measured as broadcast standards do.
+
+## It plays along with you
+
+Play chords on a MIDI keyboard and Corinzia hears them as you go, naming
+the chord, its place in the key, and the key itself. Keep melodies, bass
+lines and riffs from your scores in the motif bank, then choose some for
+an accompaniment and Corinzia plays them in tempo, every note fitted to the
+chord under your hands.
 
 ## Byzantine chant, sung in tune
 
@@ -179,8 +213,11 @@ martyriae against the melody.
 ## Fast to write in
 
 Type notes from the keyboard, click them in, or play them on a MIDI
-keyboard. Start a new score from an ensemble in seconds, and find every
-shortcut a keystroke away (F1).
+keyboard; or keep the floating keypad open for durations, accidentals,
+articulations and voices a click away. Up to four voices share a staff,
+each in its own colour so you always know which one you are writing, and
+notes and whole passages move between them. Start a new score from an
+ensemble in seconds, and find every shortcut a keystroke away (F1).
 
 ![Starting a new score](docs/screenshots/new-score.png)
 
