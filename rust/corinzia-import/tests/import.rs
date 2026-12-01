@@ -670,3 +670,21 @@ fn fret_diagrams_figures_numerals_and_harp_pedals_survive_a_round_trip() {
     assert!(out.contains("<frame>") && out.contains("<figured-bass>") && out.contains("<numeral-root text=\"V6/5\">5</numeral-root>") && out.contains("<harp-pedals>"), "{out}");
     check(&musicxml(out.as_bytes()).unwrap());
 }
+
+#[test]
+fn a_choirs_basses_sing() {
+    // An SATB score whose last part is "Basses", with lyrics.
+    let part = |id: &str, name: &str| format!(r#"<score-part id="{id}"><part-name>{name}</part-name></score-part>"#);
+    let music = |id: &str| format!(r#"<part id="{id}"><measure number="1"><attributes><divisions>1</divisions><clef><sign>F</sign><line>4</line></clef></attributes><note><pitch><step>G</step><octave>2</octave></pitch><duration>4</duration><type>whole</type><lyric><text>Ah</text></lyric></note></measure></part>"#);
+    let xml = format!(
+        r#"<?xml version="1.0"?><score-partwise version="3.1"><part-list>{}{}</part-list>{}{}</score-partwise>"#,
+        part("P1", "Tenors"),
+        part("P2", "Basses"),
+        music("P1"),
+        music("P2")
+    );
+    let p = corinzia_import::musicxml_str(&xml).unwrap();
+    let kinds: Vec<&str> = p.instruments.iter().map(|i| i.kind.map(|k| k.id).unwrap_or("?")).collect();
+    assert_eq!(kinds, ["tenor", "bass-voice"]);
+    assert_eq!(p.instruments[1].players, None, "a choir's basses are not a string section");
+}

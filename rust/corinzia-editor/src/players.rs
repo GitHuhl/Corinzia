@@ -41,12 +41,14 @@ impl Editor {
         }
         // New players.
         let mut order = Vec::new();
+        let mut added_firsts = Vec::new();
         for slot in list {
             let id = match slot {
                 PlayerSlot::Keep { id, .. } => *id,
                 PlayerSlot::New { instruments } => {
                     let player = p.allocate_id();
                     let ids: Vec<Id> = instruments.iter().map(|spec| add_instrument(p, player, spec)).collect();
+                    added_firsts.push(ids[0]);
                     p.players.push(Player { id: player, name: instruments[0].name.clone(), instruments: ids.clone() });
                     let clefs: Vec<String> = instruments[0].clef.split('+').map(str::to_string).collect();
                     for mi in 0..p.movements.len() {
@@ -95,6 +97,10 @@ impl Editor {
             }
         }
         p.tracks.sort_by_key(|t| track_rank.get(&t.id).copied().unwrap_or((usize::MAX, 0)));
+        // A new "Bass": a singer or a double bass, by its company.
+        for id in added_firsts {
+            p.settle_basses(Some(id));
+        }
         let (added, removed) = (list.len() - kept.len(), gone.len());
         let same_order = before.players.iter().map(|pl| pl.id).eq(self.project.players.iter().map(|pl| pl.id));
         if added == 0 && removed == 0 && changed == 0 && same_order {
