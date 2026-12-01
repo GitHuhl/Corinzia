@@ -560,3 +560,190 @@ impl<'a> Engraver<'a> {
         }
     }
 }
+
+// ------------------------------------------------------- note collisions --
+// LilyPond's NoteCollision (`lily/note-collision.cc`: `check_meshing_chords`,
+// `automatic_shift`, `calc_positioning_done`; GPL-3.0-or-later): the note
+// columns of several voices on a staff at one time, up-stem and down-stem,
+// either share their heads (merged) or move apart, the amount by how their
+// heads meet.
+
+/// `note-collision-threshold`: heads this close (staff positions) collide.
+const COLLISION_THRESHOLD: i32 = 1;
+
+impl Engraver<'_> {
+    /// Each note's `col_shift`: how far right of its column it goes, clear
+    /// of the other voices' notes at the same time on its staff.
+    pub(super) fn note_collisions(&mut self) {
+        let mut groups: std::collections::BTreeMap<(usize, Frac), Vec<usize>> = Default::default();
+        for (i, n) in self.notes.iter().enumerate() {
+            if !n.rest && !n.whole_bar && !n.heads.is_empty() {
+                groups.entry((n.part, n.start)).or_default().push(i);
+            }
+        }
+        for (_, g) in groups {
+            if g.len() < 2 {
+                continue;
+            }
+            // The clash groups: up-stem and down-stem columns, by voice.
+            let mut by_dir = [Vec::new(), Vec::new()]; // [up, down]
+            for &i in &g {
+                by_dir[if self.notes[i].stem_up { 0 } else { 1 }].push(i);
+            }
+            for d in &mut by_dir {
+                d.sort_by_key(|&i| self.notes[i].voice);
+                d.dedup_by_key(|i| self.notes[*i].voice);
+            }
+            let [up, down] = &by_dir;
+            let inner = if !up.is_empty() && !down.is_empty() { self.meshing(up[0], down[0]) } else { 0.0 };
+            // (Each column's head positions, widened by one either side.)
+            let extent = |i: usize| {
+                let n = &self.notes[i];
+                let lo = n.heads.iter().map(|h| h.pos).min().unwrap_or(0);
+                let hi = n.heads.iter().map(|h| h.pos).max().unwrap_or(0);
+                (lo - 1, hi + 1)
+            };
+            let union = |list: &[usize]| list.iter().map(|&i| extent(i)).fold((i32::MAX, i32::MIN), |a, b| (a.0.min(b.0), a.1.max(b.1)));
+            let mut amounts: Vec<(usize, f32)> = Vec::new();
+            for (k, (list, sign)) in [(up, 1.0f32), (down, -1.0f32)].into_iter().enumerate() {
+                let other = if k == 0 { down } else { up };
+                let mut offset = inner;
+                for (j, &i) in list.iter().enumerate() {
+                    if j > 0 {
+                        // Further voices of a direction: clear the one before
+                        // (no `horizontal-shift` set by hand here).
+                        let (e, prev) = (extent(i), extent(list[j - 1]));
+                        let d = sign as i32;
+                        let side = |e: (i32, i32), dir: i32| if dir > 0 { e.1 } else { e.0 };
+                        if e.1 > prev.0 && e.0 < prev.1 {
+                            offset += 1.0;
+                        } else if d * side(e, -d) >= d * side(prev, d) {
+                            offset += if self.notes[list[j - 1]].has_stem() { 1.0 } else { 0.5 };
+                        } else if self.notes[i].has_stem() {
+                            offset += 0.5;
+                        }
+                        if !other.is_empty() {
+                            let ou = union(other);
+                            if d * side(e, -d) < d * side(ou, -d * -1) {
+                                offset = offset.max(0.5);
+                            }
+                            let o0 = extent(other[0]);
+                            if e.1 > o0.0 && e.0 < o0.1 {
+                                offset = offset.max(1.0);
+                            }
+                        }
+                    }
+                    amounts.push((i, sign * offset));
+                }
+            }
+            // In heads' widths (the down-stem column's when there is one),
+            // the leftmost at the column.
+            let wid = down.first().or(up.first()).map_or(HEAD_W, |&i| self.width(self.notes[i].head_glyph()));
+            let left_most = amounts.iter().map(|a| a.1 * wid).fold(0.0f32, f32::min);
+            for (i, a) in amounts {
+                self.notes[i].col_shift = a * wid - left_most;
+            }
+        }
+    }
+
+    /// `check_meshing_chords`: how far the up-stem column moves right of
+    /// the down-stem one, in head widths (negative: the down-stem one moves
+    /// right); 0 when their heads merge or do not meet.
+    fn meshing(&self, up: usize, down: usize) -> f32 {
+        let (nu, nd) = (&self.notes[up], &self.notes[down]);
+        let positions = |n: &Note, filtered: bool| {
+            // Filtered: without the heads set off to the stem's other side.
+            let mut v: Vec<i32> = n.heads.iter().filter(|h| !filtered || h.shift.abs() < 1e-3).map(|h| h.pos).collect();
+            v.sort();
+            v
+        };
+        let (ups, dps) = (positions(nu, false), positions(nd, false));
+        let t = COLLISION_THRESHOLD;
+        if ups.is_empty() || dps.is_empty() || ups[0] > dps[dps.len() - 1] + t {
+            return 0.0;
+        }
+        let last = |v: &Vec<i32>| v[v.len() - 1];
+        let mut touch = ups[0] >= last(&dps) && (dps.len() < 2 || ups[0] > dps[dps.len() - 2] + t) && (ups.len() < 2 || ups[1] > last(&dps) + t);
+        let (ups, dps) = (positions(nu, true), positions(nd, true));
+        let mut merge = !ups.is_empty() && !dps.is_empty() && ups[0] >= dps[0] && last(&ups) >= last(&dps);
+        // (Duration logs: whole 0, half 1, quarter 2…)
+        let log = |n: &Note| match n.value.base {
+            0 => -1,
+            b => (b as f32).log2().round() as i32,
+        };
+        let (up_ball, down_ball) = (log(nu), log(nd));
+        // Whole notes (and longer) never merge; nor differently dotted or
+        // headed notes; nor a half note with a quarter.
+        if up_ball <= 0 || down_ball <= 0 || nu.value.dots != nd.value.dots || up_ball != down_ball || (up_ball.min(down_ball) == 1 && up_ball.max(down_ball) == 2) {
+            merge = false;
+        }
+        let (mut close_half, mut distant_half, mut full) = (false, false, false);
+        let (mut i, mut j) = (0, 0);
+        while i < ups.len() && j < dps.len() {
+            if ups[i] == dps[j] {
+                full = true;
+            } else if (ups[i] - dps[j]).abs() <= t {
+                merge = false;
+                if ups[i] > dps[j] {
+                    close_half = true;
+                } else {
+                    distant_half = true;
+                }
+            } else if (ups[i] > dps[0] && ups[i] < last(&dps)) || (dps[j] > ups[0] && dps[j] < last(&ups)) {
+                merge = false;
+            }
+            match ups[i].cmp(&dps[j]) {
+                std::cmp::Ordering::Less => i += 1,
+                std::cmp::Ordering::Greater => j += 1,
+                std::cmp::Ordering::Equal => {
+                    i += 1;
+                    j += 1;
+                }
+            }
+        }
+        full = full || (close_half && distant_half) || (distant_half && (up_ball <= 0 || down_ball <= 0));
+        // Up-stem usually goes right; touching chords align their stems;
+        // dotted heads go right (`prefer-dotted-right`).
+        let mut shift = 1.0f32;
+        let mut stem_to_stem = false;
+        let (up_dots, down_dots) = (nu.value.dots, nd.value.dots);
+        if (full || close_half || distant_half) && up_dots < down_dots {
+            shift = -1.0;
+            if !touch {
+                stem_to_stem = true;
+            }
+        } else if touch {
+            let on_line = ups[0] % 2 == 0;
+            if (full || !on_line) && up_dots > down_dots {
+                touch = false;
+            } else {
+                shift = -1.0;
+            }
+        }
+        if merge {
+            return 0.0;
+        }
+        shift *= if stem_to_stem {
+            0.65
+        } else if touch {
+            0.5
+        } else if close_half {
+            0.52
+        } else if full {
+            0.5
+        } else if distant_half {
+            0.4
+        } else if up_dots > 0 || down_dots > 0 {
+            0.1
+        } else {
+            0.17
+        };
+        // Scaled by the heads' extents on the sides that meet.
+        let (wu, wd) = (self.width(nu.head_glyph()), self.width(nd.head_glyph()));
+        if shift < 0.0 {
+            shift * wu / wd
+        } else {
+            shift * wd / wd
+        }
+    }
+}

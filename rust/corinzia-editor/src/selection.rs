@@ -126,6 +126,7 @@ impl Editor {
     // ---------------------------------------------------------- selection --
     pub fn select(&mut self, id: Option<Id>) {
         self.selection = id;
+        self.voice_picked = false;
         self.range = None;
         self.picked.clear();
         self.slur = None;

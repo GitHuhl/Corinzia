@@ -108,7 +108,7 @@ impl<'a> Engraver<'a> {
             left += GRACE_TO_MAIN - GRACE_GAP + self.grace_widths(n).iter().sum::<f32>();
         }
         let mut right = if n.rest { self.width(rest_glyph(n.value.base)) } else { spacing_head_width(n.head_glyph()).unwrap_or(HEAD_W) };
-        right += n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max);
+        right += n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max) + n.col_shift;
         if n.value.dots > 0 {
             right += 0.4 + n.value.dots as f32 * 0.5;
         }
@@ -130,7 +130,7 @@ impl<'a> Engraver<'a> {
                 }
                 let g = n.head_glyph();
                 let w = spacing_head_width(g).unwrap_or_else(|| self.width(g));
-                w + n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max)
+                w + n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max) + n.col_shift
             })
             .fold(0.0f32, f32::max)
     }
@@ -370,7 +370,7 @@ impl<'a> Engraver<'a> {
             self.ms[mi].squeeze = squeeze - bar_squeeze;
             for n in self.notes.iter_mut().filter(|n| n.measure == mi) {
                 let j = cols.iter().position(|&t| t == n.start).unwrap_or(0);
-                n.x = xs[j];
+                n.x = xs[j] + n.col_shift;
             }
             for (j, &t) in cols.iter().enumerate() {
                 self.out.columns.push(Column { quarter: (t.num as f64 / t.den as f64) * 4.0, x: xs[j], system: 0 });

@@ -47,6 +47,10 @@ pub enum Action {
     Hairpin { crescendo: bool },
     Repeat,
     CaretBy(i64),
+    /// Note input: the caret to the previous/next bar's start (Ctrl+arrows).
+    CaretBar(i64),
+    /// Note input: the caret to the start or end of its bar (Home, End).
+    CaretBarEdge { end: bool },
     CaretStaff(i64),
     /// Select the previous/next note or rest (`bar`: the next bar's first).
     Step { dir: i64, bar: bool },
@@ -173,7 +177,9 @@ pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
             // Input mode moves the caret; otherwise the arrows walk notes.
             (Named::ArrowLeft | Named::ArrowRight, _, false) => {
                 let dir = if *n == Named::ArrowLeft { -1 } else { 1 };
-                if input_mode {
+                if input_mode && ctrl {
+                    CaretBar(dir)
+                } else if input_mode {
                     CaretBy(dir)
                 } else if shift {
                     Extend(dir)
@@ -186,6 +192,8 @@ pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
             (Named::ArrowRight, false, true) => Nudge(1),
             (Named::PageUp, true, _) => MovementStep(-1),
             (Named::PageDown, true, _) => MovementStep(1),
+            (Named::Home, ..) if input_mode => CaretBarEdge { end: false },
+            (Named::End, ..) if input_mode => CaretBarEdge { end: true },
             (Named::Home, ..) if !input_mode => Edge { last: false },
             (Named::End, ..) if !input_mode => Edge { last: true },
             (Named::ArrowUp, _, true) => if input_mode { CaretStaff(-1) } else { Staff(-1) },
@@ -341,6 +349,8 @@ mod tests {
         assert_eq!(map(&Key::Named(Named::ArrowLeft), Modifiers::CTRL, false), Some(Action::Step { dir: -1, bar: true }));
         assert_eq!(map(&Key::Named(Named::ArrowRight), Modifiers::SHIFT, false), Some(Action::Extend(1)));
         assert_eq!(map(&Key::Named(Named::ArrowRight), none, true), Some(Action::CaretBy(1)));
+        assert_eq!(map(&Key::Named(Named::ArrowLeft), Modifiers::CTRL, true), Some(Action::CaretBar(-1)));
+        assert_eq!(map(&Key::Named(Named::Home), none, true), Some(Action::CaretBarEdge { end: false }));
         assert_eq!(map(&Key::Named(Named::End), none, false), Some(Action::Edge { last: true }));
         assert_eq!(map(&Key::Named(Named::ArrowUp), Modifiers::CTRL, false), Some(Action::Transpose(7)));
         assert_eq!(map(&Key::Named(Named::Backspace), Modifiers::CTRL | Modifiers::SHIFT, false), Some(Action::DeleteBars));

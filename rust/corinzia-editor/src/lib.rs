@@ -76,6 +76,9 @@ pub struct Editor {
     pub accidental: Option<i8>,
     pub chord_mode: bool,
     pub voice: u8,
+    /// A voice picked (the voice buttons, V) since the last selection:
+    /// note input then starts in it, not in the selected note's voice.
+    pub voice_picked: bool,
     /// The verse lyrics are typed into.
     pub lyric_verse: u8,
     pub caret_lane: usize,
@@ -338,6 +341,7 @@ impl Editor {
             accidental: None,
             chord_mode: false,
             voice: 1,
+            voice_picked: false,
             lyric_verse: 1,
             caret_lane: 0,
             caret: Frac::ZERO,
