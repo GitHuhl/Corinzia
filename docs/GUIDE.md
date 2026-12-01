@@ -532,9 +532,11 @@ the output), automation playback and saving plugin settings.
   desktop has no file-dialog portal, Corinzia's own file browser opens
   instead (`CORINZIA_FILE_DIALOG=builtin` always uses it). Export writes
   a vector PDF straight from the engraver, MIDI and MusicXML 4.0, and
-  audio: the movement as it plays, mixed to a 24-bit WAV (rendered offline
-  by its own plugin instances, with the reverb tail; Escape stops it;
-  `--export out.wav` works headless too). When it is written, the status
+  audio: the movement as it plays, mixed to a 24-bit WAV, a WavPack file
+  (the same 24-bit samples, losslessly compressed: about half the size) or
+  an MP3 (320 kbps, lossy: the smallest, for sharing). It is rendered
+  offline by its own plugin instances, with the reverb tail; Escape stops
+  it; `--export out.wav` (or `.wv`, `.mp3`) works headless too. When it is written, the status
   bar gives its integrated loudness (LUFS) and true peak (dBTP), measured
   as EBU R128 does. "Audio stems" writes each track on its own (through
   its effects, the buses and the master) beside the name chosen: "Take -

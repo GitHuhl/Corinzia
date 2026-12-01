@@ -33,17 +33,27 @@ pub enum Format {
     /// The movement as it plays: a stereo WAV file (rendered offline, by
     /// the app, not `export`).
     Audio,
+    /// The same, as WavPack: lossless, compressed (a `.wv` file).
+    AudioWavPack,
+    /// The same, as MP3: lossy, the smallest (320 kbps).
+    AudioMp3,
     /// Each track on its own (through its effects, the buses and the
     /// master), a WAV file each beside the name chosen.
     Stems,
 }
 impl Format {
+    /// Rendered as sound (by the app's bounce).
+    pub fn is_audio(self) -> bool {
+        matches!(self, Format::Audio | Format::AudioWavPack | Format::AudioMp3)
+    }
     pub fn extension(self) -> &'static str {
         match self {
             Format::Pdf | Format::Parts => "pdf",
             Format::Midi => "mid",
             Format::MusicXml => "musicxml",
             Format::Audio | Format::Stems => "wav",
+            Format::AudioWavPack => "wv",
+            Format::AudioMp3 => "mp3",
         }
     }
     pub fn label(self) -> &'static str {
@@ -53,6 +63,8 @@ impl Format {
             Format::Midi => "MIDI file",
             Format::MusicXml => "MusicXML",
             Format::Audio => "Audio (WAV)",
+            Format::AudioWavPack => "Audio (WavPack)",
+            Format::AudioMp3 => "Audio (MP3)",
             Format::Stems => "Audio stems (WAV)",
         }
     }
@@ -79,7 +91,7 @@ pub fn export(project: &Project, movement: usize, format: Format, transposed: bo
         }
         Format::Midi => corinzia_perform::midi(project, m),
         Format::MusicXml => corinzia_perform::musicxml(project, m).map(String::into_bytes),
-        Format::Audio | Format::Stems => Err("Audio is rendered by the app's bounce".into()),
+        Format::Audio | Format::AudioWavPack | Format::AudioMp3 | Format::Stems => Err("Audio is rendered by the app's bounce".into()),
     }
 }
 
@@ -98,6 +110,8 @@ pub fn format_of(path: &std::path::Path) -> Option<Format> {
         Some("mid" | "midi") => Some(Format::Midi),
         Some("musicxml" | "xml") => Some(Format::MusicXml),
         Some("wav") => Some(Format::Audio),
+        Some("wv") => Some(Format::AudioWavPack),
+        Some("mp3") => Some(Format::AudioMp3),
         _ => None,
     }
 }

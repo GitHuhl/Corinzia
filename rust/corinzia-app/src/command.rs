@@ -409,9 +409,9 @@ impl App {
             }
             "export" => {
                 let path = PathBuf::from(text());
-                let format = files::format_of(&path).ok_or("export: a .pdf, .mid, .musicxml or .wav file")?;
-                if format == files::Format::Audio {
-                    return Err("export: audio is rendered with --export file.wav".into());
+                let format = files::format_of(&path).ok_or("export: a .pdf, .mid, .musicxml, .wav, .wv or .mp3 file")?;
+                if format.is_audio() {
+                    return Err("export: audio is rendered with --export file.wav (or .wv, .mp3)".into());
                 }
                 self.export_to(format, path);
                 if !self.editor.status.starts_with("Exported") {

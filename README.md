@@ -184,7 +184,8 @@ hand out.
 Switch to the Mix tab and your score becomes a session. Each player is a
 track with Corinzia's own instrument or a plugin of yours, with effects,
 sends, buses and automation. Drop in recordings, shape how notes are played
-in the piano roll, and export the whole thing as a finished WAV.
+in the piano roll, and export the whole thing as a finished WAV, WavPack or
+MP3 file.
 
 ![The Mix tab: the arrange view and the mixer](docs/screenshots/mix.png)
 
@@ -211,7 +212,8 @@ in the piano roll, and export the whole thing as a finished WAV.
   the orchestra plays along with the take.
 ![A loop stretched onto the score's beat, its stretch markers on the grid](docs/screenshots/stretch.png)
 
-* **Finished files:** export the mix or one stem per track, with the
+* **Finished files:** export the mix as WAV, as WavPack (lossless, about
+  half the size) or as MP3 (to share), or one stem per track, with the
   loudness (LUFS) and true peak measured as broadcast standards do.
 
 ## It plays along with you
@@ -260,8 +262,8 @@ read, edit and export your scores for you.
 ## Plays well with others
 
 Open and save MusicXML, including compressed `.mxl`, to move scores to
-and from other notation programs. Export PDF (score and parts), MIDI and
-WAV.
+and from other notation programs. Export PDF (score and parts), MIDI, and
+audio as WAV, WavPack or MP3.
 
 ## Download
 
@@ -305,3 +307,34 @@ tunes and poems) and public-domain works (Beethoven, Handel, Stephen
 Foster) from the music21 corpus. The built-in instruments'
 tone colours were measured from the University of Iowa Musical Instrument
 Samples.*
+
+## Fonts, licences and trademarks
+
+The music and text fonts built into Corinzia are free fonts, each shipped
+unmodified with its licence beside it in [`assets/fonts`](assets/fonts):
+Bravura, Petaluma and Academico (Steinberg), Leland and Edwin (MuseScore),
+Gootville, MuseJazz, Emmentaler (GNU LilyPond), GNU FreeFont's FreeSerif and
+FreeSans, Campania, and MakeMusic's Finale Maestro, Finale Broadway, Finale
+Jazz and Finale Ash with their text fonts. The MakeMusic fonts are used
+under the SIL Open Font License 1.1, as MakeMusic released them on its
+[Fonts and Licensing Information](https://makemusic.zendesk.com/hc/en-us/articles/1500013053461-MakeMusic-Fonts-and-Licensing-Information)
+page; their licence and Reserved Font Names are in
+[`assets/fonts/finale/OFL.txt`](assets/fonts/finale/OFL.txt) and
+[`assets/fonts/text/finale/OFL.txt`](assets/fonts/text/finale/OFL.txt).
+Other code and libraries Corinzia builds on are listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Corinzia is an independent project. It is not affiliated with, sponsored
+or endorsed by any of the companies or projects named here, and names them
+only to say what it works with or includes. Finale and MakeMusic are
+trademarks of MakeMusic, Inc. MuseScore is a trademark of MuseScore BVBA.
+VST is a trademark of Steinberg Media Technologies GmbH, registered in
+Europe and other countries. Linux is the registered trademark of Linus
+Torvalds in the U.S. and other countries. Windows is a trademark of the
+Microsoft group of companies. Ubuntu is a registered trademark of
+Canonical Ltd. Debian is a registered trademark of Software in the Public
+Interest, Inc. Fedora is a trademark of Red Hat, Inc. All other product
+names, font names (including Reserved Font Names under the SIL Open Font
+License), logos and trademarks, including those of CLAP, WavPack, MP3,
+PipeWire, AppImage and the University of Iowa, belong to their respective
+owners.

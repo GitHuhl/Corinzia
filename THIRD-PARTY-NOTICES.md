@@ -21,6 +21,23 @@ listed here, and say so in the files that contain them.
 | `rust/corinzia-layout/src/layout/dynamics.rs` (dynamics' and hairpins' padding and alignment; hairpin ends) | GNU LilyPond, `lily/hairpin.cc`, `lily/side-position-interface.cc`, `scm/define-grobs.scm` | GPL-3.0-or-later |
 | `rust/corinzia-layout/src/layout/pages.rs` (vertical spacing and page breaking in `layout_pages`) | GNU LilyPond, `ly/paper-defaults-init.ly` | GPL-3.0-or-later |
 
+## Libraries built into Corinzia
+
+Besides the code adapted above, Corinzia is built with libraries that
+keep their own licences. Two of them write its compressed audio:
+
+- **LAME** (the MP3 encoder, through the `mp3lame-encoder` and
+  `mp3lame-sys` crates, built from LAME's source): GNU Lesser General
+  Public License, version 3 (https://lame.sourceforge.io). Corinzia's
+  source is public, so it can be rebuilt with another version of LAME, as
+  the LGPL asks.
+- **wavicle** (the WavPack encoder, https://github.com/mark-ik/wavicle):
+  MIT or Apache-2.0. It follows the WavPack format and reference code by
+  David Bryant (BSD-3-Clause).
+
+The singing voice, CHIMERA, and its dictionaries are listed with their
+licences in `assets/chimera/` and `docs/CHIMERA.md`.
+
 ## GNU LilyPond
 
 Copyright (C) 1996–2026 Han-Wen Nienhuys, Jan Nieuwenhuizen and the

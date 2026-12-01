@@ -1,7 +1,7 @@
 //! Corinzia: a music notation editor and CLAP DAW (iced).
 //!
 //! `corinzia [file.project] [--view page|panorama] [--keys "n c d"]
-//! [--screenshot out.png] [--size 1920x1080] [--export out.pdf|mid|musicxml] [--part N] [--chant N]`
+//! [--screenshot out.png] [--size 1920x1080] [--export out.pdf|mid|musicxml|wav|wv|mp3] [--part N] [--chant N] [--demo N]`
 //! (in `--keys`, `type:TEXT` and `enter` fill and submit an open popover)
 //!
 //! The score is engraved by the native engraver (corinzia-layout) and drawn
@@ -123,10 +123,10 @@ fn main() -> iced::Result {
             std::process::exit(1);
         }
         let Some(format) = files::format_of(&out) else {
-            eprintln!("--export: use a .pdf, .mid, .musicxml or .wav file name");
+            eprintln!("--export: use a .pdf, .mid, .musicxml, .wav, .wv (WavPack) or .mp3 file name");
             std::process::exit(2);
         };
-        if format == files::Format::Audio {
+        if format.is_audio() {
             let folder = app.doc.path.as_deref().and_then(|p| p.parent());
             let done = corinzia_audio::bounce::Bounce::new(&app.editor.project, app.editor.movement, app.playback.sample_rate, 1024, folder, out.clone()).and_then(|mut b| {
                 for w in &b.warnings {

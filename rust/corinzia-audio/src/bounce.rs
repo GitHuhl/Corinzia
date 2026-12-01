@@ -71,15 +71,61 @@ impl Bounce {
         self.left.len() as f32 / self.total.max(1) as f32
     }
 
-    /// Writes the file (24-bit PCM, stereo).
+    /// Writes the file, as its name says: `.wv` WavPack (24-bit, lossless,
+    /// smaller), `.mp3` MP3 (320 kbps, lossy, smallest), else WAV (24-bit).
     pub fn finish(self) -> Result<Summary, String> {
         let peak = self.left.iter().chain(&self.right).fold(0.0f32, |m, v| m.max(v.abs()));
         let clipped = self.left.iter().chain(&self.right).filter(|v| v.abs() > 1.0).count();
-        let bytes = wav_24(&self.left, &self.right, self.sample_rate as u32);
+        let ext = self.path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        let rate = self.sample_rate as u32;
+        let bytes = match ext.as_str() {
+            "wv" => wavpack_24(&self.left, &self.right, rate)?,
+            "mp3" => mp3_320(&self.left, &self.right, rate)?,
+            _ => wav_24(&self.left, &self.right, rate),
+        };
         std::fs::write(&self.path, bytes).map_err(|e| format!("{}: {e}", self.path.display()))?;
         let l = crate::loudness::measure(&self.left, &self.right, self.sample_rate);
         Ok(Summary { seconds: self.left.len() as f64 / self.sample_rate, peak_db: 20.0 * (peak.max(1e-9) as f64).log10(), clipped, lufs: l.integrated, true_peak_db: l.true_peak })
     }
+}
+
+/// A sample as 24 bits (clipped to full scale): the same in WAV and WavPack.
+fn to_24(v: f32) -> i32 {
+    (v.clamp(-1.0, 1.0) as f64 * 8_388_607.0).round() as i32
+}
+
+/// A stereo WavPack file of 24-bit samples (clipped to full scale):
+/// lossless, the same samples as [`wav_24`]'s, in less room.
+pub fn wavpack_24(left: &[f32], right: &[f32], rate: u32) -> Result<Vec<u8>, String> {
+    let frames = left.len().min(right.len());
+    let samples: Vec<i32> = (0..frames).flat_map(|i| [to_24(left[i]), to_24(right[i])]).collect();
+    wavicle::encode_int(wavicle::EncodeParams { channels: 2, sample_rate: rate, bits_per_sample: 24 }, &samples).map_err(|e| format!("WavPack: {e:?}"))
+}
+
+/// A stereo MP3 file at 320 kbps (LAME's high quality setting): lossy, the
+/// smallest, for sharing.
+pub fn mp3_320(left: &[f32], right: &[f32], rate: u32) -> Result<Vec<u8>, String> {
+    use mp3lame_encoder::{Bitrate, Builder, DualPcm, FlushNoGap, Quality};
+    let fail = |e: &dyn std::fmt::Debug| format!("MP3: {e:?}");
+    let mut b = Builder::new().ok_or("MP3: the encoder could not start")?;
+    b.set_num_channels(2).map_err(|e| fail(&e))?;
+    b.set_sample_rate(rate).map_err(|e| fail(&e))?;
+    b.set_brate(Bitrate::Kbps320).map_err(|e| fail(&e))?;
+    b.set_quality(Quality::NearBest).map_err(|e| fail(&e))?;
+    let mut enc = b.build().map_err(|e| fail(&e))?;
+    let frames = left.len().min(right.len());
+    // (Clipped to full scale, as the other files are.)
+    let clip = |s: &[f32]| s.iter().map(|v| v.clamp(-1.0, 1.0)).collect::<Vec<f32>>();
+    let (l, r) = (clip(&left[..frames]), clip(&right[..frames]));
+    let mut out = Vec::with_capacity(frames / 4);
+    // (The encoder writes into the room reserved: as much as LAME may need.)
+    for (a, b) in l.chunks(8192).zip(r.chunks(8192)) {
+        out.reserve(mp3lame_encoder::max_required_buffer_size(a.len()));
+        enc.encode_to_vec(DualPcm { left: a, right: b }, &mut out).map_err(|e| fail(&e))?;
+    }
+    out.reserve(7200);
+    enc.flush_to_vec::<FlushNoGap>(&mut out).map_err(|e| fail(&e))?;
+    Ok(out)
 }
 
 /// A stereo WAV file of 24-bit samples (clipped to full scale).
@@ -99,10 +145,56 @@ pub fn wav_24(left: &[f32], right: &[f32], rate: u32) -> Vec<u8> {
     b.extend_from_slice(&24u16.to_le_bytes());
     b.extend_from_slice(b"data");
     b.extend_from_slice(&data.to_le_bytes());
-    let sample = |v: f32| ((v.clamp(-1.0, 1.0) as f64 * 8_388_607.0).round() as i32).to_le_bytes();
+    let sample = |v: f32| to_24(v).to_le_bytes();
     for i in 0..frames {
         b.extend_from_slice(&sample(left[i])[..3]);
         b.extend_from_slice(&sample(right[i])[..3]);
     }
     b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A second of a chord, and its 24-bit samples.
+    fn sound() -> (Vec<f32>, Vec<f32>) {
+        let sr = 48_000.0;
+        let l = (0..48_000).map(|k| 0.4 * (std::f64::consts::TAU * 220.0 * k as f64 / sr).sin() as f32).collect();
+        let r = (0..48_000).map(|k| 0.3 * (std::f64::consts::TAU * 330.0 * k as f64 / sr).sin() as f32).collect();
+        (l, r)
+    }
+
+    #[test]
+    fn wavpack_is_lossless_and_smaller_than_wav() {
+        let (l, r) = sound();
+        let wv = wavpack_24(&l, &r, 48_000).unwrap();
+        let wav = wav_24(&l, &r, 48_000);
+        assert!(wv.starts_with(b"wvpk"));
+        assert!(wv.len() < wav.len() * 3 / 4, "{} vs {}", wv.len(), wav.len());
+        let d = wavicle::decode_stream(&wv).unwrap();
+        assert_eq!((d.channels, d.sample_rate, d.bits_per_sample), (2, 48_000, 24));
+        let want: Vec<i32> = (0..l.len()).flat_map(|i| [to_24(l[i]), to_24(r[i])]).collect();
+        assert_eq!(d.samples, want, "the WAV's samples, exactly");
+    }
+
+    #[test]
+    fn mp3_is_a_small_valid_stream() {
+        let (l, r) = sound();
+        let mp3 = mp3_320(&l, &r, 48_000).unwrap();
+        // MPEG-1 Layer III frames: a sync word; 320 kbps ≈ 40 kB a second.
+        let sync = mp3.windows(2).position(|w| w[0] == 0xFF && w[1] & 0xE0 == 0xE0).unwrap();
+        assert_eq!(mp3[sync + 1] & 0x1E, 0x1A, "MPEG-1 layer III");
+        assert!((35_000..50_000).contains(&mp3.len()), "{} bytes", mp3.len());
+        // It reads back as the same sound: as long, as loud.
+        let path = std::env::temp_dir().join(format!("corinzia-mp3-{}.mp3", std::process::id()));
+        std::fs::write(&path, &mp3).unwrap();
+        let (ch, rate) = crate::media::decode(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!((ch.len(), rate), (2, 48_000));
+        assert!((ch[0].len() as i64 - 48_000).abs() < 2_400, "{} frames", ch[0].len());
+        let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+        let (want, got) = (rms(&l), rms(&ch[0][4_800..43_200]));
+        assert!((got / want - 1.0).abs() < 0.05, "{got} vs {want}");
+    }
 }

@@ -18,6 +18,11 @@ corinzia-perform.workspace = true
 corinzia-ensemble.workspace = true
 corinzia-sing.workspace = true
 rubato = "0.16"
+# WavPack (lossless, compressed) audio export: pure Rust, MIT/Apache-2.0.
+# (0.2 needs a newer Rust than ours.)
+# MP3 (lossy) audio export: LAME, built from its source (LGPL).
+mp3lame-encoder = "0.3"
+wavicle = { version = "=0.1.0", features = ["encode"] }
 rustfft = "6.4"
 symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "flac", "mp3", "vorbis", "ogg"] }
 

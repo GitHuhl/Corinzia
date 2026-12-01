@@ -86,6 +86,28 @@ fn audio_is_exported_over_several_frames_and_can_be_stopped() {
 }
 
 #[test]
+fn audio_exports_as_wavpack_and_mp3_by_the_format_chosen() {
+    let dir = std::env::temp_dir().join(format!("corinzia-app-compressed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut a = app(View::Page);
+    for (format, ext, magic) in [(files::Format::AudioWavPack, "wv", &b"wvpk"[..]), (files::Format::AudioMp3, "mp3", &b""[..])] {
+        // A name without an extension gets the format's.
+        let _ = a.update(Message::ExportTo(format, Some(dir.join("mix"))));
+        while a.exports.bounce.is_some() {
+            let _ = a.update(Message::Frame);
+        }
+        assert!(a.editor.status.starts_with("Exported"), "{}", a.editor.status);
+        let bytes = std::fs::read(dir.join(format!("mix.{ext}"))).unwrap();
+        assert!(bytes.starts_with(magic) && bytes.len() > 1000, "{ext}: {} bytes", bytes.len());
+    }
+    let (wv, mp3) = (std::fs::metadata(dir.join("mix.wv")).unwrap().len(), std::fs::metadata(dir.join("mix.mp3")).unwrap().len());
+    assert!(mp3 < wv, "MP3 the smallest: {mp3} vs {wv}");
+    assert_eq!(files::format_of(std::path::Path::new("x.WV")), Some(files::Format::AudioWavPack));
+    assert_eq!(files::format_of(std::path::Path::new("x.mp3")), Some(files::Format::AudioMp3));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn each_track_exports_as_a_stem_of_its_own() {
     let dir = std::env::temp_dir().join(format!("corinzia-app-stems-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
