@@ -1783,3 +1783,56 @@ fn fermatas_and_other_marks_centre_on_every_fonts_heads() {
         }
     }
 }
+
+/// A syllable: its text, left and right.
+type Syllable = (String, f32, f32);
+
+/// The syllables of one verse in a line of a page, left to right.
+fn verse_lines(p: &corinzia_layout::DisplayList) -> Vec<Vec<Syllable>> {
+    let mut rows: Vec<(f32, Vec<Syllable>)> = Vec::new();
+    for i in &p.items {
+        if let Item::Text { text, at, size, anchor: 1, .. } = i {
+            if (*size - 2.0).abs() > 1e-3 || text == "-" {
+                continue;
+            }
+            let w = corinzia_layout::display::text_width(text, *size, false);
+            let row = match rows.iter_mut().find(|r| (r.0 - at.y).abs() < 1e-3) {
+                Some(r) => &mut r.1,
+                None => {
+                    rows.push((at.y, Vec::new()));
+                    &mut rows.last_mut().unwrap().1
+                }
+            };
+            row.push((text.clone(), at.x - w / 2.0, at.x + w / 2.0));
+        }
+    }
+    rows.into_iter()
+        .map(|(_, mut r)| {
+            r.sort_by(|a, b| a.1.total_cmp(&b.1));
+            r
+        })
+        .collect()
+}
+
+#[test]
+fn lyrics_keep_apart_in_full_systems() {
+    use corinzia_layout::{layout_pages, PageSpec};
+    // A song with wordy syllables on short notes, many bars: the breaker
+    // fills each system, and justifying must not squeeze words together.
+    let bar = "b'2\\ly=leaves a'4\\ly=hang | g'4\\ly=trem- a'4\\ly=bling, b'4\\ly=The | d''2\\ly=wind c''4\\ly=is | b'4\\ly=pass- a'4\\ly=ing g'4\\ly=through.";
+    let song = std::iter::repeat_n(bar, 6).collect::<Vec<_>>().join(" | ");
+    let s = score(&[("treble", &[song.as_str()])], (3, 4), 1);
+    let pages = layout_pages(&s, &Options::default(), &PageSpec::default());
+    let mut checked = 0;
+    for (k, p) in pages.iter().enumerate() {
+        preview(&format!("lyrics_full_systems{}", k + 1), p);
+        for row in verse_lines(p) {
+            for w in row.windows(2) {
+                let ((a, _, ar), (b, bl, _)) = (&w[0], &w[1]);
+                assert!(bl - ar >= 0.85, "\"{a}\" and \"{b}\" too close: {:.2}", bl - ar);
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 50, "{checked} gaps");
+}

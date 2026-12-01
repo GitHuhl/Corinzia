@@ -208,8 +208,46 @@ pub fn phrases(notes: &[Note]) -> Vec<std::ops::Range<usize>> {
 /// Renders (or finds, rendered before) every phrase of a line. `voices`
 /// singers sing it (a section: each a little apart in pitch and time).
 pub fn sing_line(notes: &[Note], body: Body, voices: u8, sample_rate: f64) -> Vec<Sung> {
+    if let Some(kept) = sung_line(notes, body, voices, sample_rate) {
+        return kept;
+    }
+    let out = sing_phrases(notes, body, voices, sample_rate);
+    let mut lines = LINES.lock().unwrap_or_else(|e| e.into_inner());
+    lines.retain(|(k, _)| *k != line_key(notes, body, voices, sample_rate));
+    lines.push((line_key(notes, body, voices, sample_rate), out.clone()));
+    // The lines of the last few scores.
+    if lines.len() > 256 {
+        lines.remove(0);
+    }
+    out
+}
+
+/// A line sung before, as it was (none: not yet): looked up by the notes
+/// and words as given, so neither the dictionaries nor any rendering is
+/// needed (a playback plan built on the interface's thread asks this).
+pub fn sung_line(notes: &[Note], body: Body, voices: u8, sample_rate: f64) -> Option<Vec<Sung>> {
+    let key = line_key(notes, body, voices, sample_rate);
+    LINES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone())
+}
+
+/// Lines sung (by `line_key`), oldest first.
+static LINES: Mutex<Vec<(u64, Vec<Sung>)>> = Mutex::new(Vec::new());
+
+fn line_key(notes: &[Note], body: Body, voices: u8, sample_rate: f64) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (body, voices, sample_rate.to_bits()).hash(&mut h);
+    for n in notes {
+        (n.on.to_bits(), n.off.to_bits(), n.key.to_bits(), n.velocity.to_bits(), n.lyric.as_ref().map(|w| (&w.text, w.hyphen))).hash(&mut h);
+    }
+    h.finish()
+}
+
+/// Every phrase of a line, each rendered or found kept.
+fn sing_phrases(notes: &[Note], body: Body, voices: u8, sample_rate: f64) -> Vec<Sung> {
     let syl = syllables(notes);
-    let mut out = Vec::new();
+    // Each phrase of each singer: (its notes, syllables, start, gain,
+    // detune, singer), rendered side by side on the computer's cores.
+    let mut tasks = Vec::new();
     for r in phrases(notes) {
         let ns = &notes[r.clone()];
         let ss = &syl[r];
@@ -221,11 +259,26 @@ pub fn sing_line(notes: &[Note], body: Body, voices: u8, sample_rate: f64) -> Ve
         for v in 0..voices.max(1) {
             // The second singer of a section a few cents flat and a little late.
             let (cents, late) = [(0.0, 0.0), (-0.07, 0.018), (0.06, -0.012), (-0.04, 0.03)][v as usize % 4];
-            let start = ns[0].on + late - LEAD;
-            out.push(Sung { start, gain, samples: phrase(ns, ss, body, cents, v, sample_rate) });
+            tasks.push((ns, ss, ns[0].on + late - LEAD, gain, cents, v));
         }
     }
-    out
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let mut out: Vec<Option<Sung>> = vec![None; tasks.len()];
+    std::thread::scope(|scope| {
+        // Task k on worker k mod cores (phrases of a line are alike in length).
+        let workers: Vec<_> = (0..cores.min(tasks.len()))
+            .map(|w| {
+                let tasks = &tasks;
+                scope.spawn(move || tasks.iter().enumerate().skip(w).step_by(cores).map(|(k, &(ns, ss, start, gain, cents, v))| (k, Sung { start, gain, samples: phrase(ns, ss, body, cents, v, sample_rate) })).collect::<Vec<_>>())
+            })
+            .collect();
+        for w in workers {
+            for (k, sung) in w.join().unwrap_or_default() {
+                out[k] = Some(sung);
+            }
+        }
+    });
+    out.into_iter().flatten().collect()
 }
 
 /// Phrases sung, by their inputs' hash, and the order they came in.

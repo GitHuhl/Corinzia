@@ -104,6 +104,7 @@ pub fn new_project(title: &str, instruments: &str, bars: i64) -> Result<Project,
     let refs: Vec<(&str, &str, &str, Interval)> = list.iter().map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str(), transposition_of(a))).collect();
     let mut p = blank_with(title, &refs, bars);
     p.phrasing = true; // new scores play phrased; older ones as they were
+    p.settle_basses(None);
     Ok(p)
 }
 
@@ -168,6 +169,15 @@ pub fn blank_with(title: &str, instruments: &[(&str, &str, &str, Interval)], bar
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn basses_are_singers_in_a_choir_and_double_basses_in_a_band() {
+        let kinds = |list: &str| super::new_project("T", list, 4).unwrap().instruments.iter().map(|i| i.kind.map(|k| k.id).unwrap_or("?")).collect::<Vec<_>>();
+        assert_eq!(kinds("Sopranos, Altos, Tenors, Basses"), ["soprano", "alto", "tenor", "bass-voice"]);
+        assert_eq!(kinds("Piano, Bass, Drum set"), ["piano", "double-bass", "drum-set"]);
+        assert_eq!(kinds("Violins, Violas, Cellos, Basses"), ["violin", "viola", "cello", "double-bass"]);
+        assert_eq!(kinds("Soprano, Alto, Tenor, Bass, Violin, Viola, Cello, Basses"), ["soprano", "alto", "tenor", "bass-voice", "violin", "viola", "cello", "double-bass"]);
+    }
+
     use super::*;
 
     #[test]

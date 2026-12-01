@@ -280,6 +280,48 @@ pub fn section_of(name: &str) -> Option<bool> {
     words.iter().any(|w| plural.contains(w)).then_some(true)
 }
 
+/// Whether a name may mean a bass singer or a double bass: "Bass",
+/// "Basses", "Bassi", "B.", "Bass 2", "Bass II" (a choir's and an
+/// orchestra's both). Names that say which ("Double bass", "Bass voice",
+/// "Contrabass", "Bass guitar") are not.
+pub fn ambiguous_bass(name: &str) -> bool {
+    let n = base(name).to_lowercase();
+    let mut words = n.split_whitespace();
+    let first = words.next().unwrap_or("").trim_end_matches('.');
+    // ("Bass I", "Bass II": a numeral after it says nothing.)
+    let rest_numerals = words.all(|w| ["i", "ii", "iii", "iv"].contains(&w));
+    rest_numerals && ["bass", "basses", "bassi", "basso", "b", "bs"].contains(&first)
+}
+
+/// What an ambiguous bass (see [`ambiguous_bass`]) is, from its company:
+/// the parts on either side of it (`before`, `after`: a tenor or another
+/// voice beside it, a singer; a cello or viola, a double bass), whether it
+/// has lyrics, and the rest of the score (`others`: voices without bowed
+/// strings, a singer; strings, a band's rhythm section or an orchestra
+/// without voices, a double bass). None when nothing says.
+pub fn bass_in_context(lyrics: bool, before: Option<&Kind>, after: Option<&Kind>, others: &[Option<&Kind>]) -> Option<&'static Kind> {
+    let voice = |k: Option<&Kind>| k.is_some_and(|k| k.family == Some(Family::Voices));
+    let strings = |k: Option<&Kind>| k.is_some_and(|k| k.section_strings && k.id != "double-bass");
+    if lyrics {
+        return kind("bass-voice");
+    }
+    for k in [before, after] {
+        if voice(k) {
+            return kind("bass-voice");
+        }
+        if strings(k) {
+            return kind("double-bass");
+        }
+    }
+    let (voices, bowed) = (others.iter().any(|k| voice(*k)), others.iter().any(|k| strings(*k)));
+    let band = others.iter().any(|k| k.is_some_and(|k| matches!(k.feel, Feel::Plucked | Feel::Percussion | Feel::Keyboard | Feel::Kit)));
+    match (voices, bowed || band) {
+        (true, false) => kind("bass-voice"),
+        (false, true) => kind("double-bass"),
+        _ => None,
+    }
+}
+
 /// The clef for an instrument the catalogue does not know, from its name.
 pub fn guess_clef(name: &str) -> &'static str {
     let n = name.to_lowercase();
@@ -382,5 +424,40 @@ mod tests {
         assert_eq!(id("Theremin"), None);
         assert_eq!(lookup("Clarinet in Eb"), None, "no transposition borrowed from a near name");
         assert_eq!((section_of("Violins"), section_of("Solo violin"), section_of("Violin I")), (Some(true), Some(false), None));
+    }
+}
+
+#[cfg(test)]
+mod bass_tests {
+    use super::*;
+
+    #[test]
+    fn bass_alone_is_ambiguous_named_basses_are_not() {
+        for n in ["Bass", "Basses", "B.", "Bass 2", "Bass II", "bassi"] {
+            assert!(ambiguous_bass(n), "{n}");
+        }
+        for n in ["Double bass", "Contrabass", "Bass voice", "Bass guitar", "Bass clarinet", "Bassoon", "Bass drum"] {
+            assert!(!ambiguous_bass(n), "{n}");
+        }
+    }
+
+    #[test]
+    fn a_bass_is_what_its_company_says() {
+        let k = |id: &str| kind(id);
+        let id = |r: Option<&Kind>| r.map(|k| k.id);
+        // SATB: the tenor beside it.
+        assert_eq!(id(bass_in_context(false, k("tenor"), None, &[k("soprano"), k("alto"), k("tenor")])), Some("bass-voice"));
+        // Strings: the cello beside it.
+        assert_eq!(id(bass_in_context(false, k("cello"), None, &[k("violin"), k("viola"), k("cello")])), Some("double-bass"));
+        // A jazz trio's bass.
+        assert_eq!(id(bass_in_context(false, k("piano"), k("drum-set"), &[k("piano"), k("drum-set")])), Some("double-bass"));
+        // Lyrics: a singer, whatever else.
+        assert_eq!(id(bass_in_context(true, k("cello"), None, &[k("cello")])), Some("bass-voice"));
+        // An oratorio: choir basses after the tenors, the orchestra's after the cellos.
+        let all = [k("soprano"), k("alto"), k("tenor"), k("violin"), k("viola"), k("cello")];
+        assert_eq!(id(bass_in_context(false, k("tenor"), k("violin"), &all)), Some("bass-voice"));
+        assert_eq!(id(bass_in_context(false, k("cello"), None, &all)), Some("double-bass"));
+        // Nothing to go on.
+        assert_eq!(id(bass_in_context(false, None, None, &[])), None);
     }
 }

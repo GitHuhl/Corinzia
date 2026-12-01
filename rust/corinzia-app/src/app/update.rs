@@ -193,6 +193,12 @@ impl App {
             }
             Message::Frame => {
                 self.playback.tick();
+                if self.playback.singers_ready() {
+                    self.sync();
+                }
+                if let Some(note) = self.playback.notice.take() {
+                    self.editor.status = note;
+                }
                 self.watch_selection_play();
                 if let Some(report) = self.playback.overload.take() {
                     self.editor.status = report;

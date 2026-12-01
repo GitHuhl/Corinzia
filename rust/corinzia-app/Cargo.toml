@@ -16,6 +16,7 @@ corinzia-edit.workspace = true
 corinzia-editor.workspace = true
 corinzia-byz.workspace = true
 corinzia-perform.workspace = true
+corinzia-sing.workspace = true
 corinzia-audio.workspace = true
 corinzia-import.workspace = true
 corinzia-layout = { workspace = true, features = ["pdf"] }

@@ -1186,6 +1186,39 @@ impl Project {
         }
         chain
     }
+    /// Instruments named only "Bass", "Basses", "B." (a singer or a double
+    /// bass) made the one their score says (see
+    /// [`crate::catalog::bass_in_context`]): `only`, else every such
+    /// instrument. A section size taken from the name goes with it (a
+    /// choir's basses are not a string section).
+    pub fn settle_basses(&mut self, only: Option<Id>) {
+        let order: Vec<Id> = self.players.iter().filter_map(|p| p.instruments.first().copied()).collect();
+        let kind_of = |p: &Project, id: Id| p.instrument(id).and_then(|i| i.kind);
+        let mut changes = Vec::new();
+        for (k, &id) in order.iter().enumerate() {
+            let Some(inst) = self.instrument(id) else { continue };
+            if only.is_some_and(|o| o != id) || !crate::catalog::ambiguous_bass(&inst.name) {
+                continue;
+            }
+            let player = inst.player;
+            let lyrics = self.movements.iter().any(|m| m.lanes.iter().filter(|l| l.player == player).any(|l| l.voices.iter().any(|v| v.events.iter().any(|e| !e.lyrics.is_empty()))));
+            let before = k.checked_sub(1).and_then(|j| kind_of(self, order[j]));
+            let after = order.get(k + 1).and_then(|&j| kind_of(self, j));
+            let others: Vec<Option<&crate::catalog::Kind>> = order.iter().filter(|&&o| o != id).map(|&o| kind_of(self, o)).collect();
+            if let Some(kind) = crate::catalog::bass_in_context(lyrics, before, after, &others) {
+                changes.push((id, kind));
+            }
+        }
+        for (id, kind) in changes {
+            if let Some(i) = self.instruments.iter_mut().find(|i| i.id == id) {
+                if i.kind.map(|k| k.id) != Some(kind.id) {
+                    i.kind = Some(kind);
+                    i.players = if kind.section_strings { crate::catalog::players_of(&i.name) } else { None };
+                }
+            }
+        }
+    }
+
     pub fn track(&self, id: Id) -> Option<&Track> {
         self.tracks.iter().find(|t| t.id == id)
     }

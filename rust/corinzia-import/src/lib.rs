@@ -284,6 +284,8 @@ pub fn musicxml_str(xml: &str) -> Result<Project, String> {
     finish_movement(&mut movement, bars.pickup);
     movement.id = p.allocate_id();
     p.movements.push(movement);
+    // "Bass" and "Basses": a choir's or an orchestra's, as the score says.
+    p.settle_basses(None);
     Ok(p)
 }
 
