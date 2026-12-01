@@ -456,7 +456,7 @@ fn the_piano_roll_tweaks_how_notes_play_and_leaves_the_score_alone() {
 fn a_roll_note_is_grabbed_by_its_body_or_its_right_edge() {
     let r = roll::Roll { track: 1, name: "F".into(), notes: vec![roll::RollNote { head: 9, key: 60, start: 2.0, length: 1.0, velocity: 0.5 }], bars: vec![0.0, 4.0], length_q: 4.0, high: 72 };
     let tweaks = [corinzia_model::Tweak { head: 9, velocity: None, shift: 0.5, length: Some(2.0) }];
-    let v = roll::RollView { roll: &r, tweaks: &tweaks, selected: &[], ppq: 40.0, scroll_x: 0.0, top_key: 72, playhead: None };
+    let v = roll::RollView { roll: &r, tweaks: &tweaks, selected: &[], ppq: 40.0, scroll_x: 0.0, top_key: 72, playhead: None, cursor: None };
     let rect = v.note_rect(&r.notes[0]);
     assert_eq!((rect.x, rect.width), (v.x(2.5), 80.0), "where and how long it plays");
     let mid = rect.y + rect.height / 2.0;
@@ -472,7 +472,7 @@ fn a_clip_is_grabbed_by_its_body_edges_and_corners() {
     let cache = canvas::Cache::new();
     let sel = HashSet::new();
     let clips = [block];
-    let v = arrange::ArrangeView { content: &content, pixels_per_quarter: 40.0, scroll_x: 0.0, scroll_y: 0.0, header: arrange::HEADER, mute_solo: vec![], lane_height: 56.0, selected: &sel, playhead: None, cache: &cache, curves: &[None], clips: &clips, selected_clip: None, cycle: None, drop_at: None, selected_track: None, levels: vec![] };
+    let v = arrange::ArrangeView { content: &content, pixels_per_quarter: 40.0, scroll_x: 0.0, scroll_y: 0.0, header: arrange::HEADER, mute_solo: vec![], lane_height: 56.0, selected: &sel, playhead: None, cursor: None, cache: &cache, curves: &[None], clips: &clips, selected_clip: None, cycle: None, drop_at: None, selected_track: None, levels: vec![] };
     let r = v.clip_rect(&clips[0]);
     let at = |x: f32, y: f32| v.clip_at(iced::Point::new(x, y)).map(|(_, e)| e);
     let mid_y = r.y + r.height / 2.0;
