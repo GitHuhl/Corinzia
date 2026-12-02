@@ -83,7 +83,7 @@ to play:
 
 Each opens as a new score: change anything, hear it, save it as your own.
 
-## Singers who sing your words
+## Singers who sing your words (CHIMERA engine integration)
 
 Type lyrics under a vocal part and Corinzia sings them. Each singer is a
 simulated human voice, with lungs, vocal folds, throat, tongue and lips,
