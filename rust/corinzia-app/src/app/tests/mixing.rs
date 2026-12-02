@@ -265,7 +265,7 @@ fn sounds_dropped_from_a_file_manager_land_where_they_fall() {
     // the beat under it; a second file on a track of its own.
     let layout = a.prefs.layout;
     let row = a.mix.arrange.rows.iter().position(|r| matches!(r, arrange::Row::Lane(l) if a.mix.arrange.lanes[*l].track == track)).unwrap();
-    let at = iced::Point::new(layout.header_width + 12.0 * a.mix.arrange_ppq - a.mix.arrange_scroll + 1.0, 47.0 + arrange::RULER + (row as f32 + 0.5) * layout.lane_height - a.mix.arrange_scroll_y);
+    let at = iced::Point::new(layout.header_width + 12.0 * a.mix.arrange_ppq - a.mix.arrange_scroll + 1.0, TOOLBAR_HEIGHT + 1.0 + arrange::RULER + (row as f32 + 0.5) * layout.lane_height - a.mix.arrange_scroll_y);
     assert_eq!(a.drop_target(at), Some((Some(track), 12.0)));
     let _ = a.update(Message::DragOver(Some(at)));
     let _ = a.view(); // highlighted where it would land

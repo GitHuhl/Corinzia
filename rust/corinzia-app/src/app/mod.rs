@@ -97,6 +97,11 @@ pub(crate) struct TimeMenu {
     pub(crate) screen: iced::Point,
 }
 
+/// The top bar's height (two rows of controls; a hairline under it).
+pub(crate) const TOOLBAR_HEIGHT: f32 = 78.0;
+/// The transport bar's height (over the status bar).
+pub(crate) const TRANSPORT_HEIGHT: f32 = 40.0;
+
 /// The keypad's own controls (its keys send `Action`s).
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum KeypadMsg {
@@ -705,7 +710,7 @@ impl App {
     /// The score canvas's size: the window less the toolbar, side panel and
     /// status bar (and their hairlines).
     pub(crate) fn viewport(&self) -> Size {
-        Size::new((self.window.width - panels::WIDTH - 1.0).max(100.0), (self.window.height - 47.0 - 27.0).max(100.0))
+        Size::new((self.window.width - panels::WIDTH - 1.0).max(100.0), (self.window.height - TOOLBAR_HEIGHT - 1.0 - TRANSPORT_HEIGHT - 1.0 - 27.0).max(100.0))
     }
 
     /// Pans so that the selection (or the caret's note) is in view.

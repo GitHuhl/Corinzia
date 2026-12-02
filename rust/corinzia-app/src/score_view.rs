@@ -1049,13 +1049,15 @@ fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, 
         ..Text::default()
     };
     f.with_save(|g| {
-        // Baseline: the bottom of the line box sits ~0.25 em below it.
+        // Baseline: the bottom of the line box (1.3 em high) sits ~0.4 em
+        // below it: the descent and half the leading. (At 0.25 text stood
+        // too high: letters touched the top of rehearsal-mark boxes.)
         // Turned about the baseline point.
         g.translate(Vector::new(at.x, at.y));
         if angle != 0.0 {
             g.rotate(angle);
         }
-        g.translate(Vector::new(0.0, size * 0.25));
+        g.translate(Vector::new(0.0, size * 0.4));
         g.scale(1.0 / K);
         text.draw_with(|path, color| g.fill(&path, color));
     });

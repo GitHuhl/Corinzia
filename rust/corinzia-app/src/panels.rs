@@ -39,11 +39,23 @@ fn faded(mut st: button::Style, alpha: f32) -> button::Style {
     st
 }
 
+/// Music-font symbols centred on their own ink. They're drawn from
+/// their baseline, so a stemmed note sat high in its square: each is moved
+/// by its SMuFL bounding box (a quarter of the size per staff space).
+pub fn music_glyph<'a>(label: &'a str, size: f32) -> Element<'a, Action> {
+    let font = corinzia_layout::font::Font::get(corinzia_layout::font::MusicFont::Bravura);
+    let b = label.chars().next().map(|c| font.bbox_of(c as u32)).unwrap_or_default();
+    // How far the ink's middle is above the baseline, in pixels.
+    let up = (b.ne.1 + b.sw.1) / 2.0 * size / 4.0;
+    let pad = if up > 0.0 { iced::Padding { top: 2.0 * up, ..iced::Padding::ZERO } } else { iced::Padding { bottom: -2.0 * up, ..iced::Padding::ZERO } };
+    container(text(label).font(MUSIC).size(size).line_height(1.0)).padding(pad).into()
+}
+
 fn tool_a<'a>(alpha: f32, label: &'a str, music: bool, active: bool, hint: &'a str, action: Action) -> Element<'a, Action> {
     let t = if music {
-        text(label).font(MUSIC).size(22).line_height(1.0)
+        music_glyph(label, 22.0)
     } else {
-        text(label).size(14)
+        container(text(label).size(14)).into()
     };
     let b = button(container(t).center_x(Length::Fill).center_y(Length::Fill))
         .width(30)

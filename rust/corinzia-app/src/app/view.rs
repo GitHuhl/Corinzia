@@ -186,7 +186,7 @@ impl App {
             }
             Tab::Mix => self.mix_body(),
         };
-        let window = column![self.toolbar(), hline(), body, hline(), self.status_bar()];
+        let window = column![self.toolbar(), hline(), body, hline(), self.transport_bar(), hline(), self.status_bar()];
         // Files dragged over anywhere but the arrange view: the window
         // outlined (they would go on new tracks at the caret, or open).
         if self.drag_over.is_some_and(|p| self.drop_target(p).is_none()) {
@@ -205,7 +205,9 @@ impl App {
         let ed = &self.editor;
         let bold = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT };
         let rule = || container(Space::new()).width(1).height(22).style(theme::rule);
-        let mut toolbar = row![
+        // Two rows: the tabs, undo and the files above; the players and the
+        // score's views below. (Playback is in the transport bar at the foot.)
+        let top = row![
             text("Corinzia").size(15).font(bold).style(theme::accent),
             segmented(vec![
                 ("Score", self.tab == Tab::Score, Message::Act(Action::ShowScore)),
@@ -213,31 +215,29 @@ impl App {
                 ("Explore", self.tab == Tab::Explore, Message::Act(Action::ShowExplore)),
             ]),
             rule(),
-            panels::tip(
-                button(text(if self.playback.is_playing() { "■  Stop" } else { "▶  Play" }).size(13)).padding([5, 14]).style(theme::primary).on_press(Message::Act(Action::PlayStop)),
-                "Play from the selection (Space)",
-            ),
-            panels::tip(
-                button(text("⟲").size(14)).padding([4, 8]).style(theme::tool(self.playback.cycling)).on_press(Message::Act(Action::Cycle)),
-                "Cycle: the selected passage, or the cycle on or off (Alt+L; Shift+drag along the arrange view's ruler to set it)",
-            ),
-            panels::tip(
-                button(text("Click").size(13)).padding([5, 10]).style(theme::tool(self.prefs.metronome)).on_press(Message::Act(Action::Metronome)),
-                "Metronome: a click on every beat while playing (Alt+M); the count-in is in the preferences",
-            ),
-            panels::tip(
-                button(text("Phrasing").size(13)).padding([5, 10]).style(theme::tool(ed.project.phrasing)).on_press(Message::Act(Action::Phrasing(!ed.project.phrasing))),
-                "Phrasing: play with phrase arches, a final ritardando, accents and players' timing, as players do (off: as written)",
-            ),
             panels::tip(flat("↶", ed.can_undo(), Message::Act(Action::Undo)), self.undo_tip.as_str()),
             panels::tip(flat("↷", ed.can_redo(), Message::Act(Action::Redo)), "Redo (Ctrl+Shift+Z)"),
             rule(),
-            panels::tip(self.transport_readout(), "Where playback is (or starts, at the caret): bar and beat, minutes and seconds into the movement, the tempo"),
+            panels::tip(flat("New", true, Message::Act(Action::New)), "New score (Ctrl+N)"),
+            panels::tip(flat("Open", true, Message::Act(Action::Open)), "Open a project or MusicXML file (Ctrl+O)"),
+            panels::tip(flat("Import", true, Message::Import), "Import MusicXML (.musicxml, .xml, .mxl) as a new score"),
+            panels::tip(flat("Save", true, Message::Act(Action::Save)), "Save (Ctrl+S)"),
+            button(text("Export ▾").size(13)).padding([5, 7]).style(theme::flat(self.dialogs.export_menu)).on_press(Message::ExportMenu(!self.dialogs.export_menu)),
+            panels::tip(self.recent_picker(), "Scores opened or saved lately"),
+            panels::tip(self.demo_picker(), "Demo pieces to hear what Corinzia plays: an orchestra, a choir, a singer with piano, a string quartet, a jazz band, a chant"),
+            panels::spacer(),
+            panels::tip(flat("?", true, Message::Act(Action::Help)), "Keyboard shortcuts (F1)"),
+            panels::tip(flat("⚙", true, Message::Prefs(PrefsMsg::Open)), "Preferences: theme, audio output, plugin folders (Ctrl+,)"),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+        let mut bottom = row![
+            panels::tip(flat("Players", true, Message::Players(PlayersMsg::Open)), "Add, remove or reorder players (the instrumentation)"),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
         if self.tab == Tab::Score {
-            toolbar = toolbar
+            bottom = bottom
                 .push(rule())
                 .push(panels::tip(
                     button(text("✎  Note input").size(13)).padding([5, 10]).style(theme::tool(ed.input_mode)).on_press(Message::Act(Action::SetInput(!ed.input_mode))),
@@ -254,19 +254,9 @@ impl App {
                     "Transposed score (Ctrl+T); off: concert pitch",
                 ));
         }
-        let toolbar = toolbar
-            .push(panels::spacer())
-            .push(panels::tip(flat("?", true, Message::Act(Action::Help)), "Keyboard shortcuts (F1)"))
-            .push(panels::tip(flat("⚙", true, Message::Prefs(PrefsMsg::Open)), "Preferences: theme, audio output, plugin folders (Ctrl+,)"))
-            .push(panels::tip(flat("Players", true, Message::Players(PlayersMsg::Open)), "Add, remove or reorder players (the instrumentation)"))
-            .push(panels::tip(flat("New", true, Message::Act(Action::New)), "New score (Ctrl+N)"))
-            .push(panels::tip(flat("Open", true, Message::Act(Action::Open)), "Open a project or MusicXML file (Ctrl+O)"))
-            .push(panels::tip(self.demo_picker(), "Demo pieces to hear what Corinzia plays: an orchestra, a choir, a singer with piano, a string quartet, a jazz band, a chant"))
-            .push(panels::tip(self.recent_picker(), "Scores opened or saved lately"))
-            .push(panels::tip(flat("Import", true, Message::Import), "Import MusicXML (.musicxml, .xml, .mxl) as a new score"))
-            .push(panels::tip(flat("Save", true, Message::Act(Action::Save)), "Save (Ctrl+S)"))
-            .push(button(text("Export ▾").size(13)).padding([5, 7]).style(theme::flat(self.dialogs.export_menu)).on_press(Message::ExportMenu(!self.dialogs.export_menu)));
-        container(toolbar.padding([0, 12])).height(46).center_y(46).width(Length::Fill).style(theme::bar).into()
+        let row_h = (TOOLBAR_HEIGHT - 2.0) / 2.0;
+        let rows = column![container(top).height(row_h).center_y(row_h), container(bottom).height(row_h).center_y(row_h)].padding([1, 12]);
+        container(rows).height(TOOLBAR_HEIGHT).width(Length::Fill).style(theme::bar).into()
     }
 
     /// The Score tab's side panel: its pages, and the one shown.
@@ -431,7 +421,7 @@ impl App {
         match p.anchor {
             Some(a) => {
                 let (w, h) = (344.0, 130.0);
-                let room = self.window.height - 46.0 - 60.0;
+                let room = self.window.height - TOOLBAR_HEIGHT - 60.0;
                 let x = (a.x - 40.0).clamp(8.0, (self.window.width - w - 8.0).max(8.0));
                 let y = if a.y + 14.0 + h < room { a.y + 14.0 } else { (a.y - h - 40.0).max(8.0) };
                 container(card).padding(iced::Padding { top: y.max(8.0), left: x, right: 0.0, bottom: 0.0 }).width(Length::Fill).height(Length::Fill).into()
@@ -442,6 +432,36 @@ impl App {
 
     /// The status bar: messages on the left; the grid, any audio problem,
     /// the movement, the pages and the zoom on the right.
+    /// The transport bar over the status bar: play, cycle, click, phrasing
+    /// and where playback is.
+    fn transport_bar(&self) -> Element<'_, Message> {
+        let ed = &self.editor;
+        let rule = || container(Space::new()).width(1).height(22).style(theme::rule);
+        let bar = row![
+            panels::tip(
+                button(text(if self.playback.is_playing() { "■  Stop" } else { "▶  Play" }).size(13)).padding([5, 14]).style(theme::primary).on_press(Message::Act(Action::PlayStop)),
+                "Play from the selection (Space)",
+            ),
+            panels::tip(
+                button(text("⟲").size(14)).padding([4, 8]).style(theme::tool(self.playback.cycling)).on_press(Message::Act(Action::Cycle)),
+                "Cycle: the selected passage, or the cycle on or off (Alt+L; Shift+drag along the arrange view's ruler to set it)",
+            ),
+            panels::tip(
+                button(text("Click").size(13)).padding([5, 10]).style(theme::tool(self.prefs.metronome)).on_press(Message::Act(Action::Metronome)),
+                "Metronome: a click on every beat while playing (Alt+M); the count-in is in the preferences",
+            ),
+            panels::tip(
+                button(text("Phrasing").size(13)).padding([5, 10]).style(theme::tool(ed.project.phrasing)).on_press(Message::Act(Action::Phrasing(!ed.project.phrasing))),
+                "Phrasing: play with phrase arches, a final ritardando, accents and players' timing, as players do (off: as written)",
+            ),
+            rule(),
+            panels::tip(self.transport_readout(), "Where playback is (or starts, at the caret): bar and beat, minutes and seconds into the movement, the tempo"),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+        container(bar.padding([0, 12])).height(TRANSPORT_HEIGHT).center_y(TRANSPORT_HEIGHT).center_x(Length::Fill).style(theme::bar).into()
+    }
+
     fn status_bar(&self) -> Element<'_, Message> {
         let ed = &self.editor;
         let title = ed.movement().map(|m| m.title.clone()).unwrap_or_default();
