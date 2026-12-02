@@ -155,6 +155,10 @@ pub enum Action {
     SetInput(bool),
     SetVoice(u8),
     Dynamic(Option<u8>),
+    /// A dynamic or mark taken from the panel (pressed): dragged onto a
+    /// note it goes there; let go where it was taken, it is a click. The
+    /// symbol is drawn under the pointer meanwhile.
+    Carry(Box<Action>, String),
     FirstSecondEndings,
 }
 

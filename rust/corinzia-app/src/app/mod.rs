@@ -102,6 +102,23 @@ pub(crate) const TOOLBAR_HEIGHT: f32 = 78.0;
 /// The transport bar's height (over the status bar).
 pub(crate) const TRANSPORT_HEIGHT: f32 = 40.0;
 
+/// A dynamic or mark being dragged from the panel or the keypad: what it
+/// does, its symbol, and where the pointer was first and is now (window).
+#[derive(Debug, Clone)]
+pub(crate) struct Carry {
+    pub(crate) action: Action,
+    pub(crate) glyph: String,
+    pub(crate) from: Option<iced::Point>,
+    pub(crate) at: Option<iced::Point>,
+}
+
+/// Dragging a carried mark: the pointer moved, or let go.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum CarryMsg {
+    Move(iced::Point),
+    Drop,
+}
+
 /// The keypad's own controls (its keys send `Action`s).
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum KeypadMsg {
@@ -169,6 +186,8 @@ pub(crate) struct ScoreState {
     pub(crate) shown_movement: usize,
     /// The floating keypad's page and drag (shown when `prefs.keypad`).
     pub(crate) keypad: Keypad,
+    /// A dynamic or mark being dragged onto a note.
+    pub(crate) carry: Option<Carry>,
 }
 
 /// The Mix tab: the mixer's selection, the arrange view and the piano roll.
@@ -287,6 +306,8 @@ pub(crate) enum Message {
     Menu(MenuMsg),
     /// The floating keypad: its page, closing it, dragging it.
     Keypad(KeypadMsg),
+    /// A dynamic or mark dragged from the panel onto a note.
+    Carry(CarryMsg),
     SetView(View),
     SetPanel(Panel),
     Mix(mix::MixMsg),
@@ -458,6 +479,7 @@ impl App {
                 selected: HashSet::new(),
                 voices: Default::default(),
                 keypad: Keypad::default(),
+                carry: None,
                 cache: canvas::Cache::new(),
                 pages_gen: 0,
                 drawn: std::cell::Cell::new(0),

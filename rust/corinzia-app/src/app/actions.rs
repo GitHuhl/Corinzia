@@ -48,6 +48,55 @@ impl App {
         }
     }
 
+    /// A carried dynamic or mark: follows the pointer; let go on a note, it
+    /// goes there (let go where it was taken: a click on its button).
+    pub(crate) fn carry(&mut self, msg: CarryMsg) -> Task<Message> {
+        match msg {
+            CarryMsg::Move(p) => {
+                if let Some(c) = &mut self.score.carry {
+                    c.from.get_or_insert(p);
+                    c.at = Some(p);
+                }
+                Task::none()
+            }
+            CarryMsg::Drop => {
+                let Some(c) = self.score.carry.take() else { return Task::none() };
+                let dragged = matches!((c.from, c.at), (Some(a), Some(b)) if a.distance(b) > 4.0);
+                if !dragged {
+                    return self.act(c.action);
+                }
+                let Some(p) = c.at else { return Task::none() };
+                match self.note_at_window(p) {
+                    Some(id) => {
+                        self.editor.select(Some(id));
+                        self.act(c.action)
+                    }
+                    None => {
+                        self.editor.status = "Drop it on a note".into();
+                        Task::none()
+                    }
+                }
+            }
+        }
+    }
+
+    /// The note or rest under a point in the window (the Score tab's page).
+    pub(crate) fn note_at_window(&self, p: iced::Point) -> Option<u64> {
+        if self.tab != Tab::Score {
+            return None;
+        }
+        let v = self.viewport();
+        let (x, y) = (p.x - panels::WIDTH - 1.0, p.y - TOOLBAR_HEIGHT - 1.0);
+        if x < 0.0 || y < 0.0 || x > v.width || y > v.height {
+            return None;
+        }
+        let scale = self.score.zoom * crate::score_view::BASE_PX;
+        let desk = iced::Point::new((x - self.score.pan.x) / scale, (y - self.score.pan.y) / scale);
+        let origins = crate::score_view::page_origins(&self.score.pages, self.score.view == View::Page);
+        let id = crate::score_view::hit_test(&self.score.pages, &origins, desk)?;
+        self.editor.event_of_id(id).is_some().then_some(id)
+    }
+
     /// How far right and down the keypad may go: whole across the score's
     /// area, and its title bar always in it (to drag it back by).
     pub(crate) fn keypad_room(&self) -> (f32, f32) {
@@ -92,6 +141,10 @@ impl App {
     }
 
     pub(crate) fn act(&mut self, a: Action) -> Task<Message> {
+        if let Action::Carry(action, glyph) = a {
+            self.score.carry = Some(Carry { action: *action, glyph, from: None, at: None });
+            return Task::none();
+        }
         if self.slur_action(&a) {
             self.sync();
             return Task::none();
@@ -151,6 +204,8 @@ impl App {
         let ed = &mut self.editor;
         ed.status.clear(); // the action reports its own outcome
         match a {
+            // (Taken up in `act`.)
+            Action::Carry(..) => {}
             Action::PlayStop => self.play_stop(),
             Action::Cycle => {
                 // A passage selected: cycle it; else the cycle on or off.

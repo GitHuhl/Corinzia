@@ -1155,3 +1155,32 @@ fn a_notehead_dragged_up_or_down_takes_the_pitch_there() {
     let _ = a.update(Message::Canvas(ViewEvent::PitchDragEnd));
     assert_eq!(head(&a, id).pitch, to);
 }
+
+/// A dynamic dragged from the panel onto a note goes on that note; one let
+/// go where it was taken is a click; one dropped off the music, nowhere.
+#[test]
+fn a_dynamic_dragged_onto_a_note_goes_there() {
+    use crate::app::CarryMsg;
+    let mut a = app(View::Page);
+    let ev = a.editor.project.movements[0].lanes[0].voices[0].events.iter().filter(|e| !e.heads.is_empty()).nth(1).unwrap().clone();
+    let id = ev.heads[0].id;
+    let screen = head_on_screen(&a, id);
+    let window = iced::Point::new(screen.x + panels::WIDTH + 1.0, screen.y + TOOLBAR_HEIGHT + 1.0);
+    assert_eq!(a.note_at_window(window), Some(id));
+    let carry = |a: &mut App, path: &[iced::Point]| {
+        let _ = a.update(Message::Act(Action::Carry(Box::new(Action::Dynamic(Some(5))), "f".into())));
+        for p in path {
+            let _ = a.update(Message::Carry(CarryMsg::Move(*p)));
+        }
+        let _ = a.update(Message::Carry(CarryMsg::Drop));
+    };
+    let dynamic = |a: &App| a.editor.project.movements[0].lanes[0].voices[0].events.iter().find(|e| e.id == ev.id).unwrap().dynamic;
+    carry(&mut a, &[iced::Point::new(20.0, 400.0), window]);
+    assert_eq!(dynamic(&a), Some(5));
+    assert!(a.score.carry.is_none());
+    // Off the music: nothing changes.
+    a.editor.undo();
+    carry(&mut a, &[iced::Point::new(20.0, 400.0), iced::Point::new(10.0, 10.0)]);
+    assert_eq!(dynamic(&a), None);
+    assert_eq!(a.editor.status, "Drop it on a note");
+}

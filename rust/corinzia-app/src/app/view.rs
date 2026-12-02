@@ -196,6 +196,19 @@ impl App {
             });
             return iced::widget::stack![window, outline].into();
         }
+        // A dynamic or mark carried: its symbol follows the pointer.
+        if let Some(c) = &self.score.carry {
+            let mut layers = iced::widget::stack![window];
+            if let Some(at) = c.at {
+                let glyph = text(c.glyph.clone()).font(panels::MUSIC).size(30).style(|_: &Theme| text::Style { color: Some(theme::palette().accent) });
+                layers = layers.push(container(glyph).padding(iced::Padding { left: at.x + 6.0, top: (at.y - 34.0).max(0.0), ..iced::Padding::ZERO }));
+            }
+            let catcher = iced::widget::mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+                .on_move(|p| Message::Carry(CarryMsg::Move(p)))
+                .on_release(Message::Carry(CarryMsg::Drop))
+                .interaction(iced::mouse::Interaction::Grabbing);
+            return layers.push(catcher).into();
+        }
         window.into()
     }
 

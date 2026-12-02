@@ -57,12 +57,15 @@ fn tool_a<'a>(alpha: f32, label: &'a str, music: bool, active: bool, hint: &'a s
     } else {
         container(text(label).size(14)).into()
     };
-    let b = button(container(t).center_x(Length::Fill).center_y(Length::Fill))
-        .width(30)
-        .height(30)
-        .padding(0)
-        .style(move |t, s| faded(crate::theme::tool(active)(t, s), alpha))
-        .on_press(action);
+    let b = button(container(t).center_x(Length::Fill).center_y(Length::Fill)).width(30).height(30).padding(0);
+    // Dynamics and marks can be dragged onto a note: the press takes them
+    // (the app treats letting go in place as a click).
+    if music && matches!(action, Action::Dynamic(Some(_)) | Action::Articulation(_)) {
+        let b = b.style(move |t, s| faded(crate::theme::tool(active)(t, if s == button::Status::Disabled { button::Status::Active } else { s }), alpha));
+        let carry = Action::Carry(Box::new(action), label.to_string());
+        return tip(iced::widget::mouse_area(b).on_press(carry).interaction(iced::mouse::Interaction::Pointer), hint);
+    }
+    let b = b.style(move |t, s| faded(crate::theme::tool(active)(t, s), alpha)).on_press(action);
     tip(b, hint)
 }
 
