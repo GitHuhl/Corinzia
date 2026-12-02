@@ -195,7 +195,12 @@ impl App {
                     self.keypad(crate::app::KeypadMsg::Page(arg(1).parse::<u8>().map_err(|_| "keypad page 1..3")?.max(1) - 1));
                     Value::Null
                 }
-                _ => return Err("keypad on|off | keypad page 1..3".into()),
+                // Shown whole, as with the pointer over it (for screenshots).
+                "hover" => {
+                    self.keypad(crate::app::KeypadMsg::Hover(true));
+                    Value::Null
+                }
+                _ => return Err("keypad on|off | keypad page 1..3 | keypad hover".into()),
             },
             "navigator" => match arg(0) {
                 "on" | "off" if (arg(0) == "on") != self.prefs.navigator => self.run_action(Action::Navigator),

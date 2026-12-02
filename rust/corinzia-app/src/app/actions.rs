@@ -206,9 +206,7 @@ impl App {
     /// area, and its title bar always in it (to drag it back by).
     pub(crate) fn keypad_room(&self) -> (f32, f32) {
         let v = self.viewport();
-        // (A margin on the right: the score's area is a little narrower
-        // than the viewport worked out from the window.)
-        ((v.width - KEYPAD_WIDTH - 32.0).max(0.0), (v.height - KEYPAD_TITLE).max(0.0))
+        ((v.width - KEYPAD_WIDTH).max(0.0), (v.height - KEYPAD_TITLE).max(0.0))
     }
 
     /// The navigator: closing it, dragging its window, and a press or drag
@@ -253,7 +251,7 @@ impl App {
     /// title bar always in the score's area.
     pub(crate) fn navigator_room(&self) -> (f32, f32) {
         let v = self.viewport();
-        ((v.width - crate::navigator::WIDTH - 2.0 * KEYPAD_PAD - 2.0 - 32.0).max(0.0), (v.height - KEYPAD_TITLE).max(0.0))
+        ((v.width - crate::navigator::WIDTH - 2.0 * KEYPAD_PAD - 2.0).max(0.0), (v.height - KEYPAD_TITLE).max(0.0))
     }
 
     /// Where the navigator stands (by default at the score's bottom right).
