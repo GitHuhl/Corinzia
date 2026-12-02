@@ -115,6 +115,8 @@ pub struct Editor {
     pub music_revision: u64,
     /// The last commit's merge key: a slider drag is one undo step.
     merge: Option<(String, Id)>,
+    /// A notehead being dragged: its id and pitch when the drag began.
+    pitch_drag: Option<(Id, Pitch)>,
     /// Unsaved changes.
     pub modified: bool,
     pub status: String,
@@ -359,6 +361,7 @@ impl Editor {
             revision: 0,
             music_revision: 0,
             merge: None,
+            pitch_drag: None,
             slur: None,
             modified: false,
             status: String::new(),

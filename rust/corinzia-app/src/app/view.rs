@@ -475,6 +475,21 @@ impl App {
         // Files dragged over: where they would land.
         let drop_at = self.drag_over.and_then(|p| self.drop_target(p)).map(|(t, q)| (t.and_then(|t| self.mix.arrange.lanes.iter().position(|l| l.track == t)), q));
         // The headers' mute and solo buttons, per lane.
+        // What the cached drawing (lanes, clips, curves) shows: redrawn only
+        // when one of these changes. (The playhead, cursor, cycle, meters and
+        // buttons are drawn over it afresh.)
+        let fingerprint = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            let m = &self.mix;
+            (m.arrange_hash, m.arrange_ppq.to_bits(), m.arrange_scroll.to_bits(), m.arrange_scroll_y.to_bits(), self.prefs.layout.header_width.to_bits(), self.prefs.layout.lane_height.to_bits(), &self.prefs.theme, m.strip).hash(&mut h);
+            let ids = self.score.selected.iter().fold(0u64, |a, id| a ^ id.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            (self.score.selected.len(), ids).hash(&mut h);
+            h.finish()
+        };
+        if self.mix.arrange_drawn.replace(fingerprint) != fingerprint {
+            self.mix.arrange_cache.clear();
+        }
         let mute_solo: Vec<(bool, bool)> = self.mix.arrange.lanes.iter().map(|l| ed.project.track(l.track).map_or((false, false), |t| (t.mute, t.solo))).collect();
         Element::from(
             canvas(arrange::ArrangeView {

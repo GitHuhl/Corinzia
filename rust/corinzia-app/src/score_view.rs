@@ -229,6 +229,11 @@ pub struct StaffPoint {
     pub step_below_top: i32,
 }
 
+/// Whether `id` is drawn as a notehead (SMuFL's noteheads block).
+fn is_notehead(pages: &[DisplayList], id: u64) -> bool {
+    pages.iter().any(|p| p.items.iter().any(|i| matches!(i, Item::Glyph { glyph, id: g, .. } if *g == id && (0xE0A0..=0xE0FF).contains(glyph))))
+}
+
 /// The staff point under a desk position: the nearest staff of the system
 /// it falls in, with time interpolated between that system's columns.
 pub fn locate(pages: &[DisplayList], origins: &[Vector], at: Point) -> Option<StaffPoint> {
@@ -390,6 +395,11 @@ pub enum ViewEvent {
     SlurDrag { handle: SlurHandle, at: StaffPoint },
     /// The drag is over: the next one is a new undo step.
     SlurDragEnd,
+    /// A notehead dragged up or down: its pitch moves `steps` staff
+    /// positions from where it was when the drag began.
+    PitchDrag { id: u64, steps: i32 },
+    /// The pitch drag is over (the mouse released).
+    PitchDragEnd,
     /// A second click on the same spot: edit what is there.
     DoubleClick { hit: Option<u64> },
     /// A right-click (no drag) on a clef, key or time signature or barline;
@@ -470,6 +480,11 @@ pub struct Interaction {
     panning: Option<Point>,
     /// The end of the selected slur being dragged.
     slur_drag: Option<SlurHandle>,
+    /// A press on a notehead: its id, and the height of a staff step (desk
+    /// units). Moved past the slop, it drags the pitch.
+    pitch_press: Option<(u64, f32)>,
+    /// Dragging a pitch: the steps last sent.
+    pitch_drag: Option<i32>,
     /// When and where the last click was (for double-clicks).
     last_click: Option<(std::time::Instant, Point)>,
     modifiers: iced::keyboard::Modifiers,
@@ -515,6 +530,15 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                 state.press = Some(p);
                 state.current = Some(p);
                 state.marquee = false;
+                state.pitch_drag = None;
+                // On a single notehead (no Shift): a drag changes its pitch.
+                let origins = page_origins(self.pages, self.vertical);
+                let desk = self.to_desk(p);
+                state.pitch_press = (!state.modifiers.shift())
+                    .then(|| hit_test(self.pages, &origins, desk))
+                    .flatten()
+                    .filter(|&id| is_notehead(self.pages, id))
+                    .and_then(|id| locate_staff(self.pages, &origins, desk).map(|(_, st)| (id, st.space.max(0.1) / 2.0)));
                 Some(canvas::Action::capture())
             }
             Event::Mouse(mouse::Event::ButtonPressed(b @ (mouse::Button::Middle | mouse::Button::Right))) => {
@@ -544,6 +568,17 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                         Some(at) => canvas::Action::publish(ViewEvent::SlurDrag { handle, at }).and_capture(),
                         None => canvas::Action::capture(),
                     });
+                }
+                // A press on a notehead moving up or down: its pitch, by the
+                // staff steps moved.
+                if let (Some((id, step)), Some(from), Some(p)) = (state.pitch_press, state.press, pos) {
+                    if state.pitch_drag.is_some() || p.distance(from) > CLICK_SLOP {
+                        let steps = ((from.y - p.y) / self.scale() / step).round() as i32;
+                        if state.pitch_drag.replace(steps) != Some(steps) {
+                            return Some(canvas::Action::publish(ViewEvent::PitchDrag { id, steps }).and_capture());
+                        }
+                        return Some(canvas::Action::capture());
+                    }
                 }
                 // A press moving far enough draws a rubber band (a hand's
                 // tremor while clicking stays a click).
@@ -575,6 +610,10 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                     return Some(canvas::Action::publish(ViewEvent::SlurDragEnd).and_capture());
                 }
                 let from = state.press.take()?;
+                state.pitch_press = None;
+                if state.pitch_drag.take().is_some() {
+                    return Some(canvas::Action::publish(ViewEvent::PitchDragEnd).and_capture());
+                }
                 let shift = state.modifiers.shift();
                 let origins = page_origins(self.pages, self.vertical);
                 if std::mem::take(&mut state.marquee) {
@@ -744,6 +783,9 @@ impl ScoreView<'_> {
     }
 
     fn interaction(&self, state: &Interaction, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        if state.pitch_drag.is_some() {
+            return mouse::Interaction::ResizingVertically;
+        }
         if state.panning.is_some() || state.slur_drag.is_some() {
             mouse::Interaction::Grabbing
         } else if cursor.position_in(bounds).and_then(|p| self.slur_target(self.to_desk(p))).is_some() {

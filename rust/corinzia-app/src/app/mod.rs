@@ -181,6 +181,11 @@ pub(crate) struct MixView {
     pub(crate) arrange_clips: Vec<arrange::ClipBlock>,
     pub(crate) arrange: arrange::Content,
     pub(crate) arrange_cache: canvas::Cache,
+    /// A hash of the lanes, clips and curves (see `sync`) and of what the
+    /// cached arrange drawing was made from (see `App::arrange_view`): the
+    /// cache is cleared only when the latter changes.
+    pub(crate) arrange_hash: u64,
+    pub(crate) arrange_drawn: std::cell::Cell<u64>,
     pub(crate) arrange_ppq: f32,
     pub(crate) arrange_scroll: f32,
     pub(crate) arrange_scroll_y: f32,
@@ -471,6 +476,8 @@ impl App {
                 arrange_clips: Vec::new(),
                 arrange: arrange::Content::default(),
                 arrange_cache: canvas::Cache::new(),
+                arrange_hash: 0,
+                arrange_drawn: std::cell::Cell::new(0),
                 arrange_ppq: 40.0,
                 arrange_scroll: 0.0,
                 arrange_scroll_y: 0.0,
@@ -684,9 +691,14 @@ impl App {
         sel.extend(self.editor.picked.iter().copied());
         self.score.selected = sel;
         self.undo_tip = self.editor.undo_label().map(|l| format!("Undo {l} (Ctrl+Z)")).unwrap_or_else(|| "Nothing to undo".into());
-        // (The score's drawing is redone only when what it shows changes:
-        // see `score_view`.)
-        self.mix.arrange_cache.clear();
+        // (The score's and the arrange view's drawings are redone only when
+        // what they show changes: see `score_view` and `arrange_view`.)
+        self.mix.arrange_hash = {
+            use std::hash::Hasher;
+            let mut w = HashWriter(std::collections::hash_map::DefaultHasher::new());
+            let _ = std::fmt::Write::write_fmt(&mut w, format_args!("{:?}{:?}{:?}", self.mix.arrange, self.mix.arrange_clips, self.mix.arrange_curves));
+            w.0.finish()
+        };
     }
 
     /// The score canvas's size: the window less the toolbar, side panel and
@@ -902,4 +914,14 @@ pub(crate) fn voices_by_id(p: &corinzia_model::Project) -> std::collections::Has
         }
     }
     out
+}
+
+/// Hashes formatted text as it is written, without collecting it.
+struct HashWriter(std::collections::hash_map::DefaultHasher);
+
+impl std::fmt::Write for HashWriter {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        std::hash::Hasher::write(&mut self.0, s.as_bytes());
+        Ok(())
+    }
 }

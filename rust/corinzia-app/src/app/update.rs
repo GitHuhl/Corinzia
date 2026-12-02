@@ -361,7 +361,7 @@ impl App {
                 self.sync();
                 return Some(self.open_popover(PopoverKind::ChantLyric));
             }
-            ViewEvent::Marquee { .. } | ViewEvent::SlurDrag { .. } | ViewEvent::Context { .. } | ViewEvent::DoubleClick { .. } if self.editor.chant.is_some() => {}
+            ViewEvent::Marquee { .. } | ViewEvent::SlurDrag { .. } | ViewEvent::PitchDrag { .. } | ViewEvent::Context { .. } | ViewEvent::DoubleClick { .. } if self.editor.chant.is_some() => {}
             // A band around one note (or one chord's heads) selects that
             // note, as a click on it does; around more, the passage.
             ViewEvent::Marquee { ids, shift } => {
@@ -381,6 +381,14 @@ impl App {
                 }
             }
             ViewEvent::SlurDragEnd => self.editor.end_gesture(),
+            // A notehead dragged: its new pitch, heard as it changes.
+            ViewEvent::PitchDrag { id, steps } => {
+                if self.editor.drag_pitch(id, steps) {
+                    self.sync();
+                    self.audition();
+                }
+            }
+            ViewEvent::PitchDragEnd => self.editor.end_gesture(),
             ViewEvent::Context { target, at, screen } => {
                 self.dialogs.export_menu = false;
                 self.editor.status.clear();
