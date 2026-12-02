@@ -129,3 +129,11 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
 ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
 CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Music
+
+`assets/demo/beethoven-op18-1.musicxml`, the first movement of Beethoven's
+String Quartet in F, Op. 18 No. 1 (a Demos piece), is an encoding from the
+music21 corpus (music21 10.5.2, `corpus/beethoven/opus18no1/movement1.mxl`,
+https://github.com/cuthbertLab/music21), distributed there under the terms
+of its corpus licence. The music is in the public domain.

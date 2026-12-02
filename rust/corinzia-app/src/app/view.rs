@@ -236,7 +236,7 @@ impl App {
             panels::tip(flat("Save", true, Message::Act(Action::Save)), "Save (Ctrl+S)"),
             button(text("Export ▾").size(13)).padding([5, 7]).style(theme::flat(self.dialogs.export_menu)).on_press(Message::ExportMenu(!self.dialogs.export_menu)),
             panels::tip(self.recent_picker(), "Scores opened or saved lately"),
-            panels::tip(self.demo_picker(), "Demo pieces to hear what Corinzia plays: an orchestra, a choir, a singer with piano, a string quartet, a jazz band, a chant"),
+            panels::tip(self.demo_picker(), "Demo pieces to hear what Corinzia plays: an orchestra, a choir, a singer with piano, a string quartet, a jazz band, a Beethoven quartet, a chant"),
             panels::spacer(),
             panels::tip(flat("?", true, Message::Act(Action::Help)), "Keyboard shortcuts (F1)"),
             panels::tip(flat("⚙", true, Message::Prefs(PrefsMsg::Open)), "Preferences: theme, audio output, plugin folders (Ctrl+,)"),
