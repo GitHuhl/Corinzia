@@ -1209,3 +1209,51 @@ fn the_navigator_shows_the_place_pressed() {
     let _ = a.update(Message::Navigator(NavMsg::Close));
     assert!(!a.prefs.navigator);
 }
+
+/// A triad, every way the guide gives: in note input C then Alt+3 Alt+3,
+/// or Shift+E Shift+G; outside note input on the selected note (or the
+/// panel's +3 button); below with Alt+Shift; and a note already there.
+#[test]
+fn triads_are_written_by_intervals_letters_and_the_panel() {
+    use iced::keyboard::{key::Named, Key, Modifiers};
+    let chord_at = |a: &App, start: corinzia_score::Frac| -> Vec<(i8, i8)> {
+        let ev = a.editor.project.movements[0].lanes[0].voices[0].events.iter().find(|e| e.start == start && !e.heads.is_empty()).unwrap().clone();
+        ev.heads.iter().map(|h| (h.pitch.step, h.pitch.octave)).collect()
+    };
+    // The keys: Alt+3 is an interval; Alt+Shift+3 ('#') one below.
+    assert_eq!(keys::map(&Key::Character("3".into()), Modifiers::ALT, true), Some(Action::AddInterval(3)));
+    assert_eq!(keys::map(&Key::Character("#".into()), Modifiers::ALT | Modifiers::SHIFT, false), Some(Action::AddInterval(-3)));
+    assert_eq!(keys::map(&Key::Named(Named::F3), Modifiers::empty(), false), Some(Action::ShowPanel(1)));
+    // Note input: C, a third and a third.
+    let mut a = app(View::Page);
+    let _ = a.act(Action::SetInput(true));
+    let start = a.editor.caret;
+    let _ = a.act(Action::Note { step: 0, chord: false });
+    let _ = a.act(Action::AddInterval(3));
+    let _ = a.act(Action::AddInterval(3));
+    let c = chord_at(&a, start);
+    assert_eq!(c.iter().map(|x| x.0).collect::<Vec<_>>(), [0, 2, 4], "C E G: {c:?}");
+    assert!(a.editor.status.contains("third above"), "{}", a.editor.status);
+    // The next note follows the chord, not inside it.
+    let after = a.editor.caret;
+    assert!(after > start);
+    // Letters: D, then Shift+F and Shift+A (D F A).
+    let _ = a.act(Action::Note { step: 1, chord: false });
+    let _ = a.act(Action::Note { step: 3, chord: true });
+    let _ = a.act(Action::Note { step: 5, chord: true });
+    assert_eq!(chord_at(&a, after).iter().map(|x| x.0).collect::<Vec<_>>(), [1, 3, 5]);
+    // Outside note input, on the selected note: the panel's +3, twice.
+    let _ = a.act(Action::SetInput(false));
+    let first = a.editor.project.movements[0].lanes[0].voices[0].events.iter().find(|e| e.start == start).unwrap().heads[0].id;
+    a.editor.select(Some(first));
+    let _ = a.act(Action::AddInterval(8));
+    let top = chord_at(&a, start).last().copied().unwrap();
+    assert_eq!(top.0, 4, "an octave above the top note, G, is G");
+    // Below the bottom: a third under C is A.
+    let _ = a.act(Action::AddInterval(-3));
+    assert_eq!(chord_at(&a, start).first().unwrap().0, 5);
+    // Nothing selected: told how.
+    a.editor.clear_selection();
+    let _ = a.act(Action::AddInterval(3));
+    assert!(a.editor.status.starts_with("Select a note"));
+}

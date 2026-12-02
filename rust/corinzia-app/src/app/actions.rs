@@ -432,6 +432,7 @@ impl App {
                     ed.status = e;
                 }
             }
+            Action::AddInterval(i) => ed.add_interval(i),
             Action::Keypad => {
                 self.prefs.keypad = !self.prefs.keypad;
                 self.save_prefs();

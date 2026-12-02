@@ -159,6 +159,7 @@ struct Tools<'a> {
     lines: Vec<Element<'a, Action>>,
     beams: Vec<Element<'a, Action>>,
     editing: Vec<Element<'a, Action>>,
+    chord: Vec<Element<'a, Action>>,
 }
 
 fn tools(ed: &Editor, voice_colours: bool, alpha: f32) -> Tools<'_> {
@@ -286,11 +287,22 @@ fn tools(ed: &Editor, voice_colours: bool, alpha: f32) -> Tools<'_> {
         tool_a(alpha, "≈", false, false, "Select similar (Ctrl+Shift+A)", Action::SelectSimilar),
         tool_a(alpha, "⧩", false, false, "Select only… top, voice 2, above C5, F#, staccato, dynamics (Ctrl+F)", Action::Popover(PopoverKind::Filter)),
     ];
-    Tools { durations, rhythm, accidentals, voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing }
+    // Chords: a note this interval above the chord's top (Alt+2–8).
+    const CHORD: [(&str, &str); 7] = [
+        ("+2", "Add a second above the chord's top note (Alt+2)"),
+        ("+3", "Add a third above the chord's top note (Alt+3). A triad: a note, then +3, +3"),
+        ("+4", "Add a fourth above the chord's top note (Alt+4)"),
+        ("+5", "Add a fifth above the chord's top note (Alt+5)"),
+        ("+6", "Add a sixth above the chord's top note (Alt+6)"),
+        ("+7", "Add a seventh above the chord's top note (Alt+7)"),
+        ("+8", "Add an octave above the chord's top note (Alt+8)"),
+    ];
+    let chord: Vec<_> = CHORD.iter().enumerate().map(|(i, (l, h))| tool_a(alpha, l, false, false, h, Action::AddInterval(i as i32 + 2))).collect();
+    Tools { durations, rhythm, accidentals, voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing, chord }
 }
 
 pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
-    let Tools { durations, rhythm, accidentals, mut voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing } = tools(ed, voice_colours, 1.0);
+    let Tools { durations, rhythm, accidentals, mut voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing, chord } = tools(ed, voice_colours, 1.0);
     voices.extend(voice_extras);
     column![
         heading("Duration"),
@@ -298,6 +310,8 @@ pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
         grid(rhythm, 7),
         heading("Accidental"),
         grid(accidentals, 7),
+        heading("Chord"),
+        grid(chord, 7),
         heading("Voice"),
         grid(voices, 7),
         heading("Articulations"),

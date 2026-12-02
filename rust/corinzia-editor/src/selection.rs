@@ -811,6 +811,66 @@ impl Editor {
         true
     }
 
+    /// Adds a note `interval` above the chord's top note (2 a second, 3 a
+    /// third, … 8 an octave; negative: below its bottom note), in the key.
+    /// It goes on the selected note or chord, or in note input on the one
+    /// just entered. A triad: a note, then a third and a third (Alt+3,
+    /// Alt+3).
+    pub fn add_interval(&mut self, interval: i32) {
+        let n = interval.abs();
+        if !(2..=8).contains(&n) {
+            return;
+        }
+        let steps = (n - 1) * interval.signum();
+        // The chord: in note input, the one ending at the caret in the voice
+        // written into; else the selection's.
+        let target = if self.input_mode {
+            self.movement().and_then(|m| {
+                let lane = self.caret_lane.min(m.lanes.len().checked_sub(1)?);
+                let vi = m.lanes[lane].voices.iter().position(|v| v.index == self.voice)?;
+                let e = m.lanes[lane].voices[vi].events.iter().rfind(|e| e.start < self.caret && e.end() == self.caret && !e.heads.is_empty())?;
+                Some((lane, vi, e.clone()))
+            })
+        } else {
+            self.selection.and_then(|id| self.event_of(id).map(|(loc, e)| (loc.lane, loc.voice, e.clone()))).filter(|(_, _, e)| !e.heads.is_empty())
+        };
+        let Some((lane, vi, e)) = target else {
+            self.status = "Select a note (or enter one in note input) to add to its chord".into();
+            return;
+        };
+        let by = self.written_interval(lane, e.start);
+        let perc = self.lane_is_percussion(lane);
+        let Some(m) = self.movement() else { return };
+        let fifths = if perc { 0 } else { corinzia_model::shift_key(key_fifths_at(m, e.start), by.fifths()) };
+        let from = if steps > 0 { e.heads.last() } else { e.heads.first() }.map(|h| h.pitch.transposed(by)).unwrap_or_default();
+        let d = edit::diatonic(from) + steps;
+        let p = if perc { edit::from_diatonic(d, 0) } else { edit::nearest_pitch(d.rem_euclid(7), None, fifths, edit::from_diatonic(d, 0)) }.transposed(by.inverse());
+        let start = e.start;
+        let mut out = None;
+        self.transact("Add to chord", |m, ids| {
+            let evs = m.lanes[lane].voices[vi].events.clone();
+            match edit::add_to_chord(&evs, start, p, ids) {
+                Some(r) => {
+                    set_events(m, lane, vi, &r);
+                    out = Some(r);
+                    true
+                }
+                None => false,
+            }
+        });
+        let name = |p: Pitch| format!("{}{}{}", ["C", "D", "E", "F", "G", "A", "B"][p.step.rem_euclid(7) as usize], ["𝄫", "♭", "", "♯", "𝄪"][(p.alter.clamp(-2, 2) + 2) as usize], p.octave);
+        const NAMES: [&str; 7] = ["second", "third", "fourth", "fifth", "sixth", "seventh", "octave"];
+        match out {
+            Some(r) => {
+                if !self.input_mode {
+                    self.selection = r.focus.or(self.selection);
+                }
+                self.status = format!("Added {} a {} {} (Alt+2–8 above, Alt+Shift below)", name(p.transposed(by)), NAMES[(n - 2) as usize], if steps > 0 { "above" } else { "below" });
+            }
+            None => self.status = format!("{} is in the chord already", name(p.transposed(by))),
+        }
+    }
+
     /// An accidental key with music selected (outside note input): the
     /// selected heads take it; pressing it again returns to the key's.
     pub fn set_selection_accidental(&mut self, alter: i8) {

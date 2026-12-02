@@ -141,6 +141,9 @@ pub enum Action {
     Help,
     /// The floating keypad shown or put away.
     Keypad,
+    /// A note added to the selected (or just entered) chord: this interval
+    /// above its top (2 a second … 8 an octave), or below its bottom.
+    AddInterval(i32),
     /// The navigator (the whole score in miniature) shown or put away.
     Navigator,
     /// A picture frame (choose the file) or a blank page before the
@@ -178,6 +181,9 @@ pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
             (Named::Enter, false, false) if !input_mode => Break { page: false },
             (Named::Enter, true, false) => Break { page: true },
             (Named::F1, ..) => Help,
+            (Named::F2, ..) => ShowPanel(0),
+            (Named::F3, ..) => ShowPanel(1),
+            (Named::F4, ..) => ShowPanel(2),
             (Named::F9, ..) => Keypad,
             (Named::F10, ..) => Navigator,
             (Named::Space, false, false) => PlayStop,
@@ -233,8 +239,15 @@ pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
     if alt && !ctrl && c == 'm' {
         return Some(Metronome);
     }
-    if alt && !ctrl && ('1'..='3').contains(&c) {
-        return Some(ShowPanel(c as u8 - b'1'));
+    // Alt+2–8: an interval above the chord's top note; with Shift (the
+    // shifted digits), below its bottom.
+    if alt && !ctrl && ('2'..='8').contains(&c) {
+        return Some(AddInterval((c as u8 - b'0') as i32));
+    }
+    if alt && !ctrl {
+        if let Some(i) = "@#$%^&*".find(c) {
+            return Some(AddInterval(-(i as i32 + 2)));
+        }
     }
     if ctrl && alt && ('1'..='4').contains(&c) {
         return Some(MoveToVoice(c as u8 - b'0'));
