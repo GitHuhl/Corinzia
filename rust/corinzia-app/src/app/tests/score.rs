@@ -1165,7 +1165,7 @@ fn a_dynamic_dragged_onto_a_note_goes_there() {
     let ev = a.editor.project.movements[0].lanes[0].voices[0].events.iter().filter(|e| !e.heads.is_empty()).nth(1).unwrap().clone();
     let id = ev.heads[0].id;
     let screen = head_on_screen(&a, id);
-    let window = iced::Point::new(screen.x + panels::WIDTH + 1.0, screen.y + TOOLBAR_HEIGHT + 1.0);
+    let window = iced::Point::new(screen.x + a.side_width() + crate::splitter::SIZE, screen.y + TOOLBAR_HEIGHT + 1.0);
     assert_eq!(a.note_at_window(window), Some(id));
     let carry = |a: &mut App, path: &[iced::Point]| {
         let _ = a.update(Message::Act(Action::Carry(Box::new(Action::Dynamic(Some(5))), "f".into())));

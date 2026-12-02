@@ -8,7 +8,6 @@ use corinzia_score::score::art;
 use iced::widget::{button, column, container, row, scrollable, text, tooltip, Space};
 use iced::{Element, Font, Length};
 
-pub const WIDTH: f32 = 272.0;
 pub const MUSIC: Font = Font::with_name("Bravura");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,19 +139,11 @@ fn heading(t: &str) -> Element<'_, Action> {
     container(text(t.to_uppercase()).size(10).style(crate::theme::faint)).padding(iced::Padding { top: 8.0, right: 0.0, bottom: 1.0, left: 0.0 }).into()
 }
 
+/// Tools in rows, as many to a row as fit (at most `per_row`): a narrower
+/// panel gives more rows, never smaller buttons.
 fn grid<'a>(items: Vec<Element<'a, Action>>, per_row: usize) -> Element<'a, Action> {
-    let mut rows = column![].spacing(4);
-    let mut it = items.into_iter().peekable();
-    while it.peek().is_some() {
-        let mut r = row![].spacing(4);
-        for _ in 0..per_row {
-            if let Some(e) = it.next() {
-                r = r.push(e);
-            }
-        }
-        rows = rows.push(r);
-    }
-    rows.into()
+    let most = per_row as f32 * 34.0 - 4.0;
+    container(iced::widget::Row::with_children(items).spacing(4).wrap().vertical_spacing(4)).max_width(most).into()
 }
 
 /// The note tools, shared by the Notes panel and the keypad.
@@ -459,7 +450,7 @@ pub fn panel(ed: &Editor, which: Panel, all_movements: bool, voice_colours: bool
         Panel::Structure => structure(ed, all_movements),
         Panel::Motifs => crate::motif_view::page(ed),
     };
-    container(scrollable(container(body).padding(iced::Padding { top: 0.0, right: 12.0, bottom: 16.0, left: 12.0 })).height(Length::Fill)).width(WIDTH).height(Length::Fill).into()
+    container(scrollable(container(body).padding(iced::Padding { top: 0.0, right: 12.0, bottom: 16.0, left: 12.0 })).height(Length::Fill)).width(Length::Fill).height(Length::Fill).into()
 }
 
 /// Neanes, for the Byzantine palette.

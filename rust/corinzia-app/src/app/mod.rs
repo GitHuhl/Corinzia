@@ -321,6 +321,8 @@ pub(crate) enum Message {
     /// The divider between the arrange view and the mixer dragged (pixels;
     /// none: let go).
     SplitMixer(Option<f32>),
+    /// The Score tab's side panel's edge dragged (by so much; none: let go).
+    SplitPanel(Option<f32>),
     ZoomBy(f32),
     Canvas(ViewEvent),
     Key(iced::keyboard::Event),
@@ -732,7 +734,7 @@ impl App {
     /// The score canvas's size: the window less the toolbar, side panel and
     /// status bar (and their hairlines).
     pub(crate) fn viewport(&self) -> Size {
-        Size::new((self.window.width - panels::WIDTH - 1.0).max(100.0), (self.window.height - TOOLBAR_HEIGHT - 1.0 - TRANSPORT_HEIGHT - 1.0 - 27.0).max(100.0))
+        Size::new((self.window.width - self.side_width() - crate::splitter::SIZE).max(100.0), (self.window.height - TOOLBAR_HEIGHT - 1.0 - TRANSPORT_HEIGHT - 1.0 - 27.0).max(100.0))
     }
 
     /// Pans so that the selection (or the caret's note) is in view.

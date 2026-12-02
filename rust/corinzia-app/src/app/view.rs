@@ -172,8 +172,7 @@ impl App {
         let hline = || container(Space::new()).height(1).width(Length::Fill).style(theme::hairline);
         let body: Element<'_, Message> = match self.tab {
             Tab::Score => {
-                let vline = container(Space::new()).width(1).height(Length::Fill).style(theme::hairline);
-                row![self.side_panel(), vline, self.desk()].height(Length::Fill).into()
+                row![self.side_panel(), crate::splitter::view(true, Message::SplitPanel), self.desk()].height(Length::Fill).into()
             }
             Tab::Explore => {
                 let panel = container(container(self.along_panel()).max_width(1100)).padding(iced::Padding { top: 16.0, left: 20.0, right: 20.0, bottom: 0.0 }).width(Length::Fill).align_x(iced::Alignment::Center);
@@ -280,7 +279,7 @@ impl App {
             ("Motifs", self.score.panel == Panel::Motifs, Message::SetPanel(Panel::Motifs)),
         ]))
         .padding([10, 12]);
-        container(column![tabs, panels::panel(&self.editor, self.score.panel, self.score.all_movements, self.prefs.voice_colours).map(Message::Act)]).width(panels::WIDTH).height(Length::Fill).style(theme::panel).into()
+        container(column![tabs, panels::panel(&self.editor, self.score.panel, self.score.all_movements, self.prefs.voice_colours).map(Message::Act)]).width(self.side_width()).height(Length::Fill).style(theme::panel).into()
     }
 
     /// The score canvas, with the popover, the cards and the Export menu over it.

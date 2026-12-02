@@ -50,20 +50,25 @@ pub struct Layout {
     pub side_width: f32,
     pub lane_height: f32,
     pub header_width: f32,
+    /// The Score tab's side panel (its tools wrap onto more rows when it
+    /// is narrower, never smaller).
+    pub notes_width: f32,
 }
 
 impl Default for Layout {
     fn default() -> Self {
-        Layout { mixer_height: 420.0, side_width: 300.0, lane_height: 56.0, header_width: crate::arrange::HEADER }
+        Layout { mixer_height: 420.0, side_width: 300.0, lane_height: 56.0, header_width: crate::arrange::HEADER, notes_width: 272.0 }
     }
 }
 
 impl Layout {
     pub const MIXER: (f32, f32) = (140.0, 1200.0);
     pub const SIDE: (f32, f32) = (200.0, 700.0);
+    pub const NOTES: (f32, f32) = (240.0, 640.0);
     pub fn sane(mut self) -> Layout {
         self.mixer_height = self.mixer_height.clamp(Self::MIXER.0, Self::MIXER.1);
         self.side_width = self.side_width.clamp(Self::SIDE.0, Self::SIDE.1);
+        self.notes_width = self.notes_width.clamp(Self::NOTES.0, Self::NOTES.1);
         self.lane_height = self.lane_height.clamp(crate::arrange::LANE_HEIGHTS.0, crate::arrange::LANE_HEIGHTS.1);
         self.header_width = self.header_width.clamp(crate::arrange::HEADER_WIDTHS.0, crate::arrange::HEADER_WIDTHS.1);
         self

@@ -80,13 +80,18 @@ impl App {
         }
     }
 
+    /// The Score tab's side panel's width (as the person left it).
+    pub(crate) fn side_width(&self) -> f32 {
+        self.prefs.layout.notes_width.clamp(crate::prefs::Layout::NOTES.0, crate::prefs::Layout::NOTES.1)
+    }
+
     /// The note or rest under a point in the window (the Score tab's page).
     pub(crate) fn note_at_window(&self, p: iced::Point) -> Option<u64> {
         if self.tab != Tab::Score {
             return None;
         }
         let v = self.viewport();
-        let (x, y) = (p.x - panels::WIDTH - 1.0, p.y - TOOLBAR_HEIGHT - 1.0);
+        let (x, y) = (p.x - self.side_width() - crate::splitter::SIZE, p.y - TOOLBAR_HEIGHT - 1.0);
         if x < 0.0 || y < 0.0 || x > v.width || y > v.height {
             return None;
         }
