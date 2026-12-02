@@ -219,6 +219,7 @@ impl App {
         let rule = || container(Space::new()).width(1).height(22).style(theme::rule);
         // Two rows: the tabs, undo and the files above; the players and the
         // score's views below. (Playback is in the transport bar at the foot.)
+        let has_selection = ed.selection.is_some() || ed.range.is_some() || !ed.picked.is_empty();
         let top = row![
             text("Corinzia").size(15).font(bold).style(theme::accent),
             segmented(vec![
@@ -229,6 +230,9 @@ impl App {
             rule(),
             panels::tip(flat("↶", ed.can_undo(), Message::Act(Action::Undo)), self.undo_tip.as_str()),
             panels::tip(flat("↷", ed.can_redo(), Message::Act(Action::Redo)), "Redo (Ctrl+Shift+Z)"),
+            panels::tip(flat("Cut", has_selection, Message::Act(Action::Cut)), "Cut the selection (Ctrl+X)"),
+            panels::tip(flat("Copy", has_selection, Message::Act(Action::Copy)), "Copy the selection (Ctrl+C)"),
+            panels::tip(flat("Paste", ed.has_clip(), Message::Act(Action::Paste)), "Paste at the selection or the caret (Ctrl+V)"),
             rule(),
             panels::tip(flat("New", true, Message::Act(Action::New)), "New score (Ctrl+N)"),
             panels::tip(flat("Open", true, Message::Act(Action::Open)), "Open a project or MusicXML file (Ctrl+O)"),
@@ -260,6 +264,10 @@ impl App {
                 .push(panels::tip(
                     button(text("⌗  Keypad").size(13)).padding([5, 10]).style(theme::tool(self.prefs.keypad)).on_press(Message::Act(Action::Keypad)),
                     "Floating keypad (F9): note values, marks and voices, to move anywhere over the score",
+                ))
+                .push(panels::tip(
+                    button(text("▣  Navigator").size(13)).padding([5, 10]).style(theme::tool(self.prefs.navigator)).on_press(Message::Act(Action::Navigator)),
+                    "Navigator (F10): the whole score in miniature; click or drag in it to go there",
                 ))
                 .push(panels::tip(
                     button(text("Transposed").size(13)).padding([5, 10]).style(theme::tool(ed.transposed)).on_press(Message::Act(Action::Transposed)),
@@ -300,6 +308,17 @@ impl App {
                     iced::widget::mouse_area(iced::widget::Space::new().width(Length::Fill).height(Length::Fill))
                         .on_move(|p| Message::Keypad(KeypadMsg::Drag(p)))
                         .on_release(Message::Keypad(KeypadMsg::Release))
+                        .interaction(iced::mouse::Interaction::Grabbing),
+                );
+            }
+        }
+        if self.prefs.navigator && !self.score.pages.is_empty() {
+            desk = desk.push(self.navigator_card());
+            if self.score.nav.grab.is_some() {
+                desk = desk.push(
+                    iced::widget::mouse_area(iced::widget::Space::new().width(Length::Fill).height(Length::Fill))
+                        .on_move(|p| Message::Navigator(NavMsg::Drag(p)))
+                        .on_release(Message::Navigator(NavMsg::Release))
                         .interaction(iced::mouse::Interaction::Grabbing),
                 );
             }
@@ -351,18 +370,6 @@ impl App {
             border: iced::Border { color: fade(st.border.color), ..st.border },
             ..st
         };
-        let close = button(container(text("✕").size(11)).center(Length::Fill)).width(18).height(18).padding(0).style(move |t, s| fade_button(theme::flat(false)(t, s))).on_press(Message::Keypad(KeypadMsg::Close));
-        let label = text("Keypad").size(12).style(move |_| iced::widget::text::Style { color: Some(fade(theme::palette().dim)) });
-        let title = iced::widget::mouse_area(
-            container(row![label, panels::spacer(), panels::tip(close, "Close the keypad (F9)")].align_y(iced::Alignment::Center))
-                .padding(iced::Padding { left: KEYPAD_PAD, right: 4.0, top: 0.0, bottom: 0.0 })
-                .height(KEYPAD_TITLE)
-                .center_y(KEYPAD_TITLE)
-                .width(Length::Fill)
-                .style(move |_| container::Style { background: Some(iced::Background::Color(fade(theme::palette().raised))), border: iced::border::rounded(iced::border::top(6)), ..Default::default() }),
-        )
-        .on_press(Message::Keypad(KeypadMsg::Grab))
-        .interaction(if k.grab.is_some() { iced::mouse::Interaction::Grabbing } else { iced::mouse::Interaction::Grab });
         let mut tabs = row![].spacing(3);
         for (i, (label, hint)) in panels::KEYPAD_PAGES.iter().enumerate() {
             let active = k.page == i as u8;
@@ -370,22 +377,49 @@ impl App {
             tabs = tabs.push(panels::tip(b, hint));
         }
         let keys = panels::keypad(&self.editor, k.page, self.prefs.voice_colours, alpha).map(Message::Act);
-        let body = container(column![tabs, keys].spacing(6)).padding(KEYPAD_PAD);
-        let card = container(column![title, body]).width(KEYPAD_WIDTH).padding(1).style(move |t| {
-            let st = theme::card(t);
-            container::Style {
-                background: st.background.map(|b| match b {
-                    iced::Background::Color(c) => iced::Background::Color(fade(c)),
-                    other => other,
-                }),
-                border: iced::Border { color: fade(st.border.color), ..st.border },
-                shadow: iced::Shadow { color: fade(st.shadow.color), ..st.shadow },
-                ..st
-            }
-        });
-        let card = iced::widget::opaque(iced::widget::mouse_area(card).on_enter(Message::Keypad(KeypadMsg::Hover(true))).on_exit(Message::Keypad(KeypadMsg::Hover(false))));
-        let (x, y) = self.keypad_at();
-        container(card).padding(iced::Padding { top: y, left: x, right: 0.0, bottom: 0.0 }).into()
+        let body = column![tabs, keys].spacing(6).into();
+        let frame = FloatWindow {
+            title: "Keypad",
+            close_hint: "Close the keypad (F9)",
+            alpha,
+            grabbing: k.grab.is_some(),
+            width: KEYPAD_WIDTH,
+            on_close: Message::Keypad(KeypadMsg::Close),
+            on_grab: Message::Keypad(KeypadMsg::Grab),
+            on_hover: |on| Message::Keypad(KeypadMsg::Hover(on)),
+        };
+        frame.view(body, self.keypad_at())
+    }
+
+    /// The navigator: the whole score in miniature, the part on screen
+    /// outlined; a press or drag in it shows that part.
+    fn navigator_card(&self) -> Element<'_, Message> {
+        let n = self.score.nav;
+        let alpha = if n.hovered || n.grab.is_some() { 1.0 } else { 0.5 };
+        let vertical = self.score.view == View::Page;
+        let origins = crate::score_view::page_origins(&self.score.pages, vertical);
+        // The miniature is drawn again only when the engraving changes.
+        let key = self.score.pages_gen.wrapping_mul(2) + vertical as u64;
+        if self.score.nav_drawn.replace(key) != key {
+            self.score.nav_cache.clear();
+        }
+        let v = self.viewport();
+        let scale = self.score.zoom * crate::score_view::BASE_PX;
+        let seen = iced::Rectangle::new(iced::Point::new(-self.score.pan.x / scale, -self.score.pan.y / scale), iced::Size::new(v.width / scale, v.height / scale));
+        let h = crate::navigator::height(&self.score.pages);
+        let map = crate::navigator::Map { pages: &self.score.pages, origins, seen, cache: &self.score.nav_cache, alpha };
+        let body = Element::from(iced::widget::canvas(map).width(crate::navigator::WIDTH).height(h)).map(|p| Message::Navigator(NavMsg::Jump(p)));
+        let frame = FloatWindow {
+            title: "Navigator",
+            close_hint: "Close the navigator (F10)",
+            alpha,
+            grabbing: n.grab.is_some(),
+            width: crate::navigator::WIDTH + 2.0 * KEYPAD_PAD + 2.0,
+            on_close: Message::Navigator(NavMsg::Close),
+            on_grab: Message::Navigator(NavMsg::Grab),
+            on_hover: |on| Message::Navigator(NavMsg::Hover(on)),
+        };
+        frame.view(body, self.navigator_at())
     }
 
     /// A time signature's right-click menu, by the click.
@@ -684,5 +718,62 @@ impl App {
         .padding([5, 9])
         .width(130)
         .into()
+    }
+}
+
+/// A small window floating over the score (the keypad, the navigator): a
+/// title bar to drag it by, anywhere on it, with a close box; half
+/// transparent while the pointer is away (`alpha`).
+struct FloatWindow {
+    title: &'static str,
+    close_hint: &'static str,
+    alpha: f32,
+    grabbing: bool,
+    width: f32,
+    on_close: Message,
+    on_grab: Message,
+    on_hover: fn(bool) -> Message,
+}
+
+impl FloatWindow {
+    fn view<'a>(self, body: Element<'a, Message>, (x, y): (f32, f32)) -> Element<'a, Message> {
+        let alpha = self.alpha;
+        let fade = move |c: iced::Color| iced::Color { a: c.a * alpha, ..c };
+        let fade_button = move |st: button::Style| button::Style {
+            background: st.background.map(|b| match b {
+                iced::Background::Color(c) => iced::Background::Color(fade(c)),
+                other => other,
+            }),
+            text_color: fade(st.text_color),
+            border: iced::Border { color: fade(st.border.color), ..st.border },
+            ..st
+        };
+        let close = button(container(text("✕").size(11)).center(Length::Fill)).width(18).height(18).padding(0).style(move |t, s| fade_button(theme::flat(false)(t, s))).on_press(self.on_close);
+        let label = text(self.title).size(12).style(move |_| iced::widget::text::Style { color: Some(fade(theme::palette().dim)) });
+        let title = iced::widget::mouse_area(
+            container(row![label, panels::spacer(), panels::tip(close, self.close_hint)].align_y(iced::Alignment::Center))
+                .padding(iced::Padding { left: KEYPAD_PAD, right: 4.0, top: 0.0, bottom: 0.0 })
+                .height(KEYPAD_TITLE)
+                .center_y(KEYPAD_TITLE)
+                .width(Length::Fill)
+                .style(move |_| container::Style { background: Some(iced::Background::Color(fade(theme::palette().raised))), border: iced::border::rounded(iced::border::top(6)), ..Default::default() }),
+        )
+        .on_press(self.on_grab)
+        .interaction(if self.grabbing { iced::mouse::Interaction::Grabbing } else { iced::mouse::Interaction::Grab });
+        let card = container(column![title, container(body).padding(KEYPAD_PAD)]).width(self.width).padding(1).style(move |t| {
+            let st = theme::card(t);
+            container::Style {
+                background: st.background.map(|b| match b {
+                    iced::Background::Color(c) => iced::Background::Color(fade(c)),
+                    other => other,
+                }),
+                border: iced::Border { color: fade(st.border.color), ..st.border },
+                shadow: iced::Shadow { color: fade(st.shadow.color), ..st.shadow },
+                ..st
+            }
+        });
+        let on_hover = self.on_hover;
+        let card = iced::widget::opaque(iced::widget::mouse_area(card).on_enter(on_hover(true)).on_exit(on_hover(false)));
+        container(card).padding(iced::Padding { top: y, left: x, right: 0.0, bottom: 0.0 }).into()
     }
 }

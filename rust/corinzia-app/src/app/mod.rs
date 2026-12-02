@@ -119,6 +119,26 @@ pub(crate) enum CarryMsg {
     Drop,
 }
 
+/// The navigator's window: closing it, dragging it, and a press or drag in
+/// its miniature (a desk point to show).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum NavMsg {
+    Close,
+    Hover(bool),
+    Grab,
+    Drag(iced::Point),
+    Release,
+    Jump(iced::Point),
+}
+
+/// The navigator on screen: the pointer over it, and while dragged, where
+/// it was taken (as the keypad's).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Navigator {
+    pub(crate) hovered: bool,
+    pub(crate) grab: Option<Option<iced::Vector>>,
+}
+
 /// The keypad's own controls (its keys send `Action`s).
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum KeypadMsg {
@@ -188,6 +208,11 @@ pub(crate) struct ScoreState {
     pub(crate) keypad: Keypad,
     /// A dynamic or mark being dragged onto a note.
     pub(crate) carry: Option<Carry>,
+    /// The navigator's window, and its miniature's drawing (made again
+    /// when what it was drawn from changes: `nav_drawn`).
+    pub(crate) nav: Navigator,
+    pub(crate) nav_cache: canvas::Cache,
+    pub(crate) nav_drawn: std::cell::Cell<u64>,
 }
 
 /// The Mix tab: the mixer's selection, the arrange view and the piano roll.
@@ -308,6 +333,8 @@ pub(crate) enum Message {
     Keypad(KeypadMsg),
     /// A dynamic or mark dragged from the panel onto a note.
     Carry(CarryMsg),
+    /// The navigator window.
+    Navigator(NavMsg),
     SetView(View),
     SetPanel(Panel),
     Mix(mix::MixMsg),
@@ -482,6 +509,9 @@ impl App {
                 voices: Default::default(),
                 keypad: Keypad::default(),
                 carry: None,
+                nav: Navigator::default(),
+                nav_cache: canvas::Cache::new(),
+                nav_drawn: std::cell::Cell::new(u64::MAX),
                 cache: canvas::Cache::new(),
                 pages_gen: 0,
                 drawn: std::cell::Cell::new(0),

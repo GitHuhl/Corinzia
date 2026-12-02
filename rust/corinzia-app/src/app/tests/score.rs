@@ -1184,3 +1184,28 @@ fn a_dynamic_dragged_onto_a_note_goes_there() {
     assert_eq!(dynamic(&a), None);
     assert_eq!(a.editor.status, "Drop it on a note");
 }
+
+/// The navigator opens with F10; a press in its miniature centres the view
+/// there; it is dragged by its title bar and put away.
+#[test]
+fn the_navigator_shows_the_place_pressed() {
+    use crate::app::NavMsg;
+    let mut a = app(View::Page);
+    let _ = a.update(Message::Act(Action::Navigator));
+    assert!(a.prefs.navigator);
+    let at = iced::Point::new(30.0, 40.0);
+    let _ = a.update(Message::Navigator(NavMsg::Jump(at)));
+    let v = a.viewport();
+    let scale = a.score.zoom * score_view::BASE_PX;
+    let centre = iced::Point::new((v.width / 2.0 - a.score.pan.x) / scale, (v.height / 2.0 - a.score.pan.y) / scale);
+    assert!(centre.distance(at) < 0.01, "{centre:?}");
+    let (x0, y0) = a.navigator_at();
+    let _ = a.update(Message::Navigator(NavMsg::Grab));
+    let _ = a.update(Message::Navigator(NavMsg::Drag(iced::Point::new(x0 + 20.0, y0 + 5.0))));
+    let _ = a.update(Message::Navigator(NavMsg::Drag(iced::Point::new(x0 - 80.0, y0 - 105.0))));
+    let _ = a.update(Message::Navigator(NavMsg::Release));
+    let (x1, y1) = a.navigator_at();
+    assert!((x1 - (x0 - 100.0)).abs() < 0.5 && (y1 - (y0 - 110.0)).abs() < 0.5, "{x0},{y0} -> {x1},{y1}");
+    let _ = a.update(Message::Navigator(NavMsg::Close));
+    assert!(!a.prefs.navigator);
+}

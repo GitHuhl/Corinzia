@@ -141,6 +141,8 @@ pub enum Action {
     Help,
     /// The floating keypad shown or put away.
     Keypad,
+    /// The navigator (the whole score in miniature) shown or put away.
+    Navigator,
     /// A picture frame (choose the file) or a blank page before the
     /// selected bar.
     PictureFrame,
@@ -177,6 +179,7 @@ pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
             (Named::Enter, true, false) => Break { page: true },
             (Named::F1, ..) => Help,
             (Named::F9, ..) => Keypad,
+            (Named::F10, ..) => Navigator,
             (Named::Space, false, false) => PlayStop,
             // Input mode moves the caret; otherwise the arrows walk notes.
             (Named::ArrowLeft | Named::ArrowRight, _, false) => {

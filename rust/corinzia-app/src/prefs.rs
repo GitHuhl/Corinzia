@@ -37,6 +37,10 @@ pub struct Prefs {
     /// The keypad: open, and where (pixels from the score's top left).
     pub keypad: bool,
     pub keypad_at: (f32, f32),
+    /// The navigator: open, and where (as the keypad; by default at the
+    /// score's bottom right).
+    pub navigator: bool,
+    pub navigator_at: (f32, f32),
     /// Scores opened or saved lately, the latest first.
     pub recent: Vec<String>,
 }
@@ -77,7 +81,7 @@ impl Layout {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { theme: "Dark".into(), output_device: String::new(), sample_rate: 48000, buffer: 2048, plugin_paths: vec![], default_plugin_paths: true, midi_input: String::new(), layout: Layout::default(), metronome: false, count_in: 0, play_selection_only: true, play_part_only: true, voice_colours: false, keypad: false, keypad_at: (-1.0, 16.0), recent: vec![] }
+        Prefs { theme: "Dark".into(), output_device: String::new(), sample_rate: 48000, buffer: 2048, plugin_paths: vec![], default_plugin_paths: true, midi_input: String::new(), layout: Layout::default(), metronome: false, count_in: 0, play_selection_only: true, play_part_only: true, voice_colours: false, keypad: false, keypad_at: (-1.0, 16.0), navigator: false, navigator_at: (-1.0, -1.0), recent: vec![] }
     }
 }
 

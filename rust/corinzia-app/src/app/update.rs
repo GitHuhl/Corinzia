@@ -76,6 +76,7 @@ impl App {
             Message::Menu(msg) => return self.menu(msg),
             Message::Keypad(msg) => self.keypad(msg),
             Message::Carry(msg) => return self.carry(msg),
+            Message::Navigator(msg) => self.navigator(msg),
             Message::Along(msg) => return self.along(msg),
             Message::Canvas(e) => {
                 // Anything done on the page closes the menu.

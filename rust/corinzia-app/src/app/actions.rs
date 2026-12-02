@@ -111,6 +111,60 @@ impl App {
         ((v.width - KEYPAD_WIDTH - 32.0).max(0.0), (v.height - KEYPAD_TITLE).max(0.0))
     }
 
+    /// The navigator: closing it, dragging its window, and a press or drag
+    /// in its miniature, which centres the view on that point.
+    pub(crate) fn navigator(&mut self, msg: NavMsg) {
+        match msg {
+            NavMsg::Close => {
+                self.prefs.navigator = false;
+                self.save_prefs();
+            }
+            NavMsg::Hover(on) => self.score.nav.hovered = on,
+            NavMsg::Grab => self.score.nav.grab = Some(None),
+            NavMsg::Drag(p) => {
+                let Some(g) = self.score.nav.grab else { return };
+                let g = g.unwrap_or_else(|| {
+                    let (x, y) = self.navigator_at();
+                    iced::Vector::new(p.x - x, p.y - y)
+                });
+                self.score.nav.grab = Some(Some(g));
+                let (w, h) = self.navigator_room();
+                self.prefs.navigator_at = ((p.x - g.x).clamp(0.0, w), (p.y - g.y).clamp(0.0, h));
+            }
+            NavMsg::Release => {
+                if self.score.nav.grab.take().is_some() {
+                    self.save_prefs();
+                }
+            }
+            NavMsg::Jump(at) => {
+                let v = self.viewport();
+                let scale = self.score.zoom * crate::score_view::BASE_PX;
+                self.score.pan = iced::Vector::new(v.width / 2.0 - at.x * scale, v.height / 2.0 - at.y * scale);
+            }
+        }
+    }
+
+    /// The navigator window's height: its title bar and the miniature.
+    pub(crate) fn navigator_height(&self) -> f32 {
+        KEYPAD_TITLE + crate::navigator::height(&self.score.pages) + 2.0 * KEYPAD_PAD + 2.0
+    }
+
+    /// How far right and down the navigator may go: whole across, and its
+    /// title bar always in the score's area.
+    pub(crate) fn navigator_room(&self) -> (f32, f32) {
+        let v = self.viewport();
+        ((v.width - crate::navigator::WIDTH - 2.0 * KEYPAD_PAD - 2.0 - 32.0).max(0.0), (v.height - KEYPAD_TITLE).max(0.0))
+    }
+
+    /// Where the navigator stands (by default at the score's bottom right).
+    pub(crate) fn navigator_at(&self) -> (f32, f32) {
+        let (w, h) = self.navigator_room();
+        let (x, y) = self.prefs.navigator_at;
+        let x = if x < 0.0 { w - 16.0 } else { x };
+        let y = if y < 0.0 { self.viewport().height - self.navigator_height() - 16.0 } else { y };
+        (x.clamp(0.0, w), y.clamp(0.0, h))
+    }
+
     /// Where the keypad stands (by default at the score's top right).
     pub(crate) fn keypad_at(&self) -> (f32, f32) {
         let (w, h) = self.keypad_room();
@@ -380,6 +434,10 @@ impl App {
             }
             Action::Keypad => {
                 self.prefs.keypad = !self.prefs.keypad;
+                self.save_prefs();
+            }
+            Action::Navigator => {
+                self.prefs.navigator = !self.prefs.navigator;
                 self.save_prefs();
             }
             Action::Flip => {} // a slur's (slur_action)

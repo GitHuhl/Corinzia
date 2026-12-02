@@ -197,6 +197,11 @@ impl App {
                 }
                 _ => return Err("keypad on|off | keypad page 1..3".into()),
             },
+            "navigator" => match arg(0) {
+                "on" | "off" if (arg(0) == "on") != self.prefs.navigator => self.run_action(Action::Navigator),
+                "on" | "off" => Value::Null,
+                _ => return Err("navigator on|off".into()),
+            },
             "phrasing" => match arg(0) {
                 "on" => self.run_action(Action::Phrasing(true)),
                 "off" => self.run_action(Action::Phrasing(false)),
