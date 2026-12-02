@@ -30,19 +30,20 @@ PY
 fi
 shots() {
     # Engraving shown in ink (voice colours off), as it prints.
-    shot() { local name=$1; shift; "$here/scripts/screenshot.sh" "$out/$name.png" --do 'voice colours off' "$@" | tail -n 1; }
+    # Each starts with the floating windows closed (they are remembered).
+    shot() { local name=$1; shift; "$here/scripts/screenshot.sh" "$out/$name.png" --do 'voice colours off' --do 'keypad off' --do 'navigator off' "$@" | tail -n 1; }
     shot orchestra
-    shot quartet "$cache/movement1.mxl"
-    shot quartet-panorama "$cache/movement1.mxl" --view panorama
-    shot quartet-part "$cache/movement1.mxl" --part 1
+    shot quartet --demo 6
+    shot quartet-panorama --demo 6 --view panorama
+    shot quartet-part --demo 6 --part 1
     shot aria "$cache/Lascia_chio_pianga.mxl"
     shot leadsheet "$cache/fosterBrownHair.mxl"
-    shot mix "$cache/movement1.mxl" --keys 'ctrl+2'
+    shot mix --demo 6 --keys 'ctrl+2'
     shot choir --demo 2
     shot jazz --demo 5
-    shot keypad --demo 3 --do 'voice colours on' --keys 'f9'
+    shot keypad --demo 3 --do 'voice colours on' --do 'keypad on' --do 'keypad hover'
     shot stretch --demo 5 --do 'tab mix' --do 'audio track Recorded' --do 'audio track Stretched' --do 'select bar 1' --do "audio add Recorded $cache/loop100.wav" --do 'select bar 1' --do "audio add Stretched $cache/loop100.wav" --do 'audio stretch Stretched'
-    shot byzantine --chant 1 --keys 'home right right right right right right right right right right right right'
+    shot byzantine --demo 7 --keys 'home right right right right right right right right right right right right'
     shot help --keys 'f1'
     shot new-score --keys 'ctrl+n'
     shot preferences --keys 'ctrl+,'

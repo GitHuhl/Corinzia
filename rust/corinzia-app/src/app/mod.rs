@@ -574,7 +574,7 @@ impl App {
             undo_tip: String::new(),
             screenshot: None,
             frames: 0,
-            window: Size::new(1280.0, 860.0),
+            window: (if cfg!(test) { None } else { crate::cli::args().size }).map_or(Size::new(1280.0, 860.0), |(w, h)| Size::new(w, h)),
             drag_over: None,
         };
         app.sync();
@@ -868,6 +868,9 @@ impl App {
         let window = iced::event::listen_with(|e, _, _| match e {
             iced::Event::Window(iced::window::Event::FileDropped(p)) => Some(Message::Dropped(p)),
             iced::Event::Window(iced::window::Event::Resized(s)) => Some(Message::Resized(s)),
+            // The size it opened at (a window opened at another size than
+            // asked, or at the size asked, sends no resize).
+            iced::Event::Window(iced::window::Event::Opened { size, .. }) => Some(Message::Resized(size)),
             _ => None,
         });
         let keys = Subscription::batch([iced::keyboard::listen().map(Message::Key), window, Subscription::run(dnd_events)]);
