@@ -60,7 +60,7 @@ fn picture_handle(p: &corinzia_layout::display::Picture) -> iced::advanced::imag
 }
 
 /// Bravura glyph outlines as paths in staff spaces (y down), built once.
-fn glyph_path(codepoint: u32) -> Option<Path> {
+pub(crate) fn glyph_path(codepoint: u32) -> Option<Path> {
     static CACHE: OnceLock<std::sync::Mutex<HashMap<u32, Option<Path>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     if let Some(p) = cache.lock().unwrap().get(&codepoint) {
@@ -95,6 +95,16 @@ fn glyph_path(codepoint: u32) -> Option<Path> {
     });
     cache.lock().unwrap().insert(codepoint, path.clone());
     path
+}
+
+/// A glyph's ink box in staff spaces (y up), from its outline: (left,
+/// bottom, right, top).
+pub(crate) fn glyph_bounds(codepoint: u32) -> Option<(f32, f32, f32, f32)> {
+    let (data, ch) = corinzia_layout::byz_font::glyph_source(codepoint);
+    let face = ttf_parser::Face::parse(data, 0).ok()?;
+    let r = face.glyph_bounding_box(face.glyph_index(ch?)?)?;
+    let u = face.units_per_em() as f32 / 4.0;
+    Some((r.x_min as f32 / u, r.y_min as f32 / u, r.x_max as f32 / u, r.y_max as f32 / u))
 }
 
 fn is_hit_target(codepoint: u32) -> bool {

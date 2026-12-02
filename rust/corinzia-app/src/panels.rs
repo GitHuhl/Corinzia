@@ -39,21 +39,47 @@ fn faded(mut st: button::Style, alpha: f32) -> button::Style {
     st
 }
 
-/// Music-font symbols centred on their own ink. They're drawn from
-/// their baseline, so a stemmed note sat high in its square: each is moved
-/// by its SMuFL bounding box (a quarter of the size per staff space).
-pub fn music_glyph<'a>(label: &'a str, size: f32) -> Element<'a, Action> {
-    let font = corinzia_layout::font::Font::get(corinzia_layout::font::MusicFont::Bravura);
-    let b = label.chars().next().map(|c| font.bbox_of(c as u32)).unwrap_or_default();
-    // How far the ink's middle is above the baseline, in pixels.
-    let up = (b.ne.1 + b.sw.1) / 2.0 * size / 4.0;
-    let pad = if up > 0.0 { iced::Padding { top: 2.0 * up, ..iced::Padding::ZERO } } else { iced::Padding { bottom: -2.0 * up, ..iced::Padding::ZERO } };
-    container(text(label).font(MUSIC).size(size).line_height(1.0)).padding(pad).into()
+/// A music-font symbol drawn from its outline, centred on its own ink in
+/// its square. (As text, each sat on its baseline: stemmed notes high,
+/// tall ones clipped.) Scaled down only if its ink would not fit.
+struct Icon {
+    code: u32,
+    /// Pixels per staff space at full size.
+    scale: f32,
+    active: bool,
+    alpha: f32,
+}
+
+impl<M> iced::widget::canvas::Program<M> for Icon {
+    type State = ();
+    fn draw(&self, _: &(), renderer: &iced::Renderer, theme: &iced::Theme, bounds: iced::Rectangle, _: iced::mouse::Cursor) -> Vec<iced::widget::canvas::Geometry> {
+        let mut f = iced::widget::canvas::Frame::new(renderer, bounds.size());
+        if let (Some(path), Some((x0, y0, x1, y1))) = (crate::score_view::glyph_path(self.code), crate::score_view::glyph_bounds(self.code)) {
+            let (w, h) = ((x1 - x0).max(0.01), (y1 - y0).max(0.01));
+            let room = (bounds.width - 6.0).min(bounds.height - 6.0);
+            let s = self.scale.min(room / w).min(room / h);
+            let colour = crate::theme::tool(self.active)(theme, button::Status::Active).text_color;
+            f.translate(iced::Vector::new(bounds.width / 2.0 - (x0 + x1) / 2.0 * s, bounds.height / 2.0 + (y0 + y1) / 2.0 * s));
+            f.scale(s);
+            f.fill(&path, iced::Color { a: colour.a * self.alpha, ..colour });
+        }
+        vec![f.into_geometry()]
+    }
+}
+
+/// A one-symbol music label as an [`Icon`] filling a 30-pixel button
+/// (`size`: the font size in pixels); longer labels as text.
+pub fn music_glyph<'a, M: 'a>(label: &'a str, size: f32, active: bool, alpha: f32) -> Element<'a, M> {
+    let mut chars = label.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => iced::widget::canvas(Icon { code: c as u32, scale: size / 4.0, active, alpha }).width(30).height(30).into(),
+        _ => container(text(label).font(MUSIC).size(size).line_height(1.0)).center(Length::Fill).into(),
+    }
 }
 
 fn tool_a<'a>(alpha: f32, label: &'a str, music: bool, active: bool, hint: &'a str, action: Action) -> Element<'a, Action> {
     let t = if music {
-        music_glyph(label, 22.0)
+        music_glyph(label, 22.0, active, alpha)
     } else {
         container(text(label).size(14)).into()
     };
@@ -93,24 +119,6 @@ fn voice_tool<'a>(alpha: f32, label: &'a str, voice: u8, active: bool, hint: &'a
         })
         .on_press(action);
     tip(b, hint)
-}
-
-/// Moves the selection to a voice: a button marked in the voice's colour.
-fn voice_move<'a>(alpha: f32, voice: u8) -> Element<'a, Action> {
-    const LABELS: [&str; 4] = ["→ 1", "→ 2", "→ 3", "→ 4"];
-    const HINTS: [&str; 4] = ["Move the selected notes to voice 1 (Ctrl+Alt+1)", "Move the selected notes to voice 2 (Ctrl+Alt+2)", "Move the selected notes to voice 3 (Ctrl+Alt+3)", "Move the selected notes to voice 4 (Ctrl+Alt+4)"];
-    let c = if voice == 1 { crate::theme::palette().text } else { lighten(crate::score_view::voice_colour(voice)) };
-    let b = button(container(text(LABELS[voice as usize - 1]).size(13)).center_x(Length::Fill).center_y(Length::Fill))
-        .height(26)
-        .width(Length::Fill)
-        .padding(0)
-        .style(move |t, s| {
-            let mut st = crate::theme::tool(false)(t, s);
-            st.text_color = c;
-            faded(st, alpha)
-        })
-        .on_press(Action::MoveToVoice(voice));
-    tip(b, HINTS[voice as usize - 1])
 }
 
 /// A voice colour lifted to read on dark panels (as it is on light ones).
@@ -213,11 +221,15 @@ fn tools(ed: &Editor, voice_colours: bool, alpha: f32) -> Tools<'_> {
         tool_a(alpha, "\u{E261}", true, alter == Some(0), "Natural (0)", Action::Accidental(0)),
         tool_a(alpha, "\u{E262}", true, alter == Some(1), "Sharp (=)", Action::Accidental(1)),
     ];
+    // With music selected, the buttons show its voice and move it to
+    // another; with nothing selected, they pick the voice written into.
+    let selected = !ed.input_mode && (ed.selection.is_some() || ed.range.is_some() || !ed.picked.is_empty());
     let voices: Vec<_> = (1..=4u8)
         .map(|v| {
             const LABELS: [&str; 4] = ["1", "2", "3", "4"];
-            const HINTS: [&str; 4] = ["Voice 1, black (V cycles; Ctrl+Alt+1 moves the selection here)", "Voice 2, red (V cycles; Ctrl+Alt+2 moves the selection here)", "Voice 3, green (V cycles; Ctrl+Alt+3 moves the selection here)", "Voice 4, blue (V cycles; Ctrl+Alt+4 moves the selection here)"];
-            voice_tool(alpha, LABELS[v as usize - 1], v, voice == v, HINTS[v as usize - 1], Action::SetVoice(v))
+            const HINTS: [&str; 4] = ["Voice 1, black: the selection moves here (Ctrl+Alt+1); else write into it (V cycles)", "Voice 2, red: the selection moves here (Ctrl+Alt+2); else write into it (V cycles)", "Voice 3, green: the selection moves here (Ctrl+Alt+3); else write into it (V cycles)", "Voice 4, blue: the selection moves here (Ctrl+Alt+4); else write into it (V cycles)"];
+            let action = if selected { Action::MoveToVoice(v) } else { Action::SetVoice(v) };
+            voice_tool(alpha, LABELS[v as usize - 1], v, voice == v, HINTS[v as usize - 1], action)
         })
         .collect();
     let voice_extras = vec![
@@ -297,7 +309,6 @@ pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
         grid(accidentals, 7),
         heading("Voice"),
         grid(voices, 7),
-        grid((1..=4u8).map(|v| voice_move(1.0, v)).collect(), 4),
         heading("Articulations"),
         grid(arts, 7),
         heading("Ornaments"),
@@ -327,8 +338,8 @@ fn numkey<'a>(key: Element<'a, Action>, corner: &'a str, alpha: f32) -> Element<
 pub const KEYPAD_PAGES: [(&str, &str); 3] = [("♩", "Notes: durations, rhythm, accidentals"), ("·>", "Marks: articulations, ornaments, lines"), ("𝆏𝆑", "Dynamics and beams")];
 
 /// The floating keypad's keys: one page of tools four across, and the
-/// voices in their colours under every page (select one to write into;
-/// the arrows move the selection there).
+/// voices in their colours under every page (the selection's voice lit;
+/// another moves it there, or with nothing selected, is written into).
 pub fn keypad<'a>(ed: &'a Editor, page: u8, voice_colours: bool, alpha: f32) -> Element<'a, Action> {
     let Tools { durations, rhythm, accidentals, voices, arts, ornaments, mut dynamics, lines, beams, .. } = tools(ed, voice_colours, alpha);
     let body: Element<'_, Action> = match page {
@@ -358,7 +369,7 @@ pub fn keypad<'a>(ed: &'a Editor, page: u8, voice_colours: bool, alpha: f32) -> 
     };
     let faint = move |_: &iced::Theme| text::Style { color: Some(iced::Color { a: crate::theme::palette().faint.a * alpha, ..crate::theme::palette().faint }) };
     let voice_heading = container(text("VOICE").size(10).style(faint)).padding(iced::Padding { top: 8.0, right: 0.0, bottom: 1.0, left: 0.0 });
-    column![body, voice_heading, grid(voices, 4), grid((1..=4u8).map(|v| voice_move(alpha, v)).collect(), 4)].spacing(4).width(132).into()
+    column![body, voice_heading, grid(voices, 4)].spacing(4).width(132).into()
 }
 
 pub fn structure(ed: &Editor, all_movements: bool) -> Element<'_, Action> {
