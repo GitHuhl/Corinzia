@@ -14,6 +14,21 @@ shorter leaves rests), A–G change the pitch, `-` `=` `0` set flat, sharp or
 natural, Alt+←/→ move notes by the rhythmic grid chosen in the status
 bar (Alt+[ / Alt+] change it). Shift+M "pickup 1/4" adds an upbeat bar.
 
+**Chords.** Write the bottom note, then add the others in any of these
+ways (each adds to the note just entered, or, outside note input, to the
+selected note or chord):
+
+* **Intervals:** Alt+2 to Alt+8 add a second to an octave above the
+  chord's top note, in the key; Alt+Shift+2 to 8 add below its bottom
+  note. A C major triad: **C**, **Alt+3**, **Alt+3** (C, E, G). The
+  Notes panel's **Chord** row (+2 to +8) does the same with the mouse.
+* **Letters:** in note input, Shift+A–G adds that note above the one just
+  entered. Q turns chord mode on: plain letters keep adding to the chord
+  until Q is pressed again.
+* **Mouse:** in note input, Shift+click on the staff adds the note there
+  to the chord at that beat.
+* **MIDI keyboard:** keys held together are entered as one chord.
+
 **Voices.** A staff holds up to four voices, each with its own colour, shown
 on screen (never in print) when the ◐ button (or Preferences) turns voice
 colours on; they start off: 1 black, 2 red, 3 green, 4 blue. The caret,
@@ -366,6 +381,17 @@ the output), automation playback and saving plugin settings.
   blank page goes before the selected bar, which starts a new system;
   select one and press Delete to remove it. Commands: `frame text
   "Act II | Scene 1"`, `frame picture logo.png 30`, `frame blank`.
+* **Text boxes** (the **T Text box** button in the top bar, Page view): a
+  note for the reader anywhere on a page (an editor's note, a source,
+  a performance remark). It is shown and printed, and exported with the
+  page, but never played nor read into the music. A new box lands on the
+  page in view with its card open: type the text (it wraps at the box's
+  width), set its size with A− and A+, and press Done or Enter. On the
+  page, drag a box to move it and its right-hand handle to widen it (each
+  drag is one undo step); double-click it or press Enter to retype it;
+  select it and press Delete to remove it. A box left empty is removed.
+  Text boxes belong to their movement's pages; Panorama view leaves them
+  out.
 * **Layout** (Structure → Page → Layout…): page size (A4, Letter, A3, B4,
   Legal, Tabloid, A5 or custom) and orientation, staff size, margins, note
   spacing, staff and system distances, bars per system and page numbers,
@@ -500,7 +526,7 @@ the output), automation playback and saving plugin settings.
   it. Click the track name to select the strip without opening anything.
   Plugin settings are not saved with the project yet.
 * **The motif bank:** the Score tab's side panel has a third page,
-  Motifs (Alt+3; Alt+1 and Alt+2 are Notes and Structure). Select the
+  Motifs (F4; F2 and F3 are Notes and Structure). Select the
   notes of a motif on one staff (a melody, a bass line, a call and its
   response) and press "Add the selection as a motif" (Ctrl+M). A card
   shows the notes and what can be read off them (range and voice type,

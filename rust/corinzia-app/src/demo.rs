@@ -79,7 +79,7 @@ pub fn project() -> Project {
         navigation: vec![],
         slurs,
         endings: vec![],
-        lanes, breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
+        lanes, breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![], annotations: vec![],
     });
     p.next_id = id + 1;
     p.chants.push(corinzia_byz::demo());

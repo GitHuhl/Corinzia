@@ -384,6 +384,24 @@ pub struct Movement {
     pub tweaks: Vec<Tweak>,
     /// Text, pictures and blank pages between the systems.
     pub frames: Vec<Frame>,
+    /// Free text boxes on the pages (a publisher's notes): only shown and
+    /// printed, never played nor read into the music.
+    pub annotations: Vec<Annotation>,
+}
+
+/// A text box placed on a page of the movement by hand: where (its top
+/// left on page `page` of the movement, staff spaces from the page's top
+/// left), how wide its lines run (they wrap), and its size.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Annotation {
+    pub id: Id,
+    pub page: usize,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    /// The letters' size (staff spaces; 2.2 is the size of staff text).
+    pub size: f64,
+    pub text: String,
 }
 
 /// A frame on the page, before the system that starts at bar `at` (at the

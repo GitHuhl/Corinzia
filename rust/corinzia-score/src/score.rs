@@ -90,6 +90,21 @@ pub struct Score {
     pub slurs: Vec<Slur>,
     /// Text, pictures and blank pages between the systems.
     pub frames: Vec<Frame>,
+    /// Text boxes placed on the pages by hand (see [`Annotation`]).
+    pub annotations: Vec<Annotation>,
+}
+
+/// A text box on page `page` of the movement: its top left (staff spaces
+/// from the page's top left), its lines' width (they wrap), its size.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Annotation {
+    pub id: u64,
+    pub page: usize,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub size: f32,
+    pub text: String,
 }
 
 /// A frame on the page before the system starting at `at` (after the

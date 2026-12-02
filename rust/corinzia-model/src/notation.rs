@@ -248,6 +248,7 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
         })
         .collect();
     let mut s = sc::Score {
+        annotations: m.annotations.iter().map(|a| sc::Annotation { id: a.id, page: a.page, x: a.x as f32, y: a.y as f32, width: a.width as f32, size: a.size as f32, text: a.text.clone() }).collect(),
         frames: m
             .frames
             .iter()

@@ -119,6 +119,35 @@ pub(crate) enum CarryMsg {
     Drop,
 }
 
+/// The navigator's window: closing it, dragging it, and a press or drag in
+/// its miniature (a desk point to show).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum NavMsg {
+    Close,
+    Hover(bool),
+    Grab,
+    Drag(iced::Point),
+    Release,
+    Jump(iced::Point),
+}
+
+/// The navigator on screen: the pointer over it, and while dragged, where
+/// it was taken (as the keypad's).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Navigator {
+    pub(crate) hovered: bool,
+    pub(crate) grab: Option<Option<iced::Vector>>,
+}
+
+/// The text box card: typing, the size, deleting it, done.
+#[derive(Debug, Clone)]
+pub(crate) enum TextBoxMsg {
+    Edit(String),
+    Size(f64),
+    Delete,
+    Done,
+}
+
 /// The keypad's own controls (its keys send `Action`s).
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum KeypadMsg {
@@ -153,6 +182,10 @@ pub(crate) enum MenuMsg {
 /// The score on screen: the engraved pages, how they are shown, and the
 /// side panel and popover over them.
 pub(crate) struct ScoreState {
+    /// The text box selected on the page, and the one being typed into
+    /// (its card's text).
+    pub(crate) text_box: Option<u64>,
+    pub(crate) text_edit: Option<(u64, String)>,
     pub(crate) view: View,
     pub(crate) pages: Vec<DisplayList>,
     pub(crate) engraved: Option<u64>, // editor revision of `pages`
@@ -188,6 +221,11 @@ pub(crate) struct ScoreState {
     pub(crate) keypad: Keypad,
     /// A dynamic or mark being dragged onto a note.
     pub(crate) carry: Option<Carry>,
+    /// The navigator's window, and its miniature's drawing (made again
+    /// when what it was drawn from changes: `nav_drawn`).
+    pub(crate) nav: Navigator,
+    pub(crate) nav_cache: canvas::Cache,
+    pub(crate) nav_drawn: std::cell::Cell<u64>,
 }
 
 /// The Mix tab: the mixer's selection, the arrange view and the piano roll.
@@ -308,6 +346,10 @@ pub(crate) enum Message {
     Keypad(KeypadMsg),
     /// A dynamic or mark dragged from the panel onto a note.
     Carry(CarryMsg),
+    /// The navigator window.
+    Navigator(NavMsg),
+    /// The text box card.
+    TextBox(TextBoxMsg),
     SetView(View),
     SetPanel(Panel),
     Mix(mix::MixMsg),
@@ -375,6 +417,7 @@ pub(crate) enum Message {
 }
 
 pub(crate) const POPOVER_INPUT: &str = "popover-input";
+pub(crate) const TEXT_BOX_INPUT: &str = "text-box-input";
 pub(crate) const NEW_TITLE: &str = "new-score-title";
 pub(crate) const PLAYERS_ADD: &str = "players-add";
 
@@ -482,6 +525,11 @@ impl App {
                 voices: Default::default(),
                 keypad: Keypad::default(),
                 carry: None,
+                text_box: None,
+                text_edit: None,
+                nav: Navigator::default(),
+                nav_cache: canvas::Cache::new(),
+                nav_drawn: std::cell::Cell::new(u64::MAX),
                 cache: canvas::Cache::new(),
                 pages_gen: 0,
                 drawn: std::cell::Cell::new(0),

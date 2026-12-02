@@ -31,7 +31,7 @@ fn movement(bars: i64, lanes: Vec<(Id, Vec<Vec<Pitch>>, Frac)>) -> Movement {
         breaks: vec![],
         cross: vec![],
         automation: vec![],
-        tweaks: vec![], frames: vec![],
+        tweaks: vec![], frames: vec![], annotations: vec![],
         lanes: lanes
             .into_iter()
             .enumerate()

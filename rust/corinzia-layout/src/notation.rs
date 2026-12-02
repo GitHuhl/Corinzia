@@ -331,7 +331,7 @@ pub fn score(staves: &[(&str, &[&str])], meter: (i64, i64), fifths: i32) -> Scor
     let q = end * Frac::new(bar.den, bar.num);
     let bars = (q.num + q.den - 1) / q.den;
     Score {
-        frames: vec![],
+        frames: vec![], annotations: vec![],
         subtitle: String::new(),
         lyricist: String::new(),
         arranger: String::new(),

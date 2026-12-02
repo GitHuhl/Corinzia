@@ -28,6 +28,7 @@ mod structure;
 mod filters;
 mod clipboard;
 mod page;
+mod annotations;
 mod chant;
 mod motifs;
 mod voices;
@@ -491,7 +492,7 @@ impl Editor {
             endings: vec![],
             navigation: vec![],
             slurs: vec![],
-            breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
+            breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![], annotations: vec![],
             lanes,
         };
         let at = self.movement + 1;

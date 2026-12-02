@@ -102,6 +102,106 @@ impl App {
         self.editor.event_of_id(id).is_some().then_some(id)
     }
 
+    /// The current movement's text boxes as desk rectangles (Page view).
+    pub(crate) fn text_boxes(&self) -> Vec<(u64, iced::Rectangle)> {
+        let Some(m) = self.editor.movement() else { return vec![] };
+        if self.score.view != View::Page {
+            return vec![];
+        }
+        let pages = self.pages_of(self.editor.movement);
+        let origins = crate::score_view::page_origins(&self.score.pages, true);
+        m.annotations
+            .iter()
+            .filter_map(|a| {
+                let k = (pages.start + a.page).min(pages.end.checked_sub(1)?);
+                let o = origins.get(k)?;
+                let (w, s) = (a.width as f32, a.size as f32);
+                let h = corinzia_layout::layout::annotation_height(&a.text, w, s);
+                Some((a.id, iced::Rectangle::new(iced::Point::new(o.x + a.x as f32, o.y + a.y as f32), iced::Size::new(w, h))))
+            })
+            .collect()
+    }
+
+    /// A text box added on the page in the middle of the view, selected,
+    /// its card open to type into.
+    pub(crate) fn add_text_box(&mut self) -> Task<Message> {
+        if self.score.view != View::Page {
+            self.editor.status = "Text boxes go on the pages: switch to Page view".into();
+            return Task::none();
+        }
+        let v = self.viewport();
+        let scale = self.score.zoom * crate::score_view::BASE_PX;
+        let centre = iced::Point::new((v.width / 2.0 - self.score.pan.x) / scale, (v.height / 2.0 - self.score.pan.y) / scale);
+        let pages = self.pages_of(self.editor.movement);
+        let origins = crate::score_view::page_origins(&self.score.pages, true);
+        // The movement's page nearest the middle of the view.
+        let Some(k) = pages.clone().min_by(|&a, &b| {
+            let d = |k: usize| {
+                let (o, p) = (origins[k], &self.score.pages[k]);
+                let r = iced::Rectangle::new(iced::Point::new(o.x, o.y), iced::Size::new(p.width, p.height));
+                (r.center().x - centre.x).abs() / r.width + (r.center().y - centre.y).abs() / r.height
+            };
+            d(a).total_cmp(&d(b))
+        }) else {
+            return Task::none();
+        };
+        let (o, p) = (origins[k], &self.score.pages[k]);
+        let x = ((centre.x - o.x) - 15.0).clamp(0.0, (p.width - 30.0).max(0.0));
+        let y = (centre.y - o.y).clamp(0.0, (p.height - 4.0).max(0.0));
+        if let Some(id) = self.editor.add_annotation(k - pages.start, x as f64, y as f64, "") {
+            self.editor.clear_selection();
+            self.score.text_box = Some(id);
+            self.sync();
+            return self.open_text_box(id);
+        }
+        Task::none()
+    }
+
+    /// Opens the card that types into text box `id`.
+    pub(crate) fn open_text_box(&mut self, id: u64) -> Task<Message> {
+        let Some(a) = self.editor.annotation(id) else { return Task::none() };
+        let text = a.text.clone();
+        self.score.text_box = Some(id);
+        self.score.text_edit = Some((id, text));
+        // Typed into at once.
+        Task::batch([iced::widget::operation::focus(TEXT_BOX_INPUT), iced::widget::operation::select_all(TEXT_BOX_INPUT)])
+    }
+
+    /// The text box card: typing (one undo step for the whole), its size,
+    /// deleting it, closing the card.
+    pub(crate) fn text_box(&mut self, msg: TextBoxMsg) {
+        let Some((id, typed)) = &mut self.score.text_edit else { return };
+        let id = *id;
+        match msg {
+            TextBoxMsg::Edit(text) => {
+                typed.clone_from(&text);
+                self.editor.edit_annotation(id, "Type text", |a| a.text = text);
+                self.sync();
+            }
+            TextBoxMsg::Size(by) => {
+                self.editor.end_gesture();
+                self.editor.edit_annotation(id, "Text size", |a| a.size = (a.size + by).max(0.8));
+                self.sync();
+            }
+            TextBoxMsg::Delete => {
+                self.editor.delete_annotation(id);
+                self.score.text_edit = None;
+                self.score.text_box = None;
+                self.sync();
+            }
+            TextBoxMsg::Done => {
+                self.editor.end_gesture();
+                self.score.text_edit = None;
+                // Left empty: nothing to print, so it goes.
+                if self.editor.annotation(id).is_some_and(|a| a.text.trim().is_empty()) {
+                    self.editor.delete_annotation(id);
+                    self.score.text_box = None;
+                    self.sync();
+                }
+            }
+        }
+    }
+
     /// How far right and down the keypad may go: whole across the score's
     /// area, and its title bar always in it (to drag it back by).
     pub(crate) fn keypad_room(&self) -> (f32, f32) {
@@ -109,6 +209,60 @@ impl App {
         // (A margin on the right: the score's area is a little narrower
         // than the viewport worked out from the window.)
         ((v.width - KEYPAD_WIDTH - 32.0).max(0.0), (v.height - KEYPAD_TITLE).max(0.0))
+    }
+
+    /// The navigator: closing it, dragging its window, and a press or drag
+    /// in its miniature, which centres the view on that point.
+    pub(crate) fn navigator(&mut self, msg: NavMsg) {
+        match msg {
+            NavMsg::Close => {
+                self.prefs.navigator = false;
+                self.save_prefs();
+            }
+            NavMsg::Hover(on) => self.score.nav.hovered = on,
+            NavMsg::Grab => self.score.nav.grab = Some(None),
+            NavMsg::Drag(p) => {
+                let Some(g) = self.score.nav.grab else { return };
+                let g = g.unwrap_or_else(|| {
+                    let (x, y) = self.navigator_at();
+                    iced::Vector::new(p.x - x, p.y - y)
+                });
+                self.score.nav.grab = Some(Some(g));
+                let (w, h) = self.navigator_room();
+                self.prefs.navigator_at = ((p.x - g.x).clamp(0.0, w), (p.y - g.y).clamp(0.0, h));
+            }
+            NavMsg::Release => {
+                if self.score.nav.grab.take().is_some() {
+                    self.save_prefs();
+                }
+            }
+            NavMsg::Jump(at) => {
+                let v = self.viewport();
+                let scale = self.score.zoom * crate::score_view::BASE_PX;
+                self.score.pan = iced::Vector::new(v.width / 2.0 - at.x * scale, v.height / 2.0 - at.y * scale);
+            }
+        }
+    }
+
+    /// The navigator window's height: its title bar and the miniature.
+    pub(crate) fn navigator_height(&self) -> f32 {
+        KEYPAD_TITLE + crate::navigator::height(&self.score.pages) + 2.0 * KEYPAD_PAD + 2.0
+    }
+
+    /// How far right and down the navigator may go: whole across, and its
+    /// title bar always in the score's area.
+    pub(crate) fn navigator_room(&self) -> (f32, f32) {
+        let v = self.viewport();
+        ((v.width - crate::navigator::WIDTH - 2.0 * KEYPAD_PAD - 2.0 - 32.0).max(0.0), (v.height - KEYPAD_TITLE).max(0.0))
+    }
+
+    /// Where the navigator stands (by default at the score's bottom right).
+    pub(crate) fn navigator_at(&self) -> (f32, f32) {
+        let (w, h) = self.navigator_room();
+        let (x, y) = self.prefs.navigator_at;
+        let x = if x < 0.0 { w - 16.0 } else { x };
+        let y = if y < 0.0 { self.viewport().height - self.navigator_height() - 16.0 } else { y };
+        (x.clamp(0.0, w), y.clamp(0.0, h))
     }
 
     /// Where the keypad stands (by default at the score's top right).
@@ -146,6 +300,28 @@ impl App {
     }
 
     pub(crate) fn act(&mut self, a: Action) -> Task<Message> {
+        // A text box selected: Delete removes it, Escape lets it go, Enter
+        // types into it.
+        if let Some(id) = self.score.text_box.filter(|id| self.editor.annotation(*id).is_some()) {
+            match a {
+                Action::Delete | Action::Backspace => {
+                    self.editor.delete_annotation(id);
+                    self.score.text_box = None;
+                    self.sync();
+                    return Task::none();
+                }
+                Action::Escape => {
+                    self.score.text_box = None;
+                    self.sync();
+                    return Task::none();
+                }
+                Action::Break { page: false } => return self.open_text_box(id),
+                _ => {}
+            }
+        }
+        if a == Action::AddTextBox {
+            return self.add_text_box();
+        }
         if let Action::Carry(action, glyph) = a {
             self.score.carry = Some(Carry { action: *action, glyph, from: None, at: None });
             return Task::none();
@@ -378,8 +554,14 @@ impl App {
                     ed.status = e;
                 }
             }
+            Action::AddInterval(i) => ed.add_interval(i),
+            Action::AddTextBox => {} // (in `act`)
             Action::Keypad => {
                 self.prefs.keypad = !self.prefs.keypad;
+                self.save_prefs();
+            }
+            Action::Navigator => {
+                self.prefs.navigator = !self.prefs.navigator;
                 self.save_prefs();
             }
             Action::Flip => {} // a slur's (slur_action)

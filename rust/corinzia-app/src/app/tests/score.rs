@@ -1184,3 +1184,128 @@ fn a_dynamic_dragged_onto_a_note_goes_there() {
     assert_eq!(dynamic(&a), None);
     assert_eq!(a.editor.status, "Drop it on a note");
 }
+
+/// The navigator opens with F10; a press in its miniature centres the view
+/// there; it is dragged by its title bar and put away.
+#[test]
+fn the_navigator_shows_the_place_pressed() {
+    use crate::app::NavMsg;
+    let mut a = app(View::Page);
+    let _ = a.update(Message::Act(Action::Navigator));
+    assert!(a.prefs.navigator);
+    let at = iced::Point::new(30.0, 40.0);
+    let _ = a.update(Message::Navigator(NavMsg::Jump(at)));
+    let v = a.viewport();
+    let scale = a.score.zoom * score_view::BASE_PX;
+    let centre = iced::Point::new((v.width / 2.0 - a.score.pan.x) / scale, (v.height / 2.0 - a.score.pan.y) / scale);
+    assert!(centre.distance(at) < 0.01, "{centre:?}");
+    let (x0, y0) = a.navigator_at();
+    let _ = a.update(Message::Navigator(NavMsg::Grab));
+    let _ = a.update(Message::Navigator(NavMsg::Drag(iced::Point::new(x0 + 20.0, y0 + 5.0))));
+    let _ = a.update(Message::Navigator(NavMsg::Drag(iced::Point::new(x0 - 80.0, y0 - 105.0))));
+    let _ = a.update(Message::Navigator(NavMsg::Release));
+    let (x1, y1) = a.navigator_at();
+    assert!((x1 - (x0 - 100.0)).abs() < 0.5 && (y1 - (y0 - 110.0)).abs() < 0.5, "{x0},{y0} -> {x1},{y1}");
+    let _ = a.update(Message::Navigator(NavMsg::Close));
+    assert!(!a.prefs.navigator);
+}
+
+/// A triad, every way the guide gives: in note input C then Alt+3 Alt+3,
+/// or Shift+E Shift+G; outside note input on the selected note (or the
+/// panel's +3 button); below with Alt+Shift; and a note already there.
+#[test]
+fn triads_are_written_by_intervals_letters_and_the_panel() {
+    use iced::keyboard::{key::Named, Key, Modifiers};
+    let chord_at = |a: &App, start: corinzia_score::Frac| -> Vec<(i8, i8)> {
+        let ev = a.editor.project.movements[0].lanes[0].voices[0].events.iter().find(|e| e.start == start && !e.heads.is_empty()).unwrap().clone();
+        ev.heads.iter().map(|h| (h.pitch.step, h.pitch.octave)).collect()
+    };
+    // The keys: Alt+3 is an interval; Alt+Shift+3 ('#') one below.
+    assert_eq!(keys::map(&Key::Character("3".into()), Modifiers::ALT, true), Some(Action::AddInterval(3)));
+    assert_eq!(keys::map(&Key::Character("#".into()), Modifiers::ALT | Modifiers::SHIFT, false), Some(Action::AddInterval(-3)));
+    assert_eq!(keys::map(&Key::Named(Named::F3), Modifiers::empty(), false), Some(Action::ShowPanel(1)));
+    // Note input: C, a third and a third.
+    let mut a = app(View::Page);
+    let _ = a.act(Action::SetInput(true));
+    let start = a.editor.caret;
+    let _ = a.act(Action::Note { step: 0, chord: false });
+    let _ = a.act(Action::AddInterval(3));
+    let _ = a.act(Action::AddInterval(3));
+    let c = chord_at(&a, start);
+    assert_eq!(c.iter().map(|x| x.0).collect::<Vec<_>>(), [0, 2, 4], "C E G: {c:?}");
+    assert!(a.editor.status.contains("third above"), "{}", a.editor.status);
+    // The next note follows the chord, not inside it.
+    let after = a.editor.caret;
+    assert!(after > start);
+    // Letters: D, then Shift+F and Shift+A (D F A).
+    let _ = a.act(Action::Note { step: 1, chord: false });
+    let _ = a.act(Action::Note { step: 3, chord: true });
+    let _ = a.act(Action::Note { step: 5, chord: true });
+    assert_eq!(chord_at(&a, after).iter().map(|x| x.0).collect::<Vec<_>>(), [1, 3, 5]);
+    // Outside note input, on the selected note: the panel's +3, twice.
+    let _ = a.act(Action::SetInput(false));
+    let first = a.editor.project.movements[0].lanes[0].voices[0].events.iter().find(|e| e.start == start).unwrap().heads[0].id;
+    a.editor.select(Some(first));
+    let _ = a.act(Action::AddInterval(8));
+    let top = chord_at(&a, start).last().copied().unwrap();
+    assert_eq!(top.0, 4, "an octave above the top note, G, is G");
+    // Below the bottom: a third under C is A.
+    let _ = a.act(Action::AddInterval(-3));
+    assert_eq!(chord_at(&a, start).first().unwrap().0, 5);
+    // Nothing selected: told how.
+    a.editor.clear_selection();
+    let _ = a.act(Action::AddInterval(3));
+    assert!(a.editor.status.starts_with("Select a note"));
+}
+
+/// A text box: added on the page in view and typed into, engraved there
+/// (wrapping at its width), moved and widened by dragging, one undo step
+/// per gesture, deleted; never played.
+#[test]
+fn text_boxes_are_added_typed_moved_resized_and_deleted() {
+    use crate::app::TextBoxMsg;
+    let mut a = app(View::Page);
+    let notes_before = corinzia_perform::perform(&a.editor.project.movements[0]).notes.len();
+    let _ = a.act(Action::AddTextBox);
+    let id = a.score.text_box.expect("selected");
+    assert!(a.score.text_edit.is_some(), "its card is open");
+    // Typed into, letter by letter.
+    let words = "Edited from the first edition; bowings are editorial";
+    for n in 1..=words.len() {
+        a.text_box(TextBoxMsg::Edit(words[..n].to_string()));
+    }
+    a.text_box(TextBoxMsg::Done);
+    let box_ = a.editor.annotation(id).unwrap().clone();
+    assert_eq!(box_.text, "Edited from the first edition; bowings are editorial");
+    assert_eq!(a.editor.undo_label(), Some("Type text"));
+    // On the page, in lines no wider than the box.
+    let page = a.pages_of(a.editor.movement).start + box_.page;
+    let lines: Vec<String> = a.score.pages[page].items.iter().filter_map(|it| match it {
+        corinzia_layout::display::Item::Text { text, id: i, .. } if *i == id => Some(text.clone()),
+        _ => None,
+    }).collect();
+    assert!(lines.len() >= 2, "wrapped: {lines:?}");
+    assert_eq!(lines.join(" "), box_.text);
+    // Dragged 5 spaces right and 3 down, then widened by 10: two undo steps.
+    let _ = a.update(Message::Canvas(ViewEvent::BoxDrag { id, resize: false, by: iced::Vector::new(2.0, 1.0) }));
+    let _ = a.update(Message::Canvas(ViewEvent::BoxDrag { id, resize: false, by: iced::Vector::new(3.0, 2.0) }));
+    let _ = a.update(Message::Canvas(ViewEvent::BoxDragEnd));
+    let _ = a.update(Message::Canvas(ViewEvent::BoxDrag { id, resize: true, by: iced::Vector::new(10.0, 0.0) }));
+    let _ = a.update(Message::Canvas(ViewEvent::BoxDragEnd));
+    let moved = a.editor.annotation(id).unwrap().clone();
+    assert_eq!((moved.x - box_.x, moved.y - box_.y, moved.width - box_.width), (5.0, 3.0, 10.0));
+    a.editor.undo();
+    assert_eq!(a.editor.annotation(id).unwrap().width, box_.width);
+    a.editor.undo();
+    assert_eq!((a.editor.annotation(id).unwrap().x, a.editor.annotation(id).unwrap().y), (box_.x, box_.y));
+    // The music plays as before.
+    assert_eq!(corinzia_perform::perform(&a.editor.project.movements[0]).notes.len(), notes_before);
+    // Selected, Delete removes it.
+    a.score.text_box = Some(id);
+    let _ = a.act(Action::Delete);
+    assert!(a.editor.annotation(id).is_none());
+    // Not in Panorama: told why.
+    a.score.view = View::Panorama;
+    let _ = a.act(Action::AddTextBox);
+    assert!(a.editor.status.contains("Page view"));
+}

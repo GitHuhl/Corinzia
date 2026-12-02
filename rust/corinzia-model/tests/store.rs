@@ -53,7 +53,7 @@ fn sample() -> Project {
             texts: vec![],
             chords: vec![],
             lines: vec![LineSpan { id: 43, from: Frac::ZERO, to: Frac::int(2), kind: LineKind::Pedal }],
-            voices: vec![Voice { id: 44, index: 1, events: Arc::new(vec![]), tuplets: vec![] }], size: 1.0, ossia: false }], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
+            voices: vec![Voice { id: 44, index: 1, events: Arc::new(vec![]), tuplets: vec![] }], size: 1.0, ossia: false }], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![], annotations: vec![],
     });
     p.instruments[0].drums = vec![DrumSound { name: "Snare drum".into(), position: Pitch { step: 0, alter: 0, octave: 5 }, key: 38, head: Notehead::X }];
     p.instruments[0].tuning = GUITAR_TUNING.to_vec();
@@ -405,5 +405,17 @@ fn frames_are_saved_with_their_movement() {
     ];
     save(&p, &path).unwrap();
     assert_eq!(load(&path).unwrap().movements[0].frames, p.movements[0].frames);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn text_boxes_are_saved_with_their_movement() {
+    let dir = std::env::temp_dir().join(format!("corinzia-boxes-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("b.project");
+    let mut p = sample();
+    p.movements[0].annotations = vec![corinzia_model::Annotation { id: 77, page: 1, x: 12.5, y: 40.0, width: 25.0, size: 2.6, text: "Edited from the 1801 parts\nsecond line".into() }];
+    save(&p, &path).unwrap();
+    assert_eq!(load(&path).unwrap().movements[0].annotations, p.movements[0].annotations);
     let _ = std::fs::remove_dir_all(&dir);
 }

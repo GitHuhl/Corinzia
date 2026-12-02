@@ -76,6 +76,8 @@ impl App {
             Message::Menu(msg) => return self.menu(msg),
             Message::Keypad(msg) => self.keypad(msg),
             Message::Carry(msg) => return self.carry(msg),
+            Message::Navigator(msg) => self.navigator(msg),
+            Message::TextBox(msg) => self.text_box(msg),
             Message::Along(msg) => return self.along(msg),
             Message::Canvas(e) => {
                 // Anything done on the page closes the menu.
@@ -91,6 +93,13 @@ impl App {
                 self.editor.status = "Audio export stopped".into();
             }
             Message::Key(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                // Typing into a text box: the keys are its (Escape: done).
+                if self.score.text_edit.is_some() {
+                    if matches!(key, iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)) {
+                        self.text_box(TextBoxMsg::Done);
+                    }
+                    return Task::none();
+                }
                 if self.score.popover.is_some() || self.dialogs.new_score.is_some() || self.dialogs.players.is_some() || self.dialogs.layout.is_some() || self.dialogs.prefs.is_some() || self.dialogs.motif.is_some() || self.dialogs.confirm.is_some() || self.dialogs.browser.is_some() {
                     if matches!(key, iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape))
                         && self.dialogs.confirm.take().is_none() && self.dialogs.browser.take().is_none() {
@@ -350,9 +359,32 @@ impl App {
                 self.score.zoom = z;
             }
             ViewEvent::Click { hit, .. } if self.editor.chant.is_some() => self.chant_click(hit),
+            // A text box: selected (nothing else is).
+            ViewEvent::Click { hit: Some(id), .. } if self.editor.annotation(id).is_some() => {
+                self.dialogs.export_menu = false;
+                self.editor.clear_selection();
+                self.score.text_box = Some(id);
+                self.sync();
+            }
+            ViewEvent::DoubleClick { hit: Some(id) } if self.editor.annotation(id).is_some() => return Some(self.open_text_box(id)),
+            ViewEvent::BoxDrag { id, resize, by } => {
+                let (dx, dy) = (by.x as f64, by.y as f64);
+                if resize {
+                    self.editor.edit_annotation(id, "Resize text box", |a| a.width += dx);
+                } else {
+                    self.editor.edit_annotation(id, "Move text box", |a| {
+                        a.x += dx;
+                        a.y += dy;
+                    });
+                }
+                self.score.text_box = Some(id);
+                self.sync();
+            }
+            ViewEvent::BoxDragEnd => self.editor.end_gesture(),
             ViewEvent::Click { hit, at, shift } => {
                 self.dialogs.export_menu = false;
                 self.editor.status.clear();
+                self.score.text_box = None;
                 // Another movement's page: it becomes the one edited.
                 let clicked = at.map(|p| self.score.page_movements.get(p.page).copied()).unwrap_or_else(|| hit.and_then(|id| self.editor.movement_of(id)));
                 if let Some(mi) = clicked.filter(|mi| *mi != self.editor.movement) {

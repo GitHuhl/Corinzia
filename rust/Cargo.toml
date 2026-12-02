@@ -3,7 +3,7 @@ resolver = "2"
 members = ["corinzia-score", "corinzia-model", "corinzia-export", "corinzia-import", "corinzia-layout", "corinzia-edit", "corinzia-editor", "corinzia-byz", "corinzia-perform", "corinzia-ensemble", "corinzia-sing", "corinzia-audio", "corinzia-app"]
 
 [workspace.package]
-version = "0.3.4"
+version = "0.3.45"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 
