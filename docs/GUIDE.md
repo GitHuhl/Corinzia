@@ -16,7 +16,7 @@ bar (Alt+[ / Alt+] change it). Shift+M "pickup 1/4" adds an upbeat bar.
 
 **Voices.** A staff holds up to four voices, each with its own colour, shown
 on screen (never in print) when the ◐ button (or Preferences) turns voice
-colours on; they start off: 1 blue, 2 green, 3 amber, 4 magenta. The caret,
+colours on; they start off: 1 black, 2 red, 3 green, 4 blue. The caret,
 the note shadow and the voice buttons in the Notes panel take the colour
 of the voice you are writing into; V cycles it. Ctrl+Alt+1–4 moves the
 selected notes (a passage, the notes picked, or one note: a single head

@@ -333,21 +333,55 @@ impl App {
         desk.into()
     }
 
-    /// The floating keypad: a grip to drag it by, its pages, and its keys.
+    /// The floating keypad, as a small window: a title bar to drag it by
+    /// (anywhere on it) with a close box, its pages, and its keys.
     fn keypad_card(&self) -> Element<'_, Message> {
         let k = self.score.keypad;
-        let grip = iced::widget::mouse_area(container(text("⠿").size(16).style(theme::dim)).padding([0, 4]))
-            .on_move(|p| Message::Keypad(KeypadMsg::Hover(p)))
-            .on_press(Message::Keypad(KeypadMsg::Grab))
-            .interaction(iced::mouse::Interaction::Grab);
-        let mut header = row![panels::tip(grip, "Drag to move the keypad")].spacing(3).align_y(iced::Alignment::Center);
+        // Half transparent while the pointer is elsewhere (whole while dragged).
+        let alpha = if k.hovered || k.grab.is_some() { 1.0 } else { 0.5 };
+        let fade = move |c: iced::Color| iced::Color { a: c.a * alpha, ..c };
+        let fade_button = move |st: button::Style| button::Style {
+            background: st.background.map(|b| match b {
+                iced::Background::Color(c) => iced::Background::Color(fade(c)),
+                other => other,
+            }),
+            text_color: fade(st.text_color),
+            border: iced::Border { color: fade(st.border.color), ..st.border },
+            ..st
+        };
+        let close = button(container(text("✕").size(11)).center(Length::Fill)).width(18).height(18).padding(0).style(move |t, s| fade_button(theme::flat(false)(t, s))).on_press(Message::Keypad(KeypadMsg::Close));
+        let label = text("Keypad").size(12).style(move |_| iced::widget::text::Style { color: Some(fade(theme::palette().dim)) });
+        let title = iced::widget::mouse_area(
+            container(row![label, panels::spacer(), panels::tip(close, "Close the keypad (F9)")].align_y(iced::Alignment::Center))
+                .padding(iced::Padding { left: KEYPAD_PAD, right: 4.0, top: 0.0, bottom: 0.0 })
+                .height(KEYPAD_TITLE)
+                .center_y(KEYPAD_TITLE)
+                .width(Length::Fill)
+                .style(move |_| container::Style { background: Some(iced::Background::Color(fade(theme::palette().raised))), border: iced::border::rounded(iced::border::top(6)), ..Default::default() }),
+        )
+        .on_press(Message::Keypad(KeypadMsg::Grab))
+        .interaction(if k.grab.is_some() { iced::mouse::Interaction::Grabbing } else { iced::mouse::Interaction::Grab });
+        let mut tabs = row![].spacing(3);
         for (i, (label, hint)) in panels::KEYPAD_PAGES.iter().enumerate() {
-            let b = button(text(*label).size(12)).padding([2, 6]).style(theme::tool(k.page == i as u8)).on_press(Message::Keypad(KeypadMsg::Page(i as u8)));
-            header = header.push(panels::tip(b, hint));
+            let active = k.page == i as u8;
+            let b = button(container(text(*label).size(12)).center_x(Length::Fill)).width(Length::Fill).padding([2, 0]).style(move |t, s| fade_button(theme::tool(active)(t, s))).on_press(Message::Keypad(KeypadMsg::Page(i as u8)));
+            tabs = tabs.push(panels::tip(b, hint));
         }
-        header = header.push(panels::spacer()).push(panels::tip(button(text("✕").size(11)).padding([1, 5]).style(theme::flat(false)).on_press(Message::Keypad(KeypadMsg::Close)), "Put the keypad away (F9)"));
-        let keys = panels::keypad(&self.editor, k.page, self.prefs.voice_colours).map(Message::Act);
-        let card = iced::widget::opaque(container(column![header, keys].spacing(6).width(132)).padding(KEYPAD_PAD).style(theme::card));
+        let keys = panels::keypad(&self.editor, k.page, self.prefs.voice_colours, alpha).map(Message::Act);
+        let body = container(column![tabs, keys].spacing(6)).padding(KEYPAD_PAD);
+        let card = container(column![title, body]).width(KEYPAD_WIDTH).padding(1).style(move |t| {
+            let st = theme::card(t);
+            container::Style {
+                background: st.background.map(|b| match b {
+                    iced::Background::Color(c) => iced::Background::Color(fade(c)),
+                    other => other,
+                }),
+                border: iced::Border { color: fade(st.border.color), ..st.border },
+                shadow: iced::Shadow { color: fade(st.shadow.color), ..st.shadow },
+                ..st
+            }
+        });
+        let card = iced::widget::opaque(iced::widget::mouse_area(card).on_enter(Message::Keypad(KeypadMsg::Hover(true))).on_exit(Message::Keypad(KeypadMsg::Hover(false))));
         let (x, y) = self.keypad_at();
         container(card).padding(iced::Padding { top: y, left: x, right: 0.0, bottom: 0.0 }).into()
     }

@@ -27,14 +27,14 @@ const HIDDEN: Color = Color::from_rgb(0.62, 0.64, 0.7);
 const PLAYHEAD: Color = Color::from_rgb(0.16, 0.62, 0.36);
 const CARET: Color = Color::from_rgb(0.12, 0.47, 0.90);
 
-/// The colours of voices 1 to 4 on screen: blue, green, amber, magenta,
-/// each dark enough to read on the page and apart from the selection's
-/// orange.
+/// The colours of voices 1 to 4 on screen: black (as printed), then red,
+/// green and blue, each dark enough to read on the page and apart from the
+/// selection's orange and the caret's light blue.
 pub const VOICE_COLOURS: [Color; 4] = [
-    Color::from_rgb(0.08, 0.36, 0.82),
+    Color::from_rgb(0.0, 0.0, 0.0),
+    Color::from_rgb(0.78, 0.06, 0.14),
     Color::from_rgb(0.05, 0.53, 0.24),
-    Color::from_rgb(0.66, 0.44, 0.0),
-    Color::from_rgb(0.72, 0.10, 0.56),
+    Color::from_rgb(0.10, 0.22, 0.80),
 ];
 
 /// Voice `v` (1 to 4)'s colour.

@@ -10,9 +10,11 @@ pub(crate) enum PopoverMsg {
     Close,
 }
 
-/// The keypad card's padding and its size (about: for keeping it on screen).
+/// The keypad card's padding, its width, and its title bar's height (kept
+/// on screen, as a window's).
 pub(crate) const KEYPAD_PAD: f32 = 8.0;
-pub(crate) const KEYPAD_SIZE: (f32, f32) = (150.0, 330.0);
+pub(crate) const KEYPAD_WIDTH: f32 = 4.0 * 30.0 + 3.0 * 4.0 + 2.0 * KEYPAD_PAD + 2.0;
+pub(crate) const KEYPAD_TITLE: f32 = 26.0;
 
 impl App {
     /// A choice in a time signature's right-click menu.
@@ -25,13 +27,18 @@ impl App {
                 self.prefs.keypad = false;
                 self.save_prefs();
             }
-            KeypadMsg::Hover(p) => k.hover = p,
-            KeypadMsg::Grab => k.grab = Some(iced::Vector::new(k.hover.x + KEYPAD_PAD, k.hover.y + KEYPAD_PAD)),
+            KeypadMsg::Hover(on) => k.hovered = on,
+            KeypadMsg::Grab => k.grab = Some(None),
             KeypadMsg::Drag(p) => {
-                if let Some(g) = k.grab {
-                    let (w, h) = self.keypad_room();
-                    self.prefs.keypad_at = ((p.x - g.x).clamp(0.0, w), (p.y - g.y).clamp(0.0, h));
-                }
+                let Some(g) = k.grab else { return };
+                // Where it was taken: from the pointer's first move.
+                let g = g.unwrap_or_else(|| {
+                    let (x, y) = self.keypad_at();
+                    iced::Vector::new(p.x - x, p.y - y)
+                });
+                self.score.keypad.grab = Some(Some(g));
+                let (w, h) = self.keypad_room();
+                self.prefs.keypad_at = ((p.x - g.x).clamp(0.0, w), (p.y - g.y).clamp(0.0, h));
             }
             KeypadMsg::Release => {
                 if k.grab.take().is_some() {
@@ -41,9 +48,13 @@ impl App {
         }
     }
 
-    /// How far right and down the keypad may go and still be whole on screen.
+    /// How far right and down the keypad may go: whole across the score's
+    /// area, and its title bar always in it (to drag it back by).
     pub(crate) fn keypad_room(&self) -> (f32, f32) {
-        ((self.window.width - panels::WIDTH - KEYPAD_SIZE.0).max(0.0), (self.window.height - 90.0 - KEYPAD_SIZE.1).max(0.0))
+        let v = self.viewport();
+        // (A margin on the right: the score's area is a little narrower
+        // than the viewport worked out from the window.)
+        ((v.width - KEYPAD_WIDTH - 32.0).max(0.0), (v.height - KEYPAD_TITLE).max(0.0))
     }
 
     /// Where the keypad stands (by default at the score's top right).

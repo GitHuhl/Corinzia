@@ -645,6 +645,18 @@ impl Editor {
         self.event_of(id).map(|(_, e)| e.id)
     }
 
+    /// The note, chord or rest selected (outside note input), its voice
+    /// (1 to 4) and the head picked in it, if one: what the keypad shows.
+    pub fn selected_event(&self) -> Option<(&Event, u8, Option<usize>)> {
+        if self.input_mode {
+            return None;
+        }
+        let id = self.selection?;
+        let loc = self.locate(id)?;
+        let v = &self.movement()?.lanes[loc.lane].voices[loc.voice];
+        edit::find_event(&v.events, id).map(|(e, h)| (e, v.index, h))
+    }
+
     pub(crate) fn event_of(&self, id: Id) -> Option<(Locator, &Event)> {
         let loc = self.locate(id)?;
         let v = &self.movement()?.lanes[loc.lane].voices[loc.voice];

@@ -102,22 +102,23 @@ pub(crate) struct TimeMenu {
 pub(crate) enum KeypadMsg {
     Page(u8),
     Close,
-    /// The pointer over the grip (where in it).
-    Hover(iced::Point),
-    /// The grip pressed: dragging starts.
+    /// The pointer onto the keypad (true) or off it: faded while away.
+    Hover(bool),
+    /// The title bar pressed: dragging starts.
     Grab,
     /// The pointer moved while dragging (in the score's area).
     Drag(iced::Point),
     Release,
 }
 
-/// The keypad on screen: its page, and while dragged, where in the grip it
-/// was taken.
+/// The keypad on screen: its page, and while dragged, where it was taken
+/// (from its top left; known from the pointer's first move).
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Keypad {
     pub(crate) page: u8,
-    pub(crate) hover: iced::Point,
-    pub(crate) grab: Option<iced::Vector>,
+    pub(crate) grab: Option<Option<iced::Vector>>,
+    /// The pointer over it: shown whole (else half transparent).
+    pub(crate) hovered: bool,
 }
 
 /// The menu's choices.

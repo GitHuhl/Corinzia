@@ -24,7 +24,22 @@ pub fn tip<'a, M: 'a>(content: impl Into<Element<'a, M>>, label: &'a str) -> Ele
 }
 
 /// A square tool button with a music glyph (or text) and a tooltip.
-fn tool<'a>(label: &'a str, music: bool, active: bool, hint: &'a str, action: Action) -> Element<'a, Action> {
+/// A button's look at `alpha` strength (the keypad, faded while the
+/// pointer is away from it).
+fn faded(mut st: button::Style, alpha: f32) -> button::Style {
+    if alpha < 1.0 {
+        let f = |c: iced::Color| iced::Color { a: c.a * alpha, ..c };
+        st.background = st.background.map(|b| match b {
+            iced::Background::Color(c) => iced::Background::Color(f(c)),
+            other => other,
+        });
+        st.text_color = f(st.text_color);
+        st.border.color = f(st.border.color);
+    }
+    st
+}
+
+fn tool_a<'a>(alpha: f32, label: &'a str, music: bool, active: bool, hint: &'a str, action: Action) -> Element<'a, Action> {
     let t = if music {
         text(label).font(MUSIC).size(22).line_height(1.0)
     } else {
@@ -34,15 +49,18 @@ fn tool<'a>(label: &'a str, music: bool, active: bool, hint: &'a str, action: Ac
         .width(30)
         .height(30)
         .padding(0)
-        .style(crate::theme::tool(active))
+        .style(move |t, s| faded(crate::theme::tool(active)(t, s), alpha))
         .on_press(action);
     tip(b, hint)
 }
 
 /// A voice's button: its number in its colour; filled with it when it is
 /// the voice notes go into.
-fn voice_tool<'a>(label: &'a str, voice: u8, active: bool, hint: &'a str, action: Action) -> Element<'a, Action> {
-    let c = crate::score_view::voice_colour(voice);
+fn voice_tool<'a>(alpha: f32, label: &'a str, voice: u8, active: bool, hint: &'a str, action: Action) -> Element<'a, Action> {
+    // Voice 1 (black on the page) in the panels' own ink.
+    let ink = crate::theme::palette().text;
+    let c = if voice == 1 { ink } else { crate::score_view::voice_colour(voice) };
+    let on = if voice == 1 { crate::theme::palette().base } else { iced::Color::WHITE };
     let b = button(container(text(label).size(14)).center_x(Length::Fill).center_y(Length::Fill))
         .width(30)
         .height(30)
@@ -51,22 +69,22 @@ fn voice_tool<'a>(label: &'a str, voice: u8, active: bool, hint: &'a str, action
             let mut st = crate::theme::tool(active)(t, s);
             if active {
                 st.background = Some(iced::Background::Color(c));
-                st.text_color = iced::Color::WHITE;
+                st.text_color = on;
             } else {
-                st.text_color = iced::Color { a: 1.0, ..lighten(c) };
+                st.text_color = if voice == 1 { c } else { iced::Color { a: 1.0, ..lighten(c) } };
                 st.border = iced::border::rounded(4).color(c).width(1.5);
             }
-            st
+            faded(st, alpha)
         })
         .on_press(action);
     tip(b, hint)
 }
 
 /// Moves the selection to a voice: a button marked in the voice's colour.
-fn voice_move<'a>(voice: u8) -> Element<'a, Action> {
+fn voice_move<'a>(alpha: f32, voice: u8) -> Element<'a, Action> {
     const LABELS: [&str; 4] = ["→ 1", "→ 2", "→ 3", "→ 4"];
     const HINTS: [&str; 4] = ["Move the selected notes to voice 1 (Ctrl+Alt+1)", "Move the selected notes to voice 2 (Ctrl+Alt+2)", "Move the selected notes to voice 3 (Ctrl+Alt+3)", "Move the selected notes to voice 4 (Ctrl+Alt+4)"];
-    let c = lighten(crate::score_view::voice_colour(voice));
+    let c = if voice == 1 { crate::theme::palette().text } else { lighten(crate::score_view::voice_colour(voice)) };
     let b = button(container(text(LABELS[voice as usize - 1]).size(13)).center_x(Length::Fill).center_y(Length::Fill))
         .height(26)
         .width(Length::Fill)
@@ -74,7 +92,7 @@ fn voice_move<'a>(voice: u8) -> Element<'a, Action> {
         .style(move |t, s| {
             let mut st = crate::theme::tool(false)(t, s);
             st.text_color = c;
-            st
+            faded(st, alpha)
         })
         .on_press(Action::MoveToVoice(voice));
     tip(b, HINTS[voice as usize - 1])
@@ -129,7 +147,7 @@ struct Tools<'a> {
     editing: Vec<Element<'a, Action>>,
 }
 
-fn tools(ed: &Editor, voice_colours: bool) -> Tools<'_> {
+fn tools(ed: &Editor, voice_colours: bool, alpha: f32) -> Tools<'_> {
     // SMuFL: metNote* (durations), accidentals, articulations, dynamics.
     const DUR: [(&str, &str); 7] = [
         ("\u{ECA2}", "Whole note (7)"),
@@ -140,48 +158,74 @@ fn tools(ed: &Editor, voice_colours: bool) -> Tools<'_> {
         ("\u{ECAB}", "32nd note (2)"),
         ("\u{ECAD}", "64th note (1)"),
     ];
-    let durations: Vec<_> = DUR.iter().enumerate().map(|(i, (g, hint))| tool(g, true, ed.spec.base as usize == i, hint, Action::Duration(i as u8))).collect();
+    // With a note or rest selected (outside note input), its own values
+    // are lit: its duration, dots, accidental, voice, marks and dynamic.
+    let sel = ed.selected_event();
+    let sel_spec = sel.and_then(|(e, _, _)| {
+        corinzia_edit::BaseDuration::ALL.iter().flat_map(|&base| (0..=2).map(move |dots| corinzia_edit::DurationSpec { base, dots })).find(|s| s.value() == e.duration)
+    });
+    let (base, dots) = match (sel, sel_spec) {
+        (Some(_), Some(s)) => (Some(s.base as usize), s.dots),
+        (Some(_), None) => (None, 0),
+        (None, _) => (Some(ed.spec.base as usize), ed.spec.dots),
+    };
+    let alter = match sel {
+        // The head picked, or every head of the chord alike.
+        Some((e, _, h)) => {
+            let alters: Vec<i8> = match h {
+                Some(h) => vec![e.heads[h].pitch.alter],
+                None => e.heads.iter().map(|h| h.pitch.alter).collect(),
+            };
+            alters.first().filter(|a| **a != 0 && alters.iter().all(|x| x == *a)).copied()
+        }
+        None => ed.accidental,
+    };
+    let voice = sel.map_or(ed.voice, |(_, v, _)| v);
+    let marks = sel.map_or(0, |(e, _, _)| e.articulations);
+    let dynamic = sel.and_then(|(e, _, _)| e.dynamic);
+    let mark = |bit: u16| marks & bit != 0;
+    let durations: Vec<_> = DUR.iter().enumerate().map(|(i, (g, hint))| tool_a(alpha, g, true, base == Some(i), hint, Action::Duration(i as u8))).collect();
     let rhythm = vec![
-        tool("·", false, ed.spec.dots == 1, "Dotted (.)", Action::Dots),
-        tool("··", false, ed.spec.dots == 2, "Double dotted (. twice)", Action::Dots),
-        tool("3", false, ed.tuplet_input.is_some(), "Triplets; ; for any tuplet, : to end", Action::Triplet),
-        tool("\u{E4E5}", true, false, "Rest (R or , in input mode)", Action::Rest),
-        tool("\u{E560}", true, ed.grace_input.is_some(), "Grace notes (/ slashed, ? plain)", Action::GraceInput(true)),
-        tool("♬", false, ed.chord_mode, "Chord mode (Q)", Action::ChordMode),
+        tool_a(alpha, "·", false, dots == 1, "Dotted (.)", Action::Dots),
+        tool_a(alpha, "··", false, dots == 2, "Double dotted (. twice)", Action::Dots),
+        tool_a(alpha, "3", false, ed.tuplet_input.is_some(), "Triplets; ; for any tuplet, : to end", Action::Triplet),
+        tool_a(alpha, "\u{E4E5}", true, false, "Rest (R or , in input mode)", Action::Rest),
+        tool_a(alpha, "\u{E560}", true, ed.grace_input.is_some(), "Grace notes (/ slashed, ? plain)", Action::GraceInput(true)),
+        tool_a(alpha, "♬", false, ed.chord_mode, "Chord mode (Q)", Action::ChordMode),
     ];
     let accidentals = vec![
-        tool("\u{E260}", true, ed.accidental == Some(-1), "Flat (-)", Action::Accidental(-1)),
-        tool("\u{E261}", true, ed.accidental == Some(0), "Natural (0)", Action::Accidental(0)),
-        tool("\u{E262}", true, ed.accidental == Some(1), "Sharp (=)", Action::Accidental(1)),
+        tool_a(alpha, "\u{E260}", true, alter == Some(-1), "Flat (-)", Action::Accidental(-1)),
+        tool_a(alpha, "\u{E261}", true, alter == Some(0), "Natural (0)", Action::Accidental(0)),
+        tool_a(alpha, "\u{E262}", true, alter == Some(1), "Sharp (=)", Action::Accidental(1)),
     ];
     let voices: Vec<_> = (1..=4u8)
         .map(|v| {
             const LABELS: [&str; 4] = ["1", "2", "3", "4"];
-            const HINTS: [&str; 4] = ["Voice 1, blue (V cycles; Ctrl+Alt+1 moves the selection here)", "Voice 2, green (V cycles; Ctrl+Alt+2 moves the selection here)", "Voice 3, amber (V cycles; Ctrl+Alt+3 moves the selection here)", "Voice 4, magenta (V cycles; Ctrl+Alt+4 moves the selection here)"];
-            voice_tool(LABELS[v as usize - 1], v, ed.voice == v, HINTS[v as usize - 1], Action::SetVoice(v))
+            const HINTS: [&str; 4] = ["Voice 1, black (V cycles; Ctrl+Alt+1 moves the selection here)", "Voice 2, red (V cycles; Ctrl+Alt+2 moves the selection here)", "Voice 3, green (V cycles; Ctrl+Alt+3 moves the selection here)", "Voice 4, blue (V cycles; Ctrl+Alt+4 moves the selection here)"];
+            voice_tool(alpha, LABELS[v as usize - 1], v, voice == v, HINTS[v as usize - 1], Action::SetVoice(v))
         })
         .collect();
     let voice_extras = vec![
-        tool("◐", false, voice_colours, "Colour notes by voice (on screen only)", Action::VoiceColours),
-        tool("⇅", false, false, "Swap voices 1 and 2 in the passage (Ctrl+Alt+S)", Action::SwapVoices(1, 2)),
-        tool("𝄽̸", false, false, "Leave out the rests of voices 2–4 in the passage", Action::RemoveVoiceRests),
+        tool_a(alpha, "◐", false, voice_colours, "Colour notes by voice (on screen only)", Action::VoiceColours),
+        tool_a(alpha, "⇅", false, false, "Swap voices 1 and 2 in the passage (Ctrl+Alt+S)", Action::SwapVoices(1, 2)),
+        tool_a(alpha, "𝄽̸", false, false, "Leave out the rests of voices 2–4 in the passage", Action::RemoveVoiceRests),
     ];
     let arts = vec![
-        tool("\u{E4A2}", true, false, "Staccato ([)", Action::Articulation(art::STACCATO)),
-        tool("\u{E4A0}", true, false, "Accent (')", Action::Articulation(art::ACCENT)),
-        tool("\u{E4A4}", true, false, "Tenuto (])", Action::Articulation(art::TENUTO)),
-        tool("\u{E4AC}", true, false, "Marcato (\\)", Action::Articulation(art::MARCATO)),
-        tool("\u{E4A8}", true, false, "Staccatissimo", Action::Articulation(art::STACCATISSIMO)),
-        tool("\u{E4C0}", true, false, "Fermata", Action::Articulation(art::FERMATA)),
+        tool_a(alpha, "\u{E4A2}", true, mark(art::STACCATO), "Staccato ([)", Action::Articulation(art::STACCATO)),
+        tool_a(alpha, "\u{E4A0}", true, mark(art::ACCENT), "Accent (')", Action::Articulation(art::ACCENT)),
+        tool_a(alpha, "\u{E4A4}", true, mark(art::TENUTO), "Tenuto (])", Action::Articulation(art::TENUTO)),
+        tool_a(alpha, "\u{E4AC}", true, mark(art::MARCATO), "Marcato (\\)", Action::Articulation(art::MARCATO)),
+        tool_a(alpha, "\u{E4A8}", true, mark(art::STACCATISSIMO), "Staccatissimo", Action::Articulation(art::STACCATISSIMO)),
+        tool_a(alpha, "\u{E4C0}", true, mark(art::FERMATA), "Fermata", Action::Articulation(art::FERMATA)),
     ];
     let ornaments = vec![
-        tool("\u{E566}", true, false, "Trill", Action::Articulation(art::TRILL)),
-        tool("\u{E56C}", true, false, "Mordent", Action::Articulation(art::MORDENT)),
-        tool("\u{E567}", true, false, "Turn", Action::Articulation(art::TURN)),
-        tool("\u{E222}", true, false, "Tremolo", Action::Articulation(art::TREMOLO)),
-        tool("\u{EAA9}", true, false, "Arpeggio", Action::Articulation(art::ARPEGGIO)),
-        tool("\u{E4CE}", true, false, "Breath mark", Action::Articulation(art::BREATH)),
-        tool("\u{E4D1}", true, false, "Caesura", Action::Articulation(art::CAESURA)),
+        tool_a(alpha, "\u{E566}", true, mark(art::TRILL), "Trill", Action::Articulation(art::TRILL)),
+        tool_a(alpha, "\u{E56C}", true, mark(art::MORDENT), "Mordent", Action::Articulation(art::MORDENT)),
+        tool_a(alpha, "\u{E567}", true, mark(art::TURN), "Turn", Action::Articulation(art::TURN)),
+        tool_a(alpha, "\u{E222}", true, mark(art::TREMOLO), "Tremolo", Action::Articulation(art::TREMOLO)),
+        tool_a(alpha, "\u{EAA9}", true, mark(art::ARPEGGIO), "Arpeggio", Action::Articulation(art::ARPEGGIO)),
+        tool_a(alpha, "\u{E4CE}", true, mark(art::BREATH), "Breath mark", Action::Articulation(art::BREATH)),
+        tool_a(alpha, "\u{E4D1}", true, mark(art::CAESURA), "Caesura", Action::Articulation(art::CAESURA)),
     ];
     const DYN: [(&str, &str); 8] = [
         ("\u{E52A}", "ppp"),
@@ -193,42 +237,42 @@ fn tools(ed: &Editor, voice_colours: bool) -> Tools<'_> {
         ("\u{E52F}", "ff"),
         ("\u{E530}", "fff"),
     ];
-    let mut dynamics: Vec<_> = DYN.iter().enumerate().map(|(i, (g, hint))| tool(g, true, false, hint, Action::Dynamic(Some(i as u8)))).collect();
-    dynamics.push(tool("✕", false, false, "Remove dynamic", Action::Dynamic(None)));
+    let mut dynamics: Vec<_> = DYN.iter().enumerate().map(|(i, (g, hint))| tool_a(alpha, g, true, dynamic == Some(i as u8), hint, Action::Dynamic(Some(i as u8)))).collect();
+    dynamics.push(tool_a(alpha, "✕", false, false, "Remove dynamic", Action::Dynamic(None)));
     let lines = vec![
-        tool("◠", false, false, "Slur (S)", Action::Slur),
-        tool("\u{E53E}", true, false, "Crescendo (H)", Action::Hairpin { crescendo: true }),
-        tool("\u{E53F}", true, false, "Diminuendo (Shift+H)", Action::Hairpin { crescendo: false }),
-        tool("‿", false, false, "Tie (T)", Action::Tie),
+        tool_a(alpha, "◠", false, false, "Slur (S)", Action::Slur),
+        tool_a(alpha, "\u{E53E}", true, false, "Crescendo (H)", Action::Hairpin { crescendo: true }),
+        tool_a(alpha, "\u{E53F}", true, false, "Diminuendo (Shift+H)", Action::Hairpin { crescendo: false }),
+        tool_a(alpha, "‿", false, false, "Tie (T)", Action::Tie),
     ];
     use corinzia_score::score::span;
     let beams = vec![
-        tool("↺", false, false, "Automatic beams", Action::Beam(0)),
-        tool("⌇", false, false, "A new beam starts at this note", Action::Beam(span::BEAM_BREAK)),
-        tool("⁀", false, false, "Join the beam into this note (across beat groups)", Action::Beam(span::BEAM_JOIN)),
-        tool("♪", false, false, "No beam (flagged)", Action::Beam(span::NO_BEAM)),
+        tool_a(alpha, "↺", false, false, "Automatic beams", Action::Beam(0)),
+        tool_a(alpha, "⌇", false, false, "A new beam starts at this note", Action::Beam(span::BEAM_BREAK)),
+        tool_a(alpha, "⁀", false, false, "Join the beam into this note (across beat groups)", Action::Beam(span::BEAM_JOIN)),
+        tool_a(alpha, "♪", false, false, "No beam (flagged)", Action::Beam(span::NO_BEAM)),
     ];
     let editing = vec![
-        tool("▲", false, false, "Transpose up (↑, Ctrl+↑ octave)", Action::Transpose(1)),
-        tool("▼", false, false, "Transpose down (↓, Ctrl+↓ octave)", Action::Transpose(-1)),
-        tool("⤒", false, false, "Onto the staff above (Ctrl+Shift+↑)", Action::CrossStaff(-1)),
-        tool("⤓", false, false, "Onto the staff below (Ctrl+Shift+↓)", Action::CrossStaff(1)),
-        tool("❐", false, false, "Copy (Ctrl+C)", Action::Copy),
-        tool("✂", false, false, "Cut (Ctrl+X)", Action::Cut),
-        tool("❏", false, ed.has_clip(), "Paste (Ctrl+V)", Action::Paste),
-        tool("❏ᶜ", false, ed.has_clip(), "Paste as a cue: small, silent, in voice 2 (Ctrl+Shift+V)", Action::PasteCue),
-        tool("ᶜ", false, false, "Cue size: small and silent (or back)", Action::Articulation(corinzia_score::score::art::CUE)),
-        tool("↻", false, false, "Repeat selection (R)", Action::Repeat),
-        tool("⌫", false, false, "Delete (Del)", Action::Delete),
-        tool("▣", false, false, "Select all (Ctrl+A)", Action::SelectAll),
-        tool("≈", false, false, "Select similar (Ctrl+Shift+A)", Action::SelectSimilar),
-        tool("⧩", false, false, "Select only… top, voice 2, above C5, F#, staccato, dynamics (Ctrl+F)", Action::Popover(PopoverKind::Filter)),
+        tool_a(alpha, "▲", false, false, "Transpose up (↑, Ctrl+↑ octave)", Action::Transpose(1)),
+        tool_a(alpha, "▼", false, false, "Transpose down (↓, Ctrl+↓ octave)", Action::Transpose(-1)),
+        tool_a(alpha, "⤒", false, false, "Onto the staff above (Ctrl+Shift+↑)", Action::CrossStaff(-1)),
+        tool_a(alpha, "⤓", false, false, "Onto the staff below (Ctrl+Shift+↓)", Action::CrossStaff(1)),
+        tool_a(alpha, "❐", false, false, "Copy (Ctrl+C)", Action::Copy),
+        tool_a(alpha, "✂", false, false, "Cut (Ctrl+X)", Action::Cut),
+        tool_a(alpha, "❏", false, ed.has_clip(), "Paste (Ctrl+V)", Action::Paste),
+        tool_a(alpha, "❏ᶜ", false, ed.has_clip(), "Paste as a cue: small, silent, in voice 2 (Ctrl+Shift+V)", Action::PasteCue),
+        tool_a(alpha, "ᶜ", false, mark(corinzia_score::score::art::CUE), "Cue size: small and silent (or back)", Action::Articulation(corinzia_score::score::art::CUE)),
+        tool_a(alpha, "↻", false, false, "Repeat selection (R)", Action::Repeat),
+        tool_a(alpha, "⌫", false, false, "Delete (Del)", Action::Delete),
+        tool_a(alpha, "▣", false, false, "Select all (Ctrl+A)", Action::SelectAll),
+        tool_a(alpha, "≈", false, false, "Select similar (Ctrl+Shift+A)", Action::SelectSimilar),
+        tool_a(alpha, "⧩", false, false, "Select only… top, voice 2, above C5, F#, staccato, dynamics (Ctrl+F)", Action::Popover(PopoverKind::Filter)),
     ];
     Tools { durations, rhythm, accidentals, voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing }
 }
 
 pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
-    let Tools { durations, rhythm, accidentals, mut voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing } = tools(ed, voice_colours);
+    let Tools { durations, rhythm, accidentals, mut voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing } = tools(ed, voice_colours, 1.0);
     voices.extend(voice_extras);
     column![
         heading("Duration"),
@@ -238,7 +282,7 @@ pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
         grid(accidentals, 7),
         heading("Voice"),
         grid(voices, 7),
-        grid((1..=4u8).map(voice_move).collect(), 4),
+        grid((1..=4u8).map(|v| voice_move(1.0, v)).collect(), 4),
         heading("Articulations"),
         grid(arts, 7),
         heading("Ornaments"),
@@ -257,18 +301,39 @@ pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
 }
 
 
+/// A keypad key with the key that does the same written small in its
+/// corner, as on a number pad.
+fn numkey<'a>(key: Element<'a, Action>, corner: &'a str, alpha: f32) -> Element<'a, Action> {
+    let dim = move |_: &iced::Theme| text::Style { color: Some(iced::Color { a: crate::theme::palette().dim.a * alpha, ..crate::theme::palette().dim }) };
+    iced::widget::stack![key, container(text(corner).size(8).style(dim)).padding([1, 3])].into()
+}
+
 /// The keypad's pages.
 pub const KEYPAD_PAGES: [(&str, &str); 3] = [("♩", "Notes: durations, rhythm, accidentals"), ("·>", "Marks: articulations, ornaments, lines"), ("𝆏𝆑", "Dynamics and beams")];
 
 /// The floating keypad's keys: one page of tools four across, and the
 /// voices in their colours under every page (select one to write into;
 /// the arrows move the selection there).
-pub fn keypad(ed: &Editor, page: u8, voice_colours: bool) -> Element<'_, Action> {
-    let Tools { durations, rhythm, mut accidentals, voices, arts, ornaments, mut dynamics, lines, beams, .. } = tools(ed, voice_colours);
+pub fn keypad<'a>(ed: &'a Editor, page: u8, voice_colours: bool, alpha: f32) -> Element<'a, Action> {
+    let Tools { durations, rhythm, accidentals, voices, arts, ornaments, mut dynamics, lines, beams, .. } = tools(ed, voice_colours, alpha);
     let body: Element<'_, Action> = match page {
+        // Laid out as a computer's number pad, each key where its shortcut
+        // is: the durations on the digits, the dot on the point.
         0 => {
-            accidentals.push(tool("‿", false, false, "Tie (T)", Action::Tie));
-            column![grid(durations, 4), grid(rhythm, 4), grid(accidentals, 4)].spacing(4).into()
+            let take = |v: Vec<Element<'a, Action>>| v.into_iter().map(Some).collect::<Vec<_>>();
+            let (mut d, mut r, mut acc) = (take(durations), take(rhythm), take(accidentals));
+            let tie = tool_a(alpha, "‿", false, false, "Tie (T)", Action::Tie);
+            let k = |slot: &mut Option<Element<'a, Action>>, corner: &'a str| numkey(slot.take().unwrap(), corner, alpha);
+            let blank = || Element::from(iced::widget::Space::new().width(30).height(30));
+            column![
+                row![k(&mut r[2], ";"), k(&mut r[4], "/"), k(&mut r[5], "Q"), k(&mut acc[0], "−")].spacing(4),
+                row![k(&mut d[0], "7"), numkey(tie, "T", alpha), k(&mut r[3], "R"), k(&mut acc[2], "=")].spacing(4),
+                row![k(&mut d[3], "4"), k(&mut d[2], "5"), k(&mut d[1], "6"), k(&mut r[1], "..")].spacing(4),
+                row![k(&mut d[6], "1"), k(&mut d[5], "2"), k(&mut d[4], "3"), blank()].spacing(4),
+                row![k(&mut acc[1], "0"), blank(), k(&mut r[0], "."), blank()].spacing(4),
+            ]
+            .spacing(4)
+            .into()
         }
         1 => column![grid(arts, 4), grid(ornaments, 4), grid(lines, 4)].spacing(4).into(),
         _ => {
@@ -276,7 +341,9 @@ pub fn keypad(ed: &Editor, page: u8, voice_colours: bool) -> Element<'_, Action>
             grid(dynamics, 4)
         }
     };
-    column![body, heading("Voice"), grid(voices, 4), grid((1..=4u8).map(voice_move).collect(), 4)].spacing(4).width(132).into()
+    let faint = move |_: &iced::Theme| text::Style { color: Some(iced::Color { a: crate::theme::palette().faint.a * alpha, ..crate::theme::palette().faint }) };
+    let voice_heading = container(text("VOICE").size(10).style(faint)).padding(iced::Padding { top: 8.0, right: 0.0, bottom: 1.0, left: 0.0 });
+    column![body, voice_heading, grid(voices, 4), grid((1..=4u8).map(|v| voice_move(alpha, v)).collect(), 4)].spacing(4).width(132).into()
 }
 
 pub fn structure(ed: &Editor, all_movements: bool) -> Element<'_, Action> {
