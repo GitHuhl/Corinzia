@@ -769,6 +769,48 @@ impl Editor {
         self.selection = Some(focus);
     }
 
+    /// A notehead dragged `steps` staff positions from where it was when the
+    /// drag began: it takes the key's pitch there (as written). The whole
+    /// drag is one undo step; `end_gesture` ends it. False if `id` is not a
+    /// note.
+    pub fn drag_pitch(&mut self, id: Id, steps: i32) -> bool {
+        let Some((loc, e)) = self.event_of(id).map(|(l, e)| (l, e.clone())) else { return false };
+        let head = match edit::find_event(std::slice::from_ref(&e), id) {
+            Some((_, Some(h))) => h,
+            Some((e, None)) if e.heads.len() == 1 => 0,
+            _ => return false,
+        };
+        let (start, head_id) = (e.start, e.heads[head].id);
+        let from = match self.pitch_drag {
+            Some((d, p)) if d == head_id => p,
+            _ => {
+                let p = e.heads[head].pitch;
+                self.pitch_drag = Some((head_id, p));
+                p
+            }
+        };
+        let p = if steps == 0 || self.lane_is_percussion(loc.lane) {
+            edit::from_diatonic(edit::diatonic(from) + steps, from.alter as i32)
+        } else {
+            let by = self.written_interval(loc.lane, start);
+            let Some(m) = self.movement() else { return false };
+            let fifths = corinzia_model::shift_key(key_fifths_at(m, start), by.fifths());
+            let d = edit::diatonic(from.transposed(by)) + steps;
+            edit::nearest_pitch(d.rem_euclid(7), None, fifths, edit::from_diatonic(d, 0)).transposed(by.inverse())
+        };
+        let before = self.snapshot();
+        let Some(m) = self.project.movements.get_mut(self.movement) else { return false };
+        let evs = std::sync::Arc::make_mut(&mut m.lanes[loc.lane].voices[loc.voice].events);
+        let Some(ev) = evs.iter_mut().find(|e| e.heads.iter().any(|h| h.id == head_id)) else { return false };
+        if let Some(h) = ev.heads.iter_mut().find(|h| h.id == head_id) {
+            h.pitch = p;
+        }
+        ev.heads.sort_by_key(|h| h.pitch.midi_key());
+        self.commit_with(before, "Pitch", true, Some(head_id));
+        self.selection = Some(head_id);
+        true
+    }
+
     /// An accidental key with music selected (outside note input): the
     /// selected heads take it; pressing it again returns to the key's.
     pub fn set_selection_accidental(&mut self, alter: i8) {

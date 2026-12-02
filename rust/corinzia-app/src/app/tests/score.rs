@@ -1120,3 +1120,28 @@ fn a_click_on_a_notehead_selects_the_note_even_if_the_hand_moves() {
     click(&mut a, gap, iced::Vector::new(0.0, 0.0));
     assert!(a.editor.range.is_some() || a.editor.selection.is_some());
 }
+
+#[test]
+fn a_notehead_dragged_up_or_down_takes_the_pitch_there() {
+    let mut a = app(View::Page);
+    let head = |a: &App, id: u64| a.editor.project.movements[0].lanes[0].voices[0].events.iter().flat_map(|e| e.heads.clone()).find(|h| h.id == id).unwrap();
+    let id = a.editor.project.movements[0].lanes[0].voices[0].events.iter().find(|e| !e.heads.is_empty()).unwrap().heads[0].id;
+    let from = head(&a, id).pitch;
+    // The drag passes through a step on its way to two.
+    for steps in [1, 2] {
+        let _ = a.update(Message::Canvas(ViewEvent::PitchDrag { id, steps }));
+    }
+    let _ = a.update(Message::Canvas(ViewEvent::PitchDragEnd));
+    let to = head(&a, id).pitch;
+    assert_eq!(corinzia_edit::diatonic(to), corinzia_edit::diatonic(from) + 2);
+    assert_eq!(a.editor.selection, Some(id));
+    assert_eq!(a.editor.undo_label(), Some("Pitch"));
+    a.editor.undo();
+    assert_eq!(head(&a, id).pitch, from, "one drag, one undo step");
+    // Dragged back to where it began: the pitch it had.
+    a.editor.redo();
+    let _ = a.update(Message::Canvas(ViewEvent::PitchDrag { id, steps: -1 }));
+    let _ = a.update(Message::Canvas(ViewEvent::PitchDrag { id, steps: 0 }));
+    let _ = a.update(Message::Canvas(ViewEvent::PitchDragEnd));
+    assert_eq!(head(&a, id).pitch, to);
+}

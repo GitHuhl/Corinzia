@@ -8,6 +8,7 @@ impl Editor {
     /// Ends a slider gesture: what follows is a new undo step.
     pub fn end_gesture(&mut self) {
         self.merge = None;
+        self.pitch_drag = None;
     }
 
     /// Adds an audio track (after the other tracks); its id.
