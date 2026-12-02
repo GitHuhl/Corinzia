@@ -410,6 +410,11 @@ pub enum ViewEvent {
     PitchDrag { id: u64, steps: i32 },
     /// The pitch drag is over (the mouse released).
     PitchDragEnd,
+    /// A text box moved by so much (staff spaces), or by its handle made
+    /// wider.
+    BoxDrag { id: u64, resize: bool, by: Vector },
+    /// The text box drag is over.
+    BoxDragEnd,
     /// A second click on the same spot: edit what is there.
     DoubleClick { hit: Option<u64> },
     /// A right-click (no drag) on a clef, key or time signature or barline;
@@ -469,6 +474,10 @@ pub struct ScoreView<'a> {
     pub slur: Option<u64>,
     /// In note input: the note a click would write.
     pub ghost: Option<Ghost>,
+    /// The text boxes on the pages (desk rectangles), and the one selected
+    /// (outlined, with a handle at its right edge to make it wider).
+    pub boxes: Vec<(u64, Rectangle)>,
+    pub box_selected: Option<u64>,
     pub cache: &'a Cache,
     /// The scale (pixels per staff space) `cache` holds the pages at: they
     /// are drawn once there, unpanned, and placed by a transformation (see
@@ -495,6 +504,9 @@ pub struct Interaction {
     pitch_press: Option<(u64, f32)>,
     /// Dragging a pitch: the steps last sent.
     pitch_drag: Option<i32>,
+    /// A press on a text box: its id, whether on its handle (a resize),
+    /// the desk point last sent, and whether it has moved past the slop.
+    box_drag: Option<(u64, bool, Point, bool)>,
     /// When and where the last click was (for double-clicks).
     last_click: Option<(std::time::Instant, Point)>,
     modifiers: iced::keyboard::Modifiers,
@@ -519,6 +531,17 @@ impl ScoreView<'_> {
         let handles = slur_handles(self.pages, &origins, id);
         handles.iter().filter(|(_, p)| p.distance(desk) < reach).min_by(|a, b| a.1.distance(desk).total_cmp(&b.1.distance(desk))).map(|(h, _)| *h)
     }
+    /// The text box under `desk`: its id, and whether on the selected
+    /// box's handle (its right edge's middle).
+    fn box_at(&self, desk: Point) -> Option<(u64, bool)> {
+        let reach = (0.8f32).max(8.0 / self.scale());
+        if let Some((id, r)) = self.box_selected.and_then(|s| self.boxes.iter().find(|(id, _)| *id == s)) {
+            if Point::new(r.x + r.width, r.y + r.height / 2.0).distance(desk) < reach {
+                return Some((*id, true));
+            }
+        }
+        self.boxes.iter().find(|(_, r)| r.expand(0.3).contains(desk)).map(|(id, _)| (*id, false))
+    }
     fn to_desk(&self, p: Point) -> Point {
         Point::new((p.x - self.pan.x) / self.scale(), (p.y - self.pan.y) / self.scale())
     }
@@ -541,6 +564,7 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                 state.current = Some(p);
                 state.marquee = false;
                 state.pitch_drag = None;
+                state.box_drag = self.box_at(self.to_desk(p)).map(|(id, resize)| (id, resize, self.to_desk(p), false));
                 // On a single notehead (no Shift): a drag changes its pitch.
                 let origins = page_origins(self.pages, self.vertical);
                 let desk = self.to_desk(p);
@@ -578,6 +602,16 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                         Some(at) => canvas::Action::publish(ViewEvent::SlurDrag { handle, at }).and_capture(),
                         None => canvas::Action::capture(),
                     });
+                }
+                // A press on a text box moving: the box moves (or, by its
+                // handle, gets wider).
+                if let (Some((id, resize, last, moved)), Some(from), Some(p)) = (state.box_drag, state.press, pos) {
+                    if moved || p.distance(from) > CLICK_SLOP {
+                        let desk = self.to_desk(p);
+                        state.box_drag = Some((id, resize, desk, true));
+                        return Some(canvas::Action::publish(ViewEvent::BoxDrag { id, resize, by: desk - last }).and_capture());
+                    }
+                    return Some(canvas::Action::capture());
                 }
                 // A press on a notehead moving up or down: its pitch, by the
                 // staff steps moved.
@@ -621,6 +655,9 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                 }
                 let from = state.press.take()?;
                 state.pitch_press = None;
+                if let Some((_, _, _, true)) = state.box_drag.take() {
+                    return Some(canvas::Action::publish(ViewEvent::BoxDragEnd).and_capture());
+                }
                 if state.pitch_drag.take().is_some() {
                     return Some(canvas::Action::publish(ViewEvent::PitchDragEnd).and_capture());
                 }
@@ -773,6 +810,21 @@ impl ScoreView<'_> {
             if let (Some(g), Some(h)) = (self.ghost, state.hover) {
                 if state.press.is_none() && state.panning.is_none() {
                     draw_ghost(f, self.pages, &origins, &self.active, self.to_desk(h), g, self.caret.and_then(|c| c.voice), px);
+                }
+            }
+            // Text boxes: a faint outline (on screen only), the selected one
+            // in the selection's colour with its handle.
+            for (id, r) in &self.boxes {
+                let sel = self.box_selected == Some(*id);
+                let c = if sel { SELECTED } else { Color::from_rgba(0.5, 0.5, 0.6, 0.35) };
+                let r = r.expand(0.3);
+                f.stroke(&Path::rectangle(r.position(), r.size()), Stroke::default().with_width(if sel { 1.5 } else { 1.0 }).with_color(c));
+                if sel {
+                    let h = (0.35f32).max(4.0 / px);
+                    let at = Point::new(r.x + r.width, r.y + r.height / 2.0);
+                    let square = Path::rectangle(Point::new(at.x - h, at.y - h), Size::new(2.0 * h, 2.0 * h));
+                    f.fill(&square, Color::WHITE);
+                    f.stroke(&square, Stroke::default().with_width(1.5).with_color(SELECTED));
                 }
             }
             if let Some(id) = self.slur {

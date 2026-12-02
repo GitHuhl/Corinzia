@@ -1257,3 +1257,55 @@ fn triads_are_written_by_intervals_letters_and_the_panel() {
     let _ = a.act(Action::AddInterval(3));
     assert!(a.editor.status.starts_with("Select a note"));
 }
+
+/// A text box: added on the page in view and typed into, engraved there
+/// (wrapping at its width), moved and widened by dragging, one undo step
+/// per gesture, deleted; never played.
+#[test]
+fn text_boxes_are_added_typed_moved_resized_and_deleted() {
+    use crate::app::TextBoxMsg;
+    let mut a = app(View::Page);
+    let notes_before = corinzia_perform::perform(&a.editor.project.movements[0]).notes.len();
+    let _ = a.act(Action::AddTextBox);
+    let id = a.score.text_box.expect("selected");
+    assert!(a.score.text_edit.is_some(), "its card is open");
+    // Typed into, letter by letter.
+    let words = "Edited from the first edition; bowings are editorial";
+    for n in 1..=words.len() {
+        a.text_box(TextBoxMsg::Edit(words[..n].to_string()));
+    }
+    a.text_box(TextBoxMsg::Done);
+    let box_ = a.editor.annotation(id).unwrap().clone();
+    assert_eq!(box_.text, "Edited from the first edition; bowings are editorial");
+    assert_eq!(a.editor.undo_label(), Some("Type text"));
+    // On the page, in lines no wider than the box.
+    let page = a.pages_of(a.editor.movement).start + box_.page;
+    let lines: Vec<String> = a.score.pages[page].items.iter().filter_map(|it| match it {
+        corinzia_layout::display::Item::Text { text, id: i, .. } if *i == id => Some(text.clone()),
+        _ => None,
+    }).collect();
+    assert!(lines.len() >= 2, "wrapped: {lines:?}");
+    assert_eq!(lines.join(" "), box_.text);
+    // Dragged 5 spaces right and 3 down, then widened by 10: two undo steps.
+    let _ = a.update(Message::Canvas(ViewEvent::BoxDrag { id, resize: false, by: iced::Vector::new(2.0, 1.0) }));
+    let _ = a.update(Message::Canvas(ViewEvent::BoxDrag { id, resize: false, by: iced::Vector::new(3.0, 2.0) }));
+    let _ = a.update(Message::Canvas(ViewEvent::BoxDragEnd));
+    let _ = a.update(Message::Canvas(ViewEvent::BoxDrag { id, resize: true, by: iced::Vector::new(10.0, 0.0) }));
+    let _ = a.update(Message::Canvas(ViewEvent::BoxDragEnd));
+    let moved = a.editor.annotation(id).unwrap().clone();
+    assert_eq!((moved.x - box_.x, moved.y - box_.y, moved.width - box_.width), (5.0, 3.0, 10.0));
+    a.editor.undo();
+    assert_eq!(a.editor.annotation(id).unwrap().width, box_.width);
+    a.editor.undo();
+    assert_eq!((a.editor.annotation(id).unwrap().x, a.editor.annotation(id).unwrap().y), (box_.x, box_.y));
+    // The music plays as before.
+    assert_eq!(corinzia_perform::perform(&a.editor.project.movements[0]).notes.len(), notes_before);
+    // Selected, Delete removes it.
+    a.score.text_box = Some(id);
+    let _ = a.act(Action::Delete);
+    assert!(a.editor.annotation(id).is_none());
+    // Not in Panorama: told why.
+    a.score.view = View::Panorama;
+    let _ = a.act(Action::AddTextBox);
+    assert!(a.editor.status.contains("Page view"));
+}

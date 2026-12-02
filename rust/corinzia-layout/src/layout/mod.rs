@@ -33,7 +33,7 @@ use notes::*;
 use text::*;
 use pages::*;
 pub use music::clef_middle;
-pub use pages::{layout_pages, PageSpec};
+pub use pages::{annotation_height, annotation_lines, layout_pages, PageSpec, ANNOTATION_LEADING};
 
 use crate::display::{pt, text_width, Column, DisplayList, Item, StaffGeom};
 use crate::skyline::Skyline;

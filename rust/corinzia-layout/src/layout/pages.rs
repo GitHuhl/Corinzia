@@ -588,9 +588,48 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
             p.items.push(Item::Text { text: running, at: pt(page.width / 2.0, page.margin_y * 0.6), size: 1.8, italic: true, bold: false, anchor: 1, id: 0, angle: 0.0 });
         }
     }
+    // Text boxes placed by hand, on their pages (a page past the last: on
+    // the last).
+    let last = pages.len().saturating_sub(1);
+    for a in &score.annotations {
+        let Some(p) = pages.get_mut(a.page.min(last)) else { break };
+        for (i, line) in annotation_lines(&a.text, a.width, a.size).into_iter().enumerate() {
+            let y = a.y + a.size * (0.8 + ANNOTATION_LEADING * i as f32);
+            p.items.push(Item::Text { text: line, at: pt(a.x, y), size: a.size, italic: false, bold: false, anchor: 0, id: a.id, angle: 0.0 });
+        }
+    }
     // The copyright at the foot of the first page.
     if let (Some(p), false, 1) = (pages.first_mut(), score.copyright.is_empty(), page.first_page) {
         p.items.push(Item::Text { text: score.copyright.clone(), at: pt(page.width / 2.0, page.height - page.margin_y * 0.45), size: 1.6, italic: false, bold: false, anchor: 1, id: ids::COPYRIGHT, angle: 0.0 });
     }
     pages
+}
+
+/// Lines of a text box one under another, this many times its size apart.
+pub const ANNOTATION_LEADING: f32 = 1.25;
+
+/// A text box's lines: its text wrapped at spaces to `width` (a word
+/// longer than that on a line of its own); line breaks kept.
+pub fn annotation_lines(text: &str, width: f32, size: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    for para in text.split('\n') {
+        let mut line = String::new();
+        for word in para.split_whitespace() {
+            let next = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+            if !line.is_empty() && crate::display::text_width(&next, size, false) > width {
+                lines.push(std::mem::take(&mut line));
+                line = word.to_string();
+            } else {
+                line = next;
+            }
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+/// A text box's height (staff spaces): its lines.
+pub fn annotation_height(text: &str, width: f32, size: f32) -> f32 {
+    let n = annotation_lines(text, width, size).len().max(1) as f32;
+    size * (ANNOTATION_LEADING * (n - 1.0) + 1.1)
 }

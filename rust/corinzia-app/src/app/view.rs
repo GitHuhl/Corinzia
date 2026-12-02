@@ -164,6 +164,8 @@ impl App {
             }),
             cache: &self.score.cache,
             drawn_px: self.score.drawn_px.get(),
+            boxes: self.text_boxes(),
+            box_selected: self.score.text_box,
         }
     }
 
@@ -266,6 +268,10 @@ impl App {
                     "Floating keypad (F9): note values, marks and voices, to move anywhere over the score",
                 ))
                 .push(panels::tip(
+                    button(text("T  Text box").size(13)).padding([5, 10]).style(theme::tool(false)).on_press(Message::Act(Action::AddTextBox)),
+                    "Add a text box on the page in view: a note for the reader, shown and printed only (never played)",
+                ))
+                .push(panels::tip(
                     button(text("▣  Navigator").size(13)).padding([5, 10]).style(theme::tool(self.prefs.navigator)).on_press(Message::Act(Action::Navigator)),
                     "Navigator (F10): the whole score in miniature; click or drag in it to go there",
                 ))
@@ -311,6 +317,9 @@ impl App {
                         .interaction(iced::mouse::Interaction::Grabbing),
                 );
             }
+        }
+        if let Some((id, typed)) = &self.score.text_edit {
+            desk = desk.push(self.text_box_card(*id, typed));
         }
         if self.prefs.navigator && !self.score.pages.is_empty() {
             desk = desk.push(self.navigator_card());
@@ -389,6 +398,28 @@ impl App {
             on_hover: |on| Message::Keypad(KeypadMsg::Hover(on)),
         };
         frame.view(body, self.keypad_at())
+    }
+
+    /// The card that types into a text box: its text (lines wrap on the
+    /// page at the box's width; Enter: done), its size, Delete and Done.
+    fn text_box_card<'a>(&'a self, id: u64, typed: &'a str) -> Element<'a, Message> {
+        let size = self.editor.annotation(id).map_or(2.2, |a| a.size);
+        let field = text_input("Type the text (it wraps at the box's width)", typed).id(TEXT_BOX_INPUT).on_input(|v| Message::TextBox(TextBoxMsg::Edit(v))).on_submit(Message::TextBox(TextBoxMsg::Done)).padding(8).size(14);
+        let small = |label: &'static str, msg: TextBoxMsg| button(text(label).size(13)).padding([4, 10]).style(theme::flat(false)).on_press(Message::TextBox(msg));
+        let controls = row![
+            text("Size").size(12).style(theme::dim),
+            panels::tip(small("A−", TextBoxMsg::Size(-0.2)), "Smaller letters"),
+            text(format!("{size:.1}")).size(12),
+            panels::tip(small("A+", TextBoxMsg::Size(0.2)), "Larger letters"),
+            panels::spacer(),
+            panels::tip(small("Delete", TextBoxMsg::Delete), "Remove the text box"),
+            button(text("Done").size(13)).padding([4, 12]).style(theme::primary).on_press(Message::TextBox(TextBoxMsg::Done)),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+        let hint = text("Shown and printed only; drag it on the page to move it, its right edge to widen it").size(11).style(theme::dim);
+        let card = iced::widget::opaque(container(column![text("Text box").size(13), field, controls, hint].spacing(8).width(380)).padding(12).style(theme::card));
+        container(card).padding(iced::Padding { top: 16.0, ..iced::Padding::ZERO }).width(Length::Fill).align_x(iced::Alignment::Center).into()
     }
 
     /// The navigator: the whole score in miniature, the part on screen

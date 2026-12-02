@@ -141,6 +141,9 @@ pub enum Action {
     Help,
     /// The floating keypad shown or put away.
     Keypad,
+    /// A text box added on the page in view (a publisher's note: shown and
+    /// printed only).
+    AddTextBox,
     /// A note added to the selected (or just entered) chord: this interval
     /// above its top (2 a second … 8 an octave), or below its bottom.
     AddInterval(i32),

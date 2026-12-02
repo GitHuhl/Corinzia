@@ -459,7 +459,7 @@ fn load_movements(db: &Connection, p: &mut Project) -> Result<()> {
             navigation: vec![],
             slurs: vec![],
             endings: vec![],
-            lanes: vec![], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
+            lanes: vec![], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![], annotations: vec![],
         };
         for t in serde_json::from_str::<Vec<Value>>(&tempo)? {
             m.tempo.push(Tempo {
@@ -560,6 +560,17 @@ fn load_notation(n: &Value, m: &mut Movement) {
             _ => continue,
         };
         m.frames.push(Frame { id: f["id"].as_u64().unwrap_or(0), at: frac(&f["at"]), kind });
+    }
+    for a in n["annotations"].as_array().into_iter().flatten() {
+        m.annotations.push(Annotation {
+            id: a["id"].as_u64().unwrap_or(0),
+            page: a["page"].as_u64().unwrap_or(0) as usize,
+            x: a["x"].as_f64().unwrap_or(0.0),
+            y: a["y"].as_f64().unwrap_or(0.0),
+            width: a["w"].as_f64().unwrap_or(30.0),
+            size: a["size"].as_f64().unwrap_or(2.2),
+            text: a["text"].as_str().unwrap_or("").to_string(),
+        });
     }
     for t in n["tweaks"].as_array().into_iter().flatten() {
         let Some(head) = t["h"].as_u64() else { continue };
@@ -1102,6 +1113,7 @@ fn notation_json(m: &Movement) -> String {
             FrameKind::Picture { data, height_mm } => json!({"id": f.id, "at": jfrac(f.at), "kind": "picture", "data": base64(data), "height_mm": height_mm}),
             FrameKind::Blank => json!({"id": f.id, "at": jfrac(f.at), "kind": "blank"}),
         }).collect::<Vec<_>>(),
+        "annotations": m.annotations.iter().map(|a| json!({"id": a.id, "page": a.page, "x": a.x, "y": a.y, "w": a.width, "size": a.size, "text": a.text})).collect::<Vec<_>>(),
         "tweaks": m.tweaks.iter().filter(|t| !t.is_empty()).map(|t| json!({"h": t.head, "v": t.velocity, "s": t.shift, "l": t.length})).collect::<Vec<_>>(),
         "breaks": m.breaks.iter().map(|b| json!({"id": b.id, "at": jfrac(b.at), "page": b.page, "part": b.part})).collect::<Vec<_>>(),
         "clefs": clefs,

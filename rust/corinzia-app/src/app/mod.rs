@@ -139,6 +139,15 @@ pub(crate) struct Navigator {
     pub(crate) grab: Option<Option<iced::Vector>>,
 }
 
+/// The text box card: typing, the size, deleting it, done.
+#[derive(Debug, Clone)]
+pub(crate) enum TextBoxMsg {
+    Edit(String),
+    Size(f64),
+    Delete,
+    Done,
+}
+
 /// The keypad's own controls (its keys send `Action`s).
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum KeypadMsg {
@@ -173,6 +182,10 @@ pub(crate) enum MenuMsg {
 /// The score on screen: the engraved pages, how they are shown, and the
 /// side panel and popover over them.
 pub(crate) struct ScoreState {
+    /// The text box selected on the page, and the one being typed into
+    /// (its card's text).
+    pub(crate) text_box: Option<u64>,
+    pub(crate) text_edit: Option<(u64, String)>,
     pub(crate) view: View,
     pub(crate) pages: Vec<DisplayList>,
     pub(crate) engraved: Option<u64>, // editor revision of `pages`
@@ -335,6 +348,8 @@ pub(crate) enum Message {
     Carry(CarryMsg),
     /// The navigator window.
     Navigator(NavMsg),
+    /// The text box card.
+    TextBox(TextBoxMsg),
     SetView(View),
     SetPanel(Panel),
     Mix(mix::MixMsg),
@@ -402,6 +417,7 @@ pub(crate) enum Message {
 }
 
 pub(crate) const POPOVER_INPUT: &str = "popover-input";
+pub(crate) const TEXT_BOX_INPUT: &str = "text-box-input";
 pub(crate) const NEW_TITLE: &str = "new-score-title";
 pub(crate) const PLAYERS_ADD: &str = "players-add";
 
@@ -509,6 +525,8 @@ impl App {
                 voices: Default::default(),
                 keypad: Keypad::default(),
                 carry: None,
+                text_box: None,
+                text_edit: None,
                 nav: Navigator::default(),
                 nav_cache: canvas::Cache::new(),
                 nav_drawn: std::cell::Cell::new(u64::MAX),

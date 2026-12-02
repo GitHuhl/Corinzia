@@ -381,6 +381,17 @@ the output), automation playback and saving plugin settings.
   blank page goes before the selected bar, which starts a new system;
   select one and press Delete to remove it. Commands: `frame text
   "Act II | Scene 1"`, `frame picture logo.png 30`, `frame blank`.
+* **Text boxes** (the **T Text box** button in the top bar, Page view): a
+  note for the reader anywhere on a page (an editor's note, a source,
+  a performance remark). It is shown and printed, and exported with the
+  page, but never played nor read into the music. A new box lands on the
+  page in view with its card open: type the text (it wraps at the box's
+  width), set its size with A− and A+, and press Done or Enter. On the
+  page, drag a box to move it and its right-hand handle to widen it (each
+  drag is one undo step); double-click it or press Enter to retype it;
+  select it and press Delete to remove it. A box left empty is removed.
+  Text boxes belong to their movement's pages; Panorama view leaves them
+  out.
 * **Layout** (Structure → Page → Layout…): page size (A4, Letter, A3, B4,
   Legal, Tabloid, A5 or custom) and orientation, staff size, margins, note
   spacing, staff and system distances, bars per system and page numbers,

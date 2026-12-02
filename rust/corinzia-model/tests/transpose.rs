@@ -54,7 +54,7 @@ fn transposed_view_writes_pitches_and_keys() {
             texts: vec![],
             chords: vec![ChordSymbol { id: 5, at: Frac::ZERO, text: "Bb".into(), kind: SymbolKind::Chord }],
             lines: vec![],
-            voices: vec![Voice { id: 6, index: 1, events: Arc::new(vec![note]), tuplets: vec![] }], size: 1.0, ossia: false }], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![],
+            voices: vec![Voice { id: 6, index: 1, events: Arc::new(vec![note]), tuplets: vec![] }], size: 1.0, ossia: false }], breaks: vec![], cross: vec![], automation: vec![], tweaks: vec![], frames: vec![], annotations: vec![],
     };
     let concert = score_as(&proj, &m, false);
     let written = score_as(&proj, &m, true);
