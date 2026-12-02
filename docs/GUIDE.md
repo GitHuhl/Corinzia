@@ -16,7 +16,7 @@ bar (Alt+[ / Alt+] change it). Shift+M "pickup 1/4" adds an upbeat bar.
 
 **Voices.** A staff holds up to four voices, each with its own colour, shown
 on screen (never in print) when the ◐ button (or Preferences) turns voice
-colours on; they start off: 1 blue, 2 green, 3 amber, 4 magenta. The caret,
+colours on; they start off: 1 black, 2 red, 3 green, 4 blue. The caret,
 the note shadow and the voice buttons in the Notes panel take the colour
 of the voice you are writing into; V cycles it. Ctrl+Alt+1–4 moves the
 selected notes (a passage, the notes picked, or one note: a single head
@@ -435,7 +435,8 @@ the output), automation playback and saving plugin settings.
   (SATB choir, three singers a part, two verses under a repeat), *Who Has
   Seen the Wind?* (boy soprano and piano), *Scherzino* (string quartet),
   *Café at Dusk* (bossa nova for flute, piano, bass and drums, in the
-  MuseJazz fonts) and a Byzantine chant. `corinzia --demo N` opens demo N
+  MuseJazz fonts), the first movement of Beethoven's String Quartet Op. 18
+  No. 1 and a Byzantine chant. `corinzia --demo N` opens demo N
   (from 1). The pieces are written by `scripts/demo-pieces.py` into
   `assets/demo/`.
 * **Built-in instruments:** every staff plays a sound chosen by its

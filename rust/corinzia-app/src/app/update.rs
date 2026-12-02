@@ -23,6 +23,12 @@ impl App {
                 l.mixer_height = (l.mixer_height - d).clamp(crate::prefs::Layout::MIXER.0, crate::prefs::Layout::MIXER.1);
             }
             Message::SplitMixer(None) => self.save_prefs(),
+            Message::SplitPanel(Some(d)) => {
+                // Dragged right: the panel gets wider.
+                let l = &mut self.prefs.layout;
+                l.notes_width = (l.notes_width + d).clamp(crate::prefs::Layout::NOTES.0, crate::prefs::Layout::NOTES.1);
+            }
+            Message::SplitPanel(None) => self.save_prefs(),
             Message::OpenRecent(path) => self.open(path),
             Message::OpenDemo(n) => self.open_demo(n),
             Message::ZoomBy(f) => self.score.zoom = (self.score.zoom * f).clamp(0.25, 8.0),
@@ -69,6 +75,7 @@ impl App {
             }
             Message::Menu(msg) => return self.menu(msg),
             Message::Keypad(msg) => self.keypad(msg),
+            Message::Carry(msg) => return self.carry(msg),
             Message::Along(msg) => return self.along(msg),
             Message::Canvas(e) => {
                 // Anything done on the page closes the menu.

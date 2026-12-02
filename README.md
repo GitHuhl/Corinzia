@@ -78,6 +78,7 @@ to play:
 * *Scherzino*, for string quartet: staccato, pizzicato and a tremolo trio;
 * *Café at Dusk*, a bossa nova for flute, piano, bass and drums, in a jazz
   font;
+* the first movement of Beethoven's String Quartet Op. 18 No. 1;
 * a Byzantine chant in the first mode.
 
 Each opens as a new score: change anything, hear it, save it as your own.

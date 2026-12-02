@@ -418,8 +418,8 @@ impl App {
             return None;
         }
         let layout = self.prefs.layout;
-        let top = 47.0;
-        let bottom = self.window.height - 28.0 - if self.mix.mixer_hidden { 0.0 } else { layout.mixer_height + crate::splitter::SIZE };
+        let top = TOOLBAR_HEIGHT + 1.0;
+        let bottom = self.window.height - 28.0 - TRANSPORT_HEIGHT - 1.0 - if self.mix.mixer_hidden { 0.0 } else { layout.mixer_height + crate::splitter::SIZE };
         if p.y < top + arrange::RULER || p.y > bottom {
             return None;
         }

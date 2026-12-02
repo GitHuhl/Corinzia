@@ -172,8 +172,7 @@ impl App {
         let hline = || container(Space::new()).height(1).width(Length::Fill).style(theme::hairline);
         let body: Element<'_, Message> = match self.tab {
             Tab::Score => {
-                let vline = container(Space::new()).width(1).height(Length::Fill).style(theme::hairline);
-                row![self.side_panel(), vline, self.desk()].height(Length::Fill).into()
+                row![self.side_panel(), crate::splitter::view(true, Message::SplitPanel), self.desk()].height(Length::Fill).into()
             }
             Tab::Explore => {
                 let panel = container(container(self.along_panel()).max_width(1100)).padding(iced::Padding { top: 16.0, left: 20.0, right: 20.0, bottom: 0.0 }).width(Length::Fill).align_x(iced::Alignment::Center);
@@ -186,7 +185,7 @@ impl App {
             }
             Tab::Mix => self.mix_body(),
         };
-        let window = column![self.toolbar(), hline(), body, hline(), self.status_bar()];
+        let window = column![self.toolbar(), hline(), body, hline(), self.transport_bar(), hline(), self.status_bar()];
         // Files dragged over anywhere but the arrange view: the window
         // outlined (they would go on new tracks at the caret, or open).
         if self.drag_over.is_some_and(|p| self.drop_target(p).is_none()) {
@@ -195,6 +194,19 @@ impl App {
                 ..container::Style::default()
             });
             return iced::widget::stack![window, outline].into();
+        }
+        // A dynamic or mark carried: its symbol follows the pointer.
+        if let Some(c) = &self.score.carry {
+            let mut layers = iced::widget::stack![window];
+            if let Some(at) = c.at {
+                let glyph = text(c.glyph.clone()).font(panels::MUSIC).size(30).style(|_: &Theme| text::Style { color: Some(theme::palette().accent) });
+                layers = layers.push(container(glyph).padding(iced::Padding { left: at.x + 6.0, top: (at.y - 34.0).max(0.0), ..iced::Padding::ZERO }));
+            }
+            let catcher = iced::widget::mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+                .on_move(|p| Message::Carry(CarryMsg::Move(p)))
+                .on_release(Message::Carry(CarryMsg::Drop))
+                .interaction(iced::mouse::Interaction::Grabbing);
+            return layers.push(catcher).into();
         }
         window.into()
     }
@@ -205,7 +217,9 @@ impl App {
         let ed = &self.editor;
         let bold = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT };
         let rule = || container(Space::new()).width(1).height(22).style(theme::rule);
-        let mut toolbar = row![
+        // Two rows: the tabs, undo and the files above; the players and the
+        // score's views below. (Playback is in the transport bar at the foot.)
+        let top = row![
             text("Corinzia").size(15).font(bold).style(theme::accent),
             segmented(vec![
                 ("Score", self.tab == Tab::Score, Message::Act(Action::ShowScore)),
@@ -213,31 +227,29 @@ impl App {
                 ("Explore", self.tab == Tab::Explore, Message::Act(Action::ShowExplore)),
             ]),
             rule(),
-            panels::tip(
-                button(text(if self.playback.is_playing() { "■  Stop" } else { "▶  Play" }).size(13)).padding([5, 14]).style(theme::primary).on_press(Message::Act(Action::PlayStop)),
-                "Play from the selection (Space)",
-            ),
-            panels::tip(
-                button(text("⟲").size(14)).padding([4, 8]).style(theme::tool(self.playback.cycling)).on_press(Message::Act(Action::Cycle)),
-                "Cycle: the selected passage, or the cycle on or off (Alt+L; Shift+drag along the arrange view's ruler to set it)",
-            ),
-            panels::tip(
-                button(text("Click").size(13)).padding([5, 10]).style(theme::tool(self.prefs.metronome)).on_press(Message::Act(Action::Metronome)),
-                "Metronome: a click on every beat while playing (Alt+M); the count-in is in the preferences",
-            ),
-            panels::tip(
-                button(text("Phrasing").size(13)).padding([5, 10]).style(theme::tool(ed.project.phrasing)).on_press(Message::Act(Action::Phrasing(!ed.project.phrasing))),
-                "Phrasing: play with phrase arches, a final ritardando, accents and players' timing, as players do (off: as written)",
-            ),
             panels::tip(flat("↶", ed.can_undo(), Message::Act(Action::Undo)), self.undo_tip.as_str()),
             panels::tip(flat("↷", ed.can_redo(), Message::Act(Action::Redo)), "Redo (Ctrl+Shift+Z)"),
             rule(),
-            panels::tip(self.transport_readout(), "Where playback is (or starts, at the caret): bar and beat, minutes and seconds into the movement, the tempo"),
+            panels::tip(flat("New", true, Message::Act(Action::New)), "New score (Ctrl+N)"),
+            panels::tip(flat("Open", true, Message::Act(Action::Open)), "Open a project or MusicXML file (Ctrl+O)"),
+            panels::tip(flat("Import", true, Message::Import), "Import MusicXML (.musicxml, .xml, .mxl) as a new score"),
+            panels::tip(flat("Save", true, Message::Act(Action::Save)), "Save (Ctrl+S)"),
+            button(text("Export ▾").size(13)).padding([5, 7]).style(theme::flat(self.dialogs.export_menu)).on_press(Message::ExportMenu(!self.dialogs.export_menu)),
+            panels::tip(self.recent_picker(), "Scores opened or saved lately"),
+            panels::tip(self.demo_picker(), "Demo pieces to hear what Corinzia plays: an orchestra, a choir, a singer with piano, a string quartet, a jazz band, a Beethoven quartet, a chant"),
+            panels::spacer(),
+            panels::tip(flat("?", true, Message::Act(Action::Help)), "Keyboard shortcuts (F1)"),
+            panels::tip(flat("⚙", true, Message::Prefs(PrefsMsg::Open)), "Preferences: theme, audio output, plugin folders (Ctrl+,)"),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+        let mut bottom = row![
+            panels::tip(flat("Players", true, Message::Players(PlayersMsg::Open)), "Add, remove or reorder players (the instrumentation)"),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
         if self.tab == Tab::Score {
-            toolbar = toolbar
+            bottom = bottom
                 .push(rule())
                 .push(panels::tip(
                     button(text("✎  Note input").size(13)).padding([5, 10]).style(theme::tool(ed.input_mode)).on_press(Message::Act(Action::SetInput(!ed.input_mode))),
@@ -254,19 +266,9 @@ impl App {
                     "Transposed score (Ctrl+T); off: concert pitch",
                 ));
         }
-        let toolbar = toolbar
-            .push(panels::spacer())
-            .push(panels::tip(flat("?", true, Message::Act(Action::Help)), "Keyboard shortcuts (F1)"))
-            .push(panels::tip(flat("⚙", true, Message::Prefs(PrefsMsg::Open)), "Preferences: theme, audio output, plugin folders (Ctrl+,)"))
-            .push(panels::tip(flat("Players", true, Message::Players(PlayersMsg::Open)), "Add, remove or reorder players (the instrumentation)"))
-            .push(panels::tip(flat("New", true, Message::Act(Action::New)), "New score (Ctrl+N)"))
-            .push(panels::tip(flat("Open", true, Message::Act(Action::Open)), "Open a project or MusicXML file (Ctrl+O)"))
-            .push(panels::tip(self.demo_picker(), "Demo pieces to hear what Corinzia plays: an orchestra, a choir, a singer with piano, a string quartet, a jazz band, a chant"))
-            .push(panels::tip(self.recent_picker(), "Scores opened or saved lately"))
-            .push(panels::tip(flat("Import", true, Message::Import), "Import MusicXML (.musicxml, .xml, .mxl) as a new score"))
-            .push(panels::tip(flat("Save", true, Message::Act(Action::Save)), "Save (Ctrl+S)"))
-            .push(button(text("Export ▾").size(13)).padding([5, 7]).style(theme::flat(self.dialogs.export_menu)).on_press(Message::ExportMenu(!self.dialogs.export_menu)));
-        container(toolbar.padding([0, 12])).height(46).center_y(46).width(Length::Fill).style(theme::bar).into()
+        let row_h = (TOOLBAR_HEIGHT - 2.0) / 2.0;
+        let rows = column![container(top).height(row_h).center_y(row_h), container(bottom).height(row_h).center_y(row_h)].padding([1, 12]);
+        container(rows).height(TOOLBAR_HEIGHT).width(Length::Fill).style(theme::bar).into()
     }
 
     /// The Score tab's side panel: its pages, and the one shown.
@@ -277,7 +279,7 @@ impl App {
             ("Motifs", self.score.panel == Panel::Motifs, Message::SetPanel(Panel::Motifs)),
         ]))
         .padding([10, 12]);
-        container(column![tabs, panels::panel(&self.editor, self.score.panel, self.score.all_movements, self.prefs.voice_colours).map(Message::Act)]).width(panels::WIDTH).height(Length::Fill).style(theme::panel).into()
+        container(column![tabs, panels::panel(&self.editor, self.score.panel, self.score.all_movements, self.prefs.voice_colours).map(Message::Act)]).width(self.side_width()).height(Length::Fill).style(theme::panel).into()
     }
 
     /// The score canvas, with the popover, the cards and the Export menu over it.
@@ -333,21 +335,55 @@ impl App {
         desk.into()
     }
 
-    /// The floating keypad: a grip to drag it by, its pages, and its keys.
+    /// The floating keypad, as a small window: a title bar to drag it by
+    /// (anywhere on it) with a close box, its pages, and its keys.
     fn keypad_card(&self) -> Element<'_, Message> {
         let k = self.score.keypad;
-        let grip = iced::widget::mouse_area(container(text("⠿").size(16).style(theme::dim)).padding([0, 4]))
-            .on_move(|p| Message::Keypad(KeypadMsg::Hover(p)))
-            .on_press(Message::Keypad(KeypadMsg::Grab))
-            .interaction(iced::mouse::Interaction::Grab);
-        let mut header = row![panels::tip(grip, "Drag to move the keypad")].spacing(3).align_y(iced::Alignment::Center);
+        // Half transparent while the pointer is elsewhere (whole while dragged).
+        let alpha = if k.hovered || k.grab.is_some() { 1.0 } else { 0.5 };
+        let fade = move |c: iced::Color| iced::Color { a: c.a * alpha, ..c };
+        let fade_button = move |st: button::Style| button::Style {
+            background: st.background.map(|b| match b {
+                iced::Background::Color(c) => iced::Background::Color(fade(c)),
+                other => other,
+            }),
+            text_color: fade(st.text_color),
+            border: iced::Border { color: fade(st.border.color), ..st.border },
+            ..st
+        };
+        let close = button(container(text("✕").size(11)).center(Length::Fill)).width(18).height(18).padding(0).style(move |t, s| fade_button(theme::flat(false)(t, s))).on_press(Message::Keypad(KeypadMsg::Close));
+        let label = text("Keypad").size(12).style(move |_| iced::widget::text::Style { color: Some(fade(theme::palette().dim)) });
+        let title = iced::widget::mouse_area(
+            container(row![label, panels::spacer(), panels::tip(close, "Close the keypad (F9)")].align_y(iced::Alignment::Center))
+                .padding(iced::Padding { left: KEYPAD_PAD, right: 4.0, top: 0.0, bottom: 0.0 })
+                .height(KEYPAD_TITLE)
+                .center_y(KEYPAD_TITLE)
+                .width(Length::Fill)
+                .style(move |_| container::Style { background: Some(iced::Background::Color(fade(theme::palette().raised))), border: iced::border::rounded(iced::border::top(6)), ..Default::default() }),
+        )
+        .on_press(Message::Keypad(KeypadMsg::Grab))
+        .interaction(if k.grab.is_some() { iced::mouse::Interaction::Grabbing } else { iced::mouse::Interaction::Grab });
+        let mut tabs = row![].spacing(3);
         for (i, (label, hint)) in panels::KEYPAD_PAGES.iter().enumerate() {
-            let b = button(text(*label).size(12)).padding([2, 6]).style(theme::tool(k.page == i as u8)).on_press(Message::Keypad(KeypadMsg::Page(i as u8)));
-            header = header.push(panels::tip(b, hint));
+            let active = k.page == i as u8;
+            let b = button(container(text(*label).size(12)).center_x(Length::Fill)).width(Length::Fill).padding([2, 0]).style(move |t, s| fade_button(theme::tool(active)(t, s))).on_press(Message::Keypad(KeypadMsg::Page(i as u8)));
+            tabs = tabs.push(panels::tip(b, hint));
         }
-        header = header.push(panels::spacer()).push(panels::tip(button(text("✕").size(11)).padding([1, 5]).style(theme::flat(false)).on_press(Message::Keypad(KeypadMsg::Close)), "Put the keypad away (F9)"));
-        let keys = panels::keypad(&self.editor, k.page, self.prefs.voice_colours).map(Message::Act);
-        let card = iced::widget::opaque(container(column![header, keys].spacing(6).width(132)).padding(KEYPAD_PAD).style(theme::card));
+        let keys = panels::keypad(&self.editor, k.page, self.prefs.voice_colours, alpha).map(Message::Act);
+        let body = container(column![tabs, keys].spacing(6)).padding(KEYPAD_PAD);
+        let card = container(column![title, body]).width(KEYPAD_WIDTH).padding(1).style(move |t| {
+            let st = theme::card(t);
+            container::Style {
+                background: st.background.map(|b| match b {
+                    iced::Background::Color(c) => iced::Background::Color(fade(c)),
+                    other => other,
+                }),
+                border: iced::Border { color: fade(st.border.color), ..st.border },
+                shadow: iced::Shadow { color: fade(st.shadow.color), ..st.shadow },
+                ..st
+            }
+        });
+        let card = iced::widget::opaque(iced::widget::mouse_area(card).on_enter(Message::Keypad(KeypadMsg::Hover(true))).on_exit(Message::Keypad(KeypadMsg::Hover(false))));
         let (x, y) = self.keypad_at();
         container(card).padding(iced::Padding { top: y, left: x, right: 0.0, bottom: 0.0 }).into()
     }
@@ -397,7 +433,7 @@ impl App {
         match p.anchor {
             Some(a) => {
                 let (w, h) = (344.0, 130.0);
-                let room = self.window.height - 46.0 - 60.0;
+                let room = self.window.height - TOOLBAR_HEIGHT - 60.0;
                 let x = (a.x - 40.0).clamp(8.0, (self.window.width - w - 8.0).max(8.0));
                 let y = if a.y + 14.0 + h < room { a.y + 14.0 } else { (a.y - h - 40.0).max(8.0) };
                 container(card).padding(iced::Padding { top: y.max(8.0), left: x, right: 0.0, bottom: 0.0 }).width(Length::Fill).height(Length::Fill).into()
@@ -408,6 +444,36 @@ impl App {
 
     /// The status bar: messages on the left; the grid, any audio problem,
     /// the movement, the pages and the zoom on the right.
+    /// The transport bar over the status bar: play, cycle, click, phrasing
+    /// and where playback is.
+    fn transport_bar(&self) -> Element<'_, Message> {
+        let ed = &self.editor;
+        let rule = || container(Space::new()).width(1).height(22).style(theme::rule);
+        let bar = row![
+            panels::tip(
+                button(text(if self.playback.is_playing() { "■  Stop" } else { "▶  Play" }).size(13)).padding([5, 14]).style(theme::primary).on_press(Message::Act(Action::PlayStop)),
+                "Play from the selection (Space)",
+            ),
+            panels::tip(
+                button(text("⟲").size(14)).padding([4, 8]).style(theme::tool(self.playback.cycling)).on_press(Message::Act(Action::Cycle)),
+                "Cycle: the selected passage, or the cycle on or off (Alt+L; Shift+drag along the arrange view's ruler to set it)",
+            ),
+            panels::tip(
+                button(text("Click").size(13)).padding([5, 10]).style(theme::tool(self.prefs.metronome)).on_press(Message::Act(Action::Metronome)),
+                "Metronome: a click on every beat while playing (Alt+M); the count-in is in the preferences",
+            ),
+            panels::tip(
+                button(text("Phrasing").size(13)).padding([5, 10]).style(theme::tool(ed.project.phrasing)).on_press(Message::Act(Action::Phrasing(!ed.project.phrasing))),
+                "Phrasing: play with phrase arches, a final ritardando, accents and players' timing, as players do (off: as written)",
+            ),
+            rule(),
+            panels::tip(self.transport_readout(), "Where playback is (or starts, at the caret): bar and beat, minutes and seconds into the movement, the tempo"),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+        container(bar.padding([0, 12])).height(TRANSPORT_HEIGHT).center_y(TRANSPORT_HEIGHT).center_x(Length::Fill).style(theme::bar).into()
+    }
+
     fn status_bar(&self) -> Element<'_, Message> {
         let ed = &self.editor;
         let title = ed.movement().map(|m| m.title.clone()).unwrap_or_default();

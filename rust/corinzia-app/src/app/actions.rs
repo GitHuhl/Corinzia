@@ -10,9 +10,11 @@ pub(crate) enum PopoverMsg {
     Close,
 }
 
-/// The keypad card's padding and its size (about: for keeping it on screen).
+/// The keypad card's padding, its width, and its title bar's height (kept
+/// on screen, as a window's).
 pub(crate) const KEYPAD_PAD: f32 = 8.0;
-pub(crate) const KEYPAD_SIZE: (f32, f32) = (150.0, 330.0);
+pub(crate) const KEYPAD_WIDTH: f32 = 4.0 * 30.0 + 3.0 * 4.0 + 2.0 * KEYPAD_PAD + 2.0;
+pub(crate) const KEYPAD_TITLE: f32 = 26.0;
 
 impl App {
     /// A choice in a time signature's right-click menu.
@@ -25,13 +27,18 @@ impl App {
                 self.prefs.keypad = false;
                 self.save_prefs();
             }
-            KeypadMsg::Hover(p) => k.hover = p,
-            KeypadMsg::Grab => k.grab = Some(iced::Vector::new(k.hover.x + KEYPAD_PAD, k.hover.y + KEYPAD_PAD)),
+            KeypadMsg::Hover(on) => k.hovered = on,
+            KeypadMsg::Grab => k.grab = Some(None),
             KeypadMsg::Drag(p) => {
-                if let Some(g) = k.grab {
-                    let (w, h) = self.keypad_room();
-                    self.prefs.keypad_at = ((p.x - g.x).clamp(0.0, w), (p.y - g.y).clamp(0.0, h));
-                }
+                let Some(g) = k.grab else { return };
+                // Where it was taken: from the pointer's first move.
+                let g = g.unwrap_or_else(|| {
+                    let (x, y) = self.keypad_at();
+                    iced::Vector::new(p.x - x, p.y - y)
+                });
+                self.score.keypad.grab = Some(Some(g));
+                let (w, h) = self.keypad_room();
+                self.prefs.keypad_at = ((p.x - g.x).clamp(0.0, w), (p.y - g.y).clamp(0.0, h));
             }
             KeypadMsg::Release => {
                 if k.grab.take().is_some() {
@@ -41,9 +48,67 @@ impl App {
         }
     }
 
-    /// How far right and down the keypad may go and still be whole on screen.
+    /// A carried dynamic or mark: follows the pointer; let go on a note, it
+    /// goes there (let go where it was taken: a click on its button).
+    pub(crate) fn carry(&mut self, msg: CarryMsg) -> Task<Message> {
+        match msg {
+            CarryMsg::Move(p) => {
+                if let Some(c) = &mut self.score.carry {
+                    c.from.get_or_insert(p);
+                    c.at = Some(p);
+                }
+                Task::none()
+            }
+            CarryMsg::Drop => {
+                let Some(c) = self.score.carry.take() else { return Task::none() };
+                let dragged = matches!((c.from, c.at), (Some(a), Some(b)) if a.distance(b) > 4.0);
+                if !dragged {
+                    return self.act(c.action);
+                }
+                let Some(p) = c.at else { return Task::none() };
+                match self.note_at_window(p) {
+                    Some(id) => {
+                        self.editor.select(Some(id));
+                        self.act(c.action)
+                    }
+                    None => {
+                        self.editor.status = "Drop it on a note".into();
+                        Task::none()
+                    }
+                }
+            }
+        }
+    }
+
+    /// The Score tab's side panel's width (as the person left it).
+    pub(crate) fn side_width(&self) -> f32 {
+        self.prefs.layout.notes_width.clamp(crate::prefs::Layout::NOTES.0, crate::prefs::Layout::NOTES.1)
+    }
+
+    /// The note or rest under a point in the window (the Score tab's page).
+    pub(crate) fn note_at_window(&self, p: iced::Point) -> Option<u64> {
+        if self.tab != Tab::Score {
+            return None;
+        }
+        let v = self.viewport();
+        let (x, y) = (p.x - self.side_width() - crate::splitter::SIZE, p.y - TOOLBAR_HEIGHT - 1.0);
+        if x < 0.0 || y < 0.0 || x > v.width || y > v.height {
+            return None;
+        }
+        let scale = self.score.zoom * crate::score_view::BASE_PX;
+        let desk = iced::Point::new((x - self.score.pan.x) / scale, (y - self.score.pan.y) / scale);
+        let origins = crate::score_view::page_origins(&self.score.pages, self.score.view == View::Page);
+        let id = crate::score_view::hit_test(&self.score.pages, &origins, desk)?;
+        self.editor.event_of_id(id).is_some().then_some(id)
+    }
+
+    /// How far right and down the keypad may go: whole across the score's
+    /// area, and its title bar always in it (to drag it back by).
     pub(crate) fn keypad_room(&self) -> (f32, f32) {
-        ((self.window.width - panels::WIDTH - KEYPAD_SIZE.0).max(0.0), (self.window.height - 90.0 - KEYPAD_SIZE.1).max(0.0))
+        let v = self.viewport();
+        // (A margin on the right: the score's area is a little narrower
+        // than the viewport worked out from the window.)
+        ((v.width - KEYPAD_WIDTH - 32.0).max(0.0), (v.height - KEYPAD_TITLE).max(0.0))
     }
 
     /// Where the keypad stands (by default at the score's top right).
@@ -81,6 +146,10 @@ impl App {
     }
 
     pub(crate) fn act(&mut self, a: Action) -> Task<Message> {
+        if let Action::Carry(action, glyph) = a {
+            self.score.carry = Some(Carry { action: *action, glyph, from: None, at: None });
+            return Task::none();
+        }
         if self.slur_action(&a) {
             self.sync();
             return Task::none();
@@ -140,6 +209,8 @@ impl App {
         let ed = &mut self.editor;
         ed.status.clear(); // the action reports its own outcome
         match a {
+            // (Taken up in `act`.)
+            Action::Carry(..) => {}
             Action::PlayStop => self.play_stop(),
             Action::Cycle => {
                 // A passage selected: cycle it; else the cycle on or off.

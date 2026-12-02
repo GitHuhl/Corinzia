@@ -139,12 +139,14 @@ pub fn orchestra() -> Project {
 
 /// The demo pieces, as the Demos menu lists them: a piece in each style
 /// the built-in instruments and voices play (assets/demo, written by
-/// scripts/festival-prelude.py and scripts/demo-pieces.py), and a chant.
-pub const DEMOS: [&str; 6] = [
+/// scripts/festival-prelude.py and scripts/demo-pieces.py), a Beethoven
+/// quartet movement, and a chant.
+pub const DEMOS: [&str; 7] = [
     "A Festival Prelude · orchestra",
     "Old Hundredth · SATB choir",
     "Who Has Seen the Wind? · boy soprano and piano",
     "Scherzino · string quartet",
+    "Beethoven: String Quartet Op. 18 No. 1, I",
     "Café at Dusk · bossa nova",
     "Byzantine chant · first mode",
 ];
@@ -178,7 +180,9 @@ pub fn demo(n: usize) -> Option<(Project, bool)> {
             }
             (p, false)
         }
-        5 => (project(), true),
+        // A known piece: from the music21 corpus (see THIRD-PARTY-NOTICES).
+        5 => (piece(include_str!("../../../assets/demo/beethoven-op18-1.musicxml")), false),
+        6 => (project(), true),
         _ => return None,
     })
 }
@@ -194,7 +198,8 @@ mod tests {
         assert_eq!(names(4)[..3], ["flute", "piano", "double-bass"]);
         let cafe = super::demo(4).unwrap().0;
         assert_eq!(cafe.layout.music_font, "MuseJazz");
-        assert!(super::demo(5).unwrap().1 && super::demo(6).is_none());
+        assert_eq!(names(5), ["violin", "violin", "viola", "cello"]);
+        assert!(super::demo(6).unwrap().1 && super::demo(7).is_none());
         // The hymn: two verses of lyrics, under a repeat; the song's poem.
         let hymn = super::demo(1).unwrap().0;
         let lyrics: Vec<&corinzia_model::Lyric> = hymn.movements[0].lanes[0].voices[0].events.iter().flat_map(|e| e.lyrics.iter()).collect();
@@ -202,7 +207,7 @@ mod tests {
         assert_eq!(lyrics.iter().filter(|l| l.verse == 2).count(), 32);
         assert!(lyrics.iter().any(|l| l.text == "peo" && l.hyphen));
         // Every piece plays: notes in each part.
-        for n in 1..5 {
+        for n in 1..6 {
             let p = super::demo(n).unwrap().0;
             let perf = corinzia_perform::perform(&p.movements[0]);
             for i in &p.instruments {

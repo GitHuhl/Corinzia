@@ -27,14 +27,14 @@ const HIDDEN: Color = Color::from_rgb(0.62, 0.64, 0.7);
 const PLAYHEAD: Color = Color::from_rgb(0.16, 0.62, 0.36);
 const CARET: Color = Color::from_rgb(0.12, 0.47, 0.90);
 
-/// The colours of voices 1 to 4 on screen: blue, green, amber, magenta,
-/// each dark enough to read on the page and apart from the selection's
-/// orange.
+/// The colours of voices 1 to 4 on screen: black (as printed), then red,
+/// green and blue, each dark enough to read on the page and apart from the
+/// selection's orange and the caret's light blue.
 pub const VOICE_COLOURS: [Color; 4] = [
-    Color::from_rgb(0.08, 0.36, 0.82),
+    Color::from_rgb(0.0, 0.0, 0.0),
+    Color::from_rgb(0.78, 0.06, 0.14),
     Color::from_rgb(0.05, 0.53, 0.24),
-    Color::from_rgb(0.66, 0.44, 0.0),
-    Color::from_rgb(0.72, 0.10, 0.56),
+    Color::from_rgb(0.10, 0.22, 0.80),
 ];
 
 /// Voice `v` (1 to 4)'s colour.
@@ -60,7 +60,7 @@ fn picture_handle(p: &corinzia_layout::display::Picture) -> iced::advanced::imag
 }
 
 /// Bravura glyph outlines as paths in staff spaces (y down), built once.
-fn glyph_path(codepoint: u32) -> Option<Path> {
+pub(crate) fn glyph_path(codepoint: u32) -> Option<Path> {
     static CACHE: OnceLock<std::sync::Mutex<HashMap<u32, Option<Path>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     if let Some(p) = cache.lock().unwrap().get(&codepoint) {
@@ -95,6 +95,16 @@ fn glyph_path(codepoint: u32) -> Option<Path> {
     });
     cache.lock().unwrap().insert(codepoint, path.clone());
     path
+}
+
+/// A glyph's ink box in staff spaces (y up), from its outline: (left,
+/// bottom, right, top).
+pub(crate) fn glyph_bounds(codepoint: u32) -> Option<(f32, f32, f32, f32)> {
+    let (data, ch) = corinzia_layout::byz_font::glyph_source(codepoint);
+    let face = ttf_parser::Face::parse(data, 0).ok()?;
+    let r = face.glyph_bounding_box(face.glyph_index(ch?)?)?;
+    let u = face.units_per_em() as f32 / 4.0;
+    Some((r.x_min as f32 / u, r.y_min as f32 / u, r.x_max as f32 / u, r.y_max as f32 / u))
 }
 
 fn is_hit_target(codepoint: u32) -> bool {
@@ -1049,13 +1059,15 @@ fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, 
         ..Text::default()
     };
     f.with_save(|g| {
-        // Baseline: the bottom of the line box sits ~0.25 em below it.
+        // Baseline: the bottom of the line box (1.3 em high) sits ~0.4 em
+        // below it: the descent and half the leading. (At 0.25 text stood
+        // too high: letters touched the top of rehearsal-mark boxes.)
         // Turned about the baseline point.
         g.translate(Vector::new(at.x, at.y));
         if angle != 0.0 {
             g.rotate(angle);
         }
-        g.translate(Vector::new(0.0, size * 0.25));
+        g.translate(Vector::new(0.0, size * 0.4));
         g.scale(1.0 / K);
         text.draw_with(|path, color| g.fill(&path, color));
     });

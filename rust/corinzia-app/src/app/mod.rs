@@ -97,27 +97,50 @@ pub(crate) struct TimeMenu {
     pub(crate) screen: iced::Point,
 }
 
+/// The top bar's height (two rows of controls; a hairline under it).
+pub(crate) const TOOLBAR_HEIGHT: f32 = 78.0;
+/// The transport bar's height (over the status bar).
+pub(crate) const TRANSPORT_HEIGHT: f32 = 40.0;
+
+/// A dynamic or mark being dragged from the panel or the keypad: what it
+/// does, its symbol, and where the pointer was first and is now (window).
+#[derive(Debug, Clone)]
+pub(crate) struct Carry {
+    pub(crate) action: Action,
+    pub(crate) glyph: String,
+    pub(crate) from: Option<iced::Point>,
+    pub(crate) at: Option<iced::Point>,
+}
+
+/// Dragging a carried mark: the pointer moved, or let go.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum CarryMsg {
+    Move(iced::Point),
+    Drop,
+}
+
 /// The keypad's own controls (its keys send `Action`s).
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum KeypadMsg {
     Page(u8),
     Close,
-    /// The pointer over the grip (where in it).
-    Hover(iced::Point),
-    /// The grip pressed: dragging starts.
+    /// The pointer onto the keypad (true) or off it: faded while away.
+    Hover(bool),
+    /// The title bar pressed: dragging starts.
     Grab,
     /// The pointer moved while dragging (in the score's area).
     Drag(iced::Point),
     Release,
 }
 
-/// The keypad on screen: its page, and while dragged, where in the grip it
-/// was taken.
+/// The keypad on screen: its page, and while dragged, where it was taken
+/// (from its top left; known from the pointer's first move).
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Keypad {
     pub(crate) page: u8,
-    pub(crate) hover: iced::Point,
-    pub(crate) grab: Option<iced::Vector>,
+    pub(crate) grab: Option<Option<iced::Vector>>,
+    /// The pointer over it: shown whole (else half transparent).
+    pub(crate) hovered: bool,
 }
 
 /// The menu's choices.
@@ -163,6 +186,8 @@ pub(crate) struct ScoreState {
     pub(crate) shown_movement: usize,
     /// The floating keypad's page and drag (shown when `prefs.keypad`).
     pub(crate) keypad: Keypad,
+    /// A dynamic or mark being dragged onto a note.
+    pub(crate) carry: Option<Carry>,
 }
 
 /// The Mix tab: the mixer's selection, the arrange view and the piano roll.
@@ -281,6 +306,8 @@ pub(crate) enum Message {
     Menu(MenuMsg),
     /// The floating keypad: its page, closing it, dragging it.
     Keypad(KeypadMsg),
+    /// A dynamic or mark dragged from the panel onto a note.
+    Carry(CarryMsg),
     SetView(View),
     SetPanel(Panel),
     Mix(mix::MixMsg),
@@ -294,6 +321,8 @@ pub(crate) enum Message {
     /// The divider between the arrange view and the mixer dragged (pixels;
     /// none: let go).
     SplitMixer(Option<f32>),
+    /// The Score tab's side panel's edge dragged (by so much; none: let go).
+    SplitPanel(Option<f32>),
     ZoomBy(f32),
     Canvas(ViewEvent),
     Key(iced::keyboard::Event),
@@ -452,6 +481,7 @@ impl App {
                 selected: HashSet::new(),
                 voices: Default::default(),
                 keypad: Keypad::default(),
+                carry: None,
                 cache: canvas::Cache::new(),
                 pages_gen: 0,
                 drawn: std::cell::Cell::new(0),
@@ -704,7 +734,7 @@ impl App {
     /// The score canvas's size: the window less the toolbar, side panel and
     /// status bar (and their hairlines).
     pub(crate) fn viewport(&self) -> Size {
-        Size::new((self.window.width - panels::WIDTH - 1.0).max(100.0), (self.window.height - 47.0 - 27.0).max(100.0))
+        Size::new((self.window.width - self.side_width() - crate::splitter::SIZE).max(100.0), (self.window.height - TOOLBAR_HEIGHT - 1.0 - TRANSPORT_HEIGHT - 1.0 - 27.0).max(100.0))
     }
 
     /// Pans so that the selection (or the caret's note) is in view.
