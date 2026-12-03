@@ -8,15 +8,15 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 
 | Font | Glyphs of its own (of those used) | Drawn from Bravura |
 |---|---|---|
-| Leland | 125 | 13 |
-| Emmentaler | 95 | 43 |
-| Gootville | 98 | 40 |
-| Finale Maestro | 129 | 9 |
-| Petaluma | 135 | 3 |
-| MuseJazz | 116 | 22 |
-| Finale Broadway | 103 | 35 |
-| Finale Jazz | 107 | 31 |
-| Finale Ash | 103 | 35 |
+| Leland | 129 | 13 |
+| Emmentaler | 99 | 43 |
+| Gootville | 102 | 40 |
+| Finale Maestro | 133 | 9 |
+| Petaluma | 139 | 3 |
+| MuseJazz | 120 | 22 |
+| Finale Broadway | 107 | 35 |
+| Finale Jazz | 111 | 31 |
+| Finale Ash | 107 | 35 |
 
 ## Leland
 

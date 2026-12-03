@@ -198,7 +198,7 @@ pub(super) fn key_at(s: &Score, at: Frac) -> i32 {
 pub(super) fn shaped_head(g: Glyph, shape: u8) -> Glyph {
     use Glyph::*;
     let k = match g {
-        NoteheadWhole => 2,
+        NoteheadWhole | NoteheadDoubleWhole | NoteheadDoubleWholeSquare => 2,
         NoteheadHalf => 1,
         _ => 0,
     };
@@ -267,7 +267,10 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                     let ratio = around.iter().fold(Frac::int(1), |r, &k| r * Frac::new(tuplets[k].2.actual, tuplets[k].2.normal));
                     let whole_bar = rest && around.is_empty() && a == m.start && b == m.start + m.len && m.phase.is_zero();
                     let values = if whole_bar {
-                        vec![NoteValue { base: 1, dots: 0, triplet: false }]
+                        // A whole bar's rest: a whole rest; a bar as long as
+                        // a breve or a longa takes theirs (as LilyPond).
+                        let base = if m.len >= Frac::int(4) { -1 } else if m.len >= Frac::int(2) { 0 } else { 1 };
+                        vec![NoteValue { base, dots: 0, triplet: false }]
                     } else if !around.is_empty() {
                         decompose((b - a) * ratio)
                     } else if rest {
@@ -396,7 +399,8 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                     measure: mi,
                     start: m.start,
                     dur: m.len,
-                    value: NoteValue { base: 1, dots: 0, triplet: false },
+                    // (A bar as long as a breve or longa: their rest.)
+                    value: NoteValue { base: if m.len >= Frac::int(4) { -1 } else if m.len >= Frac::int(2) { 0 } else { 1 }, dots: 0, triplet: false },
                     rest: true,
                     whole_bar: true,
                     id: 0,
@@ -430,7 +434,9 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
 
 pub(super) fn rest_glyph(base: i64) -> Glyph {
     match base {
-        0 | 1 => Glyph::RestWhole,
+        -1 => Glyph::RestLonga,
+        0 => Glyph::RestDoubleWhole,
+        1 => Glyph::RestWhole,
         2 => Glyph::RestHalf,
         4 => Glyph::RestQuarter,
         8 => Glyph::Rest8th,

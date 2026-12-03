@@ -324,6 +324,9 @@ pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
         _ if input_mode && note.is_some() => Note { step: note.unwrap() as i32, chord: shift },
         _ if note.is_some() && !shift => Pitch(note.unwrap() as i32),
         '1'..='7' => Duration(7 - (c as u8 - b'0')),
+        // Longer than a whole note: 8 a breve, 9 a longa.
+        '8' => Duration(7),
+        '9' => Duration(8),
         '.' => Dots,
         ';' => Popover(PopoverKind::Tuplet),
         ':' if input_mode => TupletOff,
@@ -365,6 +368,8 @@ mod tests {
         assert_eq!(map(&Key::Named(Named::ArrowLeft), Modifiers::ALT, true), Some(Action::Nudge(-1)));
         assert_eq!(map(&k("]"), Modifiers::ALT, false), Some(Action::GridStep(1)));
         assert_eq!(map(&k("5"), none, false), Some(Action::Duration(2))); // quarter
+        assert_eq!(map(&k("8"), none, true), Some(Action::Duration(7))); // breve
+        assert_eq!(map(&k("9"), none, true), Some(Action::Duration(8))); // longa
         assert_eq!(map(&k("r"), none, true), Some(Action::Rest));
         assert_eq!(map(&k("r"), none, false), Some(Action::Repeat));
         assert_eq!(map(&k("z"), Modifiers::CTRL, false), Some(Action::Undo));

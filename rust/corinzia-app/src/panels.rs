@@ -38,6 +38,9 @@ fn faded(mut st: button::Style, alpha: f32) -> button::Style {
     st
 }
 
+/// The longa's button: a square breve, drawn with a stem (see [`Icon`]).
+const LONGA_ICON: &str = "\u{E0A1}";
+
 /// A music-font symbol drawn from its outline, centred on its own ink in
 /// its square. (As text, each sat on its baseline: stemmed notes high,
 /// tall ones clipped.) Scaled down only if its ink would not fit.
@@ -54,13 +57,20 @@ impl<M> iced::widget::canvas::Program<M> for Icon {
     fn draw(&self, _: &(), renderer: &iced::Renderer, theme: &iced::Theme, bounds: iced::Rectangle, _: iced::mouse::Cursor) -> Vec<iced::widget::canvas::Geometry> {
         let mut f = iced::widget::canvas::Frame::new(renderer, bounds.size());
         if let (Some(path), Some((x0, y0, x1, y1))) = (crate::score_view::glyph_path(self.code), crate::score_view::glyph_bounds(self.code)) {
+            // The longa: its stem down from the head's right edge.
+            let stem = if self.code == 0xE0A1 { 2.5 } else { 0.0 };
+            let (y0, x1) = (y0 - stem, x1);
             let (w, h) = ((x1 - x0).max(0.01), (y1 - y0).max(0.01));
             let room = (bounds.width - 6.0).min(bounds.height - 6.0);
             let s = self.scale.min(room / w).min(room / h);
             let colour = crate::theme::tool(self.active)(theme, button::Status::Active).text_color;
             f.translate(iced::Vector::new(bounds.width / 2.0 - (x0 + x1) / 2.0 * s, bounds.height / 2.0 + (y0 + y1) / 2.0 * s));
             f.scale(s);
-            f.fill(&path, iced::Color { a: colour.a * self.alpha, ..colour });
+            let colour = iced::Color { a: colour.a * self.alpha, ..colour };
+            f.fill(&path, colour);
+            if stem > 0.0 {
+                f.fill_rectangle(iced::Point::new(x1 - 0.16, 0.0), iced::Size::new(0.16, stem), colour);
+            }
         }
         vec![f.into_geometry()]
     }
@@ -164,7 +174,9 @@ struct Tools<'a> {
 
 fn tools(ed: &Editor, voice_colours: bool, alpha: f32) -> Tools<'_> {
     // SMuFL: metNote* (durations), accidentals, articulations, dynamics.
-    const DUR: [(&str, &str); 7] = [
+    // (In `BaseDuration`'s order: the breve and longa last; the longa
+    // drawn as a square breve with a stem, as modern editions print it.)
+    const DUR: [(&str, &str); 9] = [
         ("\u{ECA2}", "Whole note (7)"),
         ("\u{ECA3}", "Half note (6)"),
         ("\u{ECA5}", "Quarter note (5)"),
@@ -172,6 +184,8 @@ fn tools(ed: &Editor, voice_colours: bool, alpha: f32) -> Tools<'_> {
         ("\u{ECA9}", "16th note (3)"),
         ("\u{ECAB}", "32nd note (2)"),
         ("\u{ECAD}", "64th note (1)"),
+        ("\u{ECA0}", "Breve: a double whole note (8)"),
+        (LONGA_ICON, "Longa: two breves (9)"),
     ];
     // With a note or rest selected (outside note input), its own values
     // are lit: its duration, dots, accidental, voice, marks and dynamic.
@@ -303,6 +317,9 @@ fn tools(ed: &Editor, voice_colours: bool, alpha: f32) -> Tools<'_> {
 
 pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
     let Tools { durations, rhythm, accidentals, mut voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing, chord } = tools(ed, voice_colours, 1.0);
+    // Longest first: the longa and breve before the whole note.
+    let mut durations: Vec<Option<Element<'_, Action>>> = durations.into_iter().map(Some).collect();
+    let durations: Vec<Element<'_, Action>> = [8, 7, 0, 1, 2, 3, 4, 5, 6].iter().filter_map(|&i| durations[i].take()).collect();
     voices.extend(voice_extras);
     column![
         heading("Duration"),
@@ -355,13 +372,13 @@ pub fn keypad<'a>(ed: &'a Editor, page: u8, voice_colours: bool, alpha: f32) -> 
             let (mut d, mut r, mut acc) = (take(durations), take(rhythm), take(accidentals));
             let tie = tool_a(alpha, "‿", false, false, "Tie (T)", Action::Tie);
             let k = |slot: &mut Option<Element<'a, Action>>, corner: &'a str| numkey(slot.take().unwrap(), corner, alpha);
-            let blank = || Element::from(iced::widget::Space::new().width(30).height(30));
+            // (7 8 9: whole, breve, longa, as the number keys.)
             column![
                 row![k(&mut r[2], ";"), k(&mut r[4], "/"), k(&mut r[5], "Q"), k(&mut acc[0], "−")].spacing(4),
-                row![k(&mut d[0], "7"), numkey(tie, "T", alpha), k(&mut r[3], "R"), k(&mut acc[2], "=")].spacing(4),
+                row![k(&mut d[0], "7"), k(&mut d[7], "8"), k(&mut d[8], "9"), k(&mut acc[2], "=")].spacing(4),
                 row![k(&mut d[3], "4"), k(&mut d[2], "5"), k(&mut d[1], "6"), k(&mut r[1], "..")].spacing(4),
-                row![k(&mut d[6], "1"), k(&mut d[5], "2"), k(&mut d[4], "3"), blank()].spacing(4),
-                row![k(&mut acc[1], "0"), blank(), k(&mut r[0], "."), blank()].spacing(4),
+                row![k(&mut d[6], "1"), k(&mut d[5], "2"), k(&mut d[4], "3"), numkey(tie, "T", alpha)].spacing(4),
+                row![k(&mut acc[1], "0"), k(&mut r[3], "R"), k(&mut r[0], "."), iced::widget::Space::new().width(30).height(30)].spacing(4),
             ]
             .spacing(4)
             .into()

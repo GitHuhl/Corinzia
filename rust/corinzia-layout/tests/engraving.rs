@@ -1915,3 +1915,60 @@ fn a_whole_note_in_voice_two_sits_right_of_voice_ones_quarter_as_in_lilypond() {
     let ww = corinzia_layout::font::Font::bravura().bbox(Glyph::NoteheadWhole).width();
     assert!(quarters[1].0 > whole[0].0 + ww, "{quarters:?}");
 }
+
+/// Longer than a whole note: a breve (a double whole note, its head with
+/// side bars; its rest a block from the middle line to the fourth) and a
+/// longa (a square breve with a stem; its rest from the second line to
+/// the fourth), each filling a bar of 4/2 and 8/2, the next bar's rest
+/// (a whole bar's) of the same length, as LilyPond writes it.
+#[test]
+fn breves_and_longas_with_their_heads_stems_and_rests() {
+    let s = score(&[("treble", &["b'\\breve r\\breve"])], (4, 2), 0);
+    let l = layout_line(&s, &Options::default());
+    let head = glyphs(&l, Glyph::NoteheadDoubleWhole);
+    assert_eq!(head.len(), 1, "a breve's head");
+    assert_eq!(head[0].1, 2.0, "on the middle line");
+    assert!(glyphs(&l, Glyph::NoteheadWhole).is_empty());
+    let rest = glyphs(&l, Glyph::RestDoubleWhole);
+    assert_eq!(rest.len(), 1, "a breve rest");
+    assert_eq!(rest[0].1, 2.0, "standing on the middle line");
+    // No stem on a breve.
+    let stems = |l: &corinzia_layout::DisplayList| l.items.iter().filter(|i| matches!(i, Item::Line { from, to, .. } if from.x == to.x && (from.y - to.y).abs() > 2.5)).count();
+    let barlines = stems(&layout_line(&score(&[("treble", &["r\\breve r\\breve"])], (4, 2), 0), &Options::default()));
+    assert_eq!(stems(&l), barlines, "a breve has no stem");
+    preview("breve", &l);
+    let s = score(&[("treble", &["b'\\longa r\\longa"])], (8, 2), 0);
+    let l = layout_line(&s, &Options::default());
+    assert_eq!(glyphs(&l, Glyph::NoteheadDoubleWholeSquare).len(), 1, "a longa's head");
+    assert_eq!(glyphs(&l, Glyph::RestLonga).len(), 1, "a longa rest");
+    assert_eq!(glyphs(&l, Glyph::RestLonga)[0].1, 2.0);
+    let barlines = stems(&layout_line(&score(&[("treble", &["r\\longa r\\longa"])], (8, 2), 0), &Options::default()));
+    assert_eq!(stems(&l), barlines + 1, "a longa has a stem");
+    // On its head's right edge (down here, from the middle line).
+    let head = glyphs(&l, Glyph::NoteheadDoubleWholeSquare)[0];
+    let right = head.0 + corinzia_layout::font::Font::bravura().bbox(Glyph::NoteheadDoubleWholeSquare).width();
+    let stem = l.items.iter().find_map(|i| match i {
+        Item::Line { from, to, .. } if from.x == to.x && (from.y - to.y).abs() > 2.5 && (from.x - right).abs() < 0.3 => Some((from.y, to.y)),
+        _ => None,
+    });
+    let (y0, y1) = stem.expect("a stem at the head's right edge");
+    assert!(y0.min(y1) <= 2.01 && y0.max(y1) > 4.0, "down from the middle line: {y0}..{y1}");
+    preview("longa", &l);
+}
+
+/// The breve's and longa's glyphs are Bravura's: each code point's outline
+/// has the size the font's metadata gives its SMuFL name (a wrong code
+/// point would draw another symbol).
+#[test]
+fn the_long_values_glyphs_are_the_right_code_points() {
+    let face = ttf_parser::Face::parse(corinzia_layout::font::FONT_DATA, 0).unwrap();
+    let font = corinzia_layout::font::Font::bravura();
+    let u = face.units_per_em() as f32 / 4.0;
+    for g in [Glyph::NoteheadDoubleWhole, Glyph::NoteheadDoubleWholeSquare, Glyph::RestDoubleWhole, Glyph::RestLonga] {
+        let id = face.glyph_index(char::from_u32(g.codepoint()).unwrap()).expect("in Bravura");
+        let r = face.glyph_bounding_box(id).unwrap();
+        let (w, h) = ((r.x_max - r.x_min) as f32 / u, (r.y_max - r.y_min) as f32 / u);
+        let b = font.bbox(g);
+        assert!((w - b.width()).abs() < 0.05 && (h - (b.ne.1 - b.sw.1)).abs() < 0.05, "{g:?}: outline {w}×{h}, metadata {}×{}", b.width(), b.ne.1 - b.sw.1);
+    }
+}

@@ -47,14 +47,20 @@ saved before the Room tab open with one. Stop fades the room out at once.
 
 ## Writing notes
 
-Press **N** to write notes: A–G enter pitches, 1–7 pick durations
+Press **N** to write notes: A–G enter pitches, 1–9 pick durations
 (5 = quarter), R enters a rest; clicking a staff in input mode places a note,
 and a shadow of the note under the pointer shows where and at which pitch.
-Outside note input the same keys edit the selection: 1–7 and `.` change
+Outside note input the same keys edit the selection: 1–9 and `.` change
 the selected notes' durations (longer music overwrites what follows;
 shorter leaves rests), A–G change the pitch, `-` `=` `0` set flat, sharp or
 natural, Alt+←/→ move notes by the rhythmic grid chosen in the status
 bar (Alt+[ / Alt+] change it).
+
+Durations run from 1 (a sixty-fourth) to 7 (a whole note); 8 is a
+**breve** (a double whole note) and 9 a **longa** (two breves), drawn as
+modern editions print them: the breve's head with its side bars, the
+longa a square head with a stem on its right, each with its own rest. A
+bar as long as a breve (4/2, 3/1) or a longa has its rest when empty.
 
 **The grid.** On **Auto** (the default) everything follows the note's
 own value: a click in note input places a sixteenth on any sixteenth, a

@@ -6,20 +6,25 @@ use crate::frac::Frac;
 /// A notatable value: plain or dotted power of two, optionally a triplet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NoteValue {
-    pub base: i64, // 1 = whole, 2 = half ... (0 = breve)
+    pub base: i64, // 1 = whole, 2 = half ... (0 = breve, -1 = longa)
     pub dots: u8,
     pub triplet: bool,
 }
 
 impl NoteValue {
     pub fn length(self) -> Frac {
-        let plain = if self.base == 0 { Frac::int(2) } else { Frac::new(1, self.base) };
+        let plain = match self.base {
+            -1 => Frac::int(4),
+            0 => Frac::int(2),
+            b => Frac::new(1, b),
+        };
         let dotted = plain * Frac::new((1 << (self.dots + 1)) - 1, 1 << self.dots);
         if self.triplet { dotted * Frac::new(2, 3) } else { dotted }
     }
     /// MusicXML `<type>` name.
     pub fn type_name(self) -> &'static str {
         match self.base {
+            -1 => "long",
             0 => "breve",
             1 => "whole",
             2 => "half",
@@ -36,7 +41,7 @@ impl NoteValue {
 pub fn candidates() -> Vec<NoteValue> {
     let mut v = Vec::new();
     for triplet in [false, true] {
-        for base in [0, 1, 2, 4, 8, 16, 32, 64, 128] {
+        for base in [-1, 0, 1, 2, 4, 8, 16, 32, 64, 128] {
             for dots in 0..=2u8 {
                 if base == 128 && dots > 0 {
                     continue;

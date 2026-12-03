@@ -182,7 +182,7 @@ impl<'a> Engraver<'a> {
             let heads: std::collections::HashSet<u64> = between.iter().flat_map(|n| n.heads.iter().map(|h| h.id)).collect();
             let ids: std::collections::HashSet<u64> = between.iter().map(|n| n.id).chain(heads.iter().copied()).collect();
             let accidentals = [Glyph::Sharp, Glyph::Flat, Glyph::Natural, Glyph::DoubleSharp, Glyph::DoubleFlat].map(|g| g.codepoint());
-            let skip = [Glyph::NoteheadBlack, Glyph::NoteheadHalf, Glyph::NoteheadWhole, Glyph::Dot, Glyph::Flag8thUp, Glyph::Flag8thDown, Glyph::Flag16thUp, Glyph::Flag16thDown, Glyph::Flag32ndUp, Glyph::Flag32ndDown, Glyph::Flag64thUp, Glyph::Flag64thDown].map(|g| g.codepoint());
+            let skip = [Glyph::NoteheadBlack, Glyph::NoteheadHalf, Glyph::NoteheadWhole, Glyph::NoteheadDoubleWhole, Glyph::NoteheadDoubleWholeSquare, Glyph::Dot, Glyph::Flag8thUp, Glyph::Flag8thDown, Glyph::Flag16thUp, Glyph::Flag16thDown, Glyph::Flag32ndUp, Glyph::Flag32ndDown, Glyph::Flag64thUp, Glyph::Flag64thDown].map(|g| g.codepoint());
             let mut extra: Vec<slur::Extra> = self
                 .out
                 .items
