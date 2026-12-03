@@ -39,6 +39,7 @@ shots() {
     shot aria "$cache/Lascia_chio_pianga.mxl"
     shot leadsheet "$cache/fosterBrownHair.mxl"
     shot mix --demo 6 --keys 'ctrl+2'
+    shot room --keys 'ctrl+4'
     shot choir --demo 2
     shot jazz --demo 5
     shot keypad --demo 3 --do 'voice colours on' --do 'keypad on' --do 'keypad hover'

@@ -191,6 +191,8 @@ at its real speed, bounces off the room's walls and floor, and fills the
 room for as long as that room rings. Drag any player to a new seat and hear
 the difference.
 
+![The Room tab: an orchestra seated in a concert hall, with its three-mic tree](docs/screenshots/room.png)
+
 ## A real mixing desk behind the score
 
 Switch to the Mix tab and your score becomes a session. Each player is a
