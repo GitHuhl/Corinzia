@@ -25,6 +25,7 @@ pub mod loudness;
 pub mod media;
 pub mod pool;
 pub mod scan;
+pub mod room;
 pub mod snapshot;
 pub mod stretch;
 pub mod vst3;

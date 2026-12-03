@@ -404,11 +404,17 @@ fn frame<'a>(body: iced::widget::Column<'a, MixMsg>, selected: bool) -> Element<
     container(body.spacing(5).width(STRIP_W - 8.0)).padding(4).style(crate::theme::strip_flat(selected)).into()
 }
 
+/// Whether bus `b` is one of the room's microphones (what reaches it is
+/// the room, not a track's output or send).
+fn is_mic(p: &Project, b: Id) -> bool {
+    p.room.as_ref().is_some_and(|r| r.mics.contains(&b))
+}
+
 fn strip<'a>(p: &'a Project, play: &'a Playback, t: &'a corinzia_model::Track, selected: bool, fx: Option<Id>, shown: Option<corinzia_model::AutoTarget>) -> Element<'a, MixMsg> {
     let _ = shown; // (its automation lane and dynamics controller: in the side panel)
     let plugin = play.plugin_name(t.id);
     let mut outputs: Vec<String> = vec!["Master".into()];
-    outputs.extend(p.buses.iter().map(|b| b.name.clone()));
+    outputs.extend(p.buses.iter().filter(|b| !is_mic(p, b.id)).map(|b| b.name.clone()));
     let out = t.output_bus.and_then(|b| p.bus(b)).map(|b| b.name.clone()).unwrap_or_else(|| "Master".into());
     let track = t.id;
     let guest = guest_of(p, t).map(|h| format!("→ {} ch {}", h.name, t.midi_channel + 1));
@@ -418,7 +424,7 @@ fn strip<'a>(p: &'a Project, play: &'a Playback, t: &'a corinzia_model::Track, s
     );
     let number = p.tracks.iter().position(|x| x.id == t.id).map(|i| i + 1);
     let mut body = column![rack(p, t.id, Some(instrument), &t.inserts, fx), output_pick(outputs, out, move |o| MixMsg::Output(track, o))];
-    if !p.buses.is_empty() {
+    if p.buses.iter().any(|b| !is_mic(p, b.id)) {
         body = body.push(sends_block(p, t));
     }
     body = body.push(fader_block(play, t.id, t.gain_db, Some(t.pan), Some(t.mute), Some(t.solo))).push(nameplate(number, &t.name, track_color(p, t.id), selected, t.id));
@@ -429,7 +435,7 @@ fn strip<'a>(p: &'a Project, play: &'a Playback, t: &'a corinzia_model::Track, s
 /// output, sends and fader.
 fn audio_strip<'a>(p: &'a Project, play: &'a Playback, t: &'a corinzia_model::Track, selected: bool, fx: Option<Id>) -> Element<'a, MixMsg> {
     let mut outputs: Vec<String> = vec!["Master".into()];
-    outputs.extend(p.buses.iter().map(|b| b.name.clone()));
+    outputs.extend(p.buses.iter().filter(|b| !is_mic(p, b.id)).map(|b| b.name.clone()));
     let out = t.output_bus.and_then(|b| p.bus(b)).map(|b| b.name.clone()).unwrap_or_else(|| "Master".into());
     let track = t.id;
     let clips = match t.clips.len() {
@@ -440,7 +446,7 @@ fn audio_strip<'a>(p: &'a Project, play: &'a Playback, t: &'a corinzia_model::Tr
     let head = crate::panels::tip(button(text(clips).size(10).wrapping(text::Wrapping::None)).width(Length::Fill).padding([2, 4]).style(crate::theme::slot(false, false)).on_press(MixMsg::AddAudio(t.id)), "Add a sound file at the caret");
     let number = p.tracks.iter().position(|x| x.id == t.id).map(|i| i + 1);
     let mut body = column![rack(p, t.id, Some(head), &t.inserts, fx), output_pick(outputs, out, move |o| MixMsg::Output(track, o))];
-    if !p.buses.is_empty() {
+    if p.buses.iter().any(|b| !is_mic(p, b.id)) {
         body = body.push(sends_block(p, t));
     }
     body = body.push(fader_block(play, t.id, t.gain_db, Some(t.pan), Some(t.mute), Some(t.solo))).push(nameplate(number, &t.name, track_color(p, t.id), selected, t.id));
@@ -535,7 +541,7 @@ fn clip_panel<'a>(p: &'a Project, c: &'a corinzia_model::AudioClip, follow: Foll
 fn sends_block<'a>(p: &'a Project, t: &'a corinzia_model::Track) -> Element<'a, MixMsg> {
     let track = t.id;
     let mut sends = column![text("Sends").size(10).style(crate::theme::faint)].spacing(2);
-    for b in &p.buses {
+    for b in p.buses.iter().filter(|b| !is_mic(p, b.id)) {
         let at = t.sends.iter().position(|s| s.bus == b.id);
         sends = sends.push(crate::panels::tip(button(text(format!("→ {}", b.name)).size(11)).width(Length::Fill).padding([2, 5]).style(crate::theme::tool(at.is_some())).on_press(MixMsg::ToggleSend(t.id, b.id)), "A send to this bus (click again to remove it)"));
         if let Some(i) = at {

@@ -1105,3 +1105,79 @@ fn boys_and_children_sing_with_a_childs_tract() {
         assert_eq!(corinzia_model::catalog::infer(name).map(|k| k.id), Some(id), "{name}");
     }
 }
+
+fn render_stereo(p: &Project, frames: usize) -> (Vec<f32>, Vec<f32>) {
+    let mut pool = PluginPool::new(SR, 256);
+    let (mut ui, mut eng) = engine::new(SR, 256);
+    ui.swap(snapshot::build_from_pool(p, SR, 1, &[0], &mut pool));
+    ui.play();
+    eng.render_offline(frames)
+}
+
+/// In a room, the instrument is heard from the tree's microphones' buses:
+/// a player by the left wall louder on the left; its sound arriving after
+/// its travel time; the reverberation ringing on after the note; muting
+/// the microphones silences it.
+#[test]
+fn a_room_is_heard_through_its_microphones() {
+    let beat = (SR * 0.5) as usize;
+    let mut p = project();
+    let mut room = Room::of_kind(1);
+    for (k, (name, pan)) in [("Tree L", -1.0), ("Tree C", 0.0), ("Tree R", 1.0)].into_iter().enumerate() {
+        let id = 900 + k as Id;
+        p.buses.push(Bus { id, name: name.into(), inserts: vec![], gain_db: 0.0, pan, mute: false, solo: false, output: None });
+        room.mics[k] = id;
+    }
+    let (tx, ty) = room.tree;
+    room.seats = vec![Seat { track: p.tracks[0].id, x: 1.0, y: ty - 5.0 }];
+    // Its direct microphone (its own channel) down: the room alone.
+    p.tracks[0].gain_db = -200.0;
+    // The left side hears it first: a spaced tree places a player by when
+    // it is heard (here 1.6 ms sooner, between the left and the centre
+    // microphones). (Levels at one pitch are no test: a tone near a wall is
+    // comb-filtered by the wall's reflection, louder or softer by pitch, as
+    // in a real room; the paths' levels are tested in `room`.)
+    p.room = Some(room.clone());
+    let (l, r) = render_stereo(&p, 2 * beat);
+    let onset = |x: &[f32]| x.iter().position(|v| v.abs() > 1e-6).unwrap();
+    assert!(onset(&r) > onset(&l) + 48, "left at {}, right at {}", onset(&l), onset(&r));
+    // Each microphone carries it.
+    for solo in 0..3 {
+        let mut q = p.clone();
+        for (k, b) in q.buses.iter_mut().enumerate() {
+            b.mute = k != solo;
+        }
+        let (a, b) = render_stereo(&q, 2 * beat);
+        assert!(rms(&a).max(rms(&b)) > 0.001, "microphone {solo}");
+    }
+    p.room = Some(room.clone());
+    let (l, _) = render_stereo(&p, 4 * beat);
+    // Nothing before the sound could reach the nearest microphone.
+    let [ml, _, _] = corinzia_audio::room::microphones(&room);
+    let path = ((1.0 - ml.0).powi(2) + (ty - 5.0 - ml.1).powi(2) + 2.0f64.powi(2)).sqrt();
+    let arrive = (path / corinzia_audio::room::SPEED * SR) as usize;
+    assert!(rms(&l[..arrive.saturating_sub(4)]) < 1e-6, "silent for {arrive} samples");
+    // The room rings on after the note (a quarter, then silence).
+    assert!(rms(&l[3 * beat..4 * beat]) > 1e-4);
+    // In the middle: about as loud on both sides (the reverberation
+    // reaches each microphone as another, uncorrelated, mix: a few per
+    // cent apart).
+    p.room.as_mut().unwrap().seats[0].x = tx;
+    let (l, r) = render_stereo(&p, 2 * beat);
+    let (el, er) = (rms(&l), rms(&r));
+    assert!((el - er).abs() < 0.1 * el, "{el} {er}");
+    // The tree muted: silence (its direct microphone is down).
+    for b in p.buses.iter_mut() {
+        b.mute = true;
+    }
+    let (l, r) = render_stereo(&p, 2 * beat);
+    assert!(rms(&l) < 1e-7 && rms(&r) < 1e-7);
+    // Its direct microphone up again: it is heard from it alone, dry (no
+    // tail after the note), as loud as without a room.
+    p.tracks[0].gain_db = 0.0;
+    let (l, _) = render_stereo(&p, 4 * beat);
+    let mut dry = project();
+    dry.room = None;
+    let (d, _) = render_stereo(&dry, 4 * beat);
+    assert!((rms(&l[..beat]) - rms(&d[..beat])).abs() < 1e-4 * rms(&d[..beat]).max(1e-3));
+}

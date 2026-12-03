@@ -131,14 +131,17 @@ fn the_mixer_is_set_up_by_command() {
     ok(&mut a, "effect add strings Corinzia Gain");
     ok(&mut a, "effect move strings 2 up");
     let m = mixer(&mut a);
-    assert_eq!(m["buses"][0]["effects"][0]["name"], "Corinzia Gain");
+    let strings = m["buses"].as_array().unwrap().iter().find(|b| b["name"] == "Strings").unwrap().clone();
+    assert_eq!(strings["effects"][0]["name"], "Corinzia Gain");
     let params = ok(&mut a, "get params strings 2");
     assert!(params.as_array().unwrap().iter().any(|p| p["name"] == "Mix"));
     ok(&mut a, "param strings 2 Mix 0.4");
     let mix = ok(&mut a, "get params strings 2").as_array().unwrap().iter().find(|p| p["name"] == "Mix").unwrap()["value"].as_f64().unwrap();
     assert!((mix - 0.4).abs() < 1e-6, "{mix}");
     ok(&mut a, "effect bypass strings 1");
-    assert_eq!(mixer(&mut a)["buses"][0]["effects"][0]["bypassed"], true);
+    let m = mixer(&mut a);
+    let strings = m["buses"].as_array().unwrap().iter().find(|b| b["name"] == "Strings").unwrap();
+    assert_eq!(strings["effects"][0]["bypassed"], true);
     // Automation at bars and beats.
     assert_eq!(ok(&mut a, "automate flute gain at 2 -3"), serde_json::json!({"point": 0}));
     ok(&mut a, "automate flute gain at 3:3 -9");

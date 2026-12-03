@@ -419,3 +419,23 @@ fn text_boxes_are_saved_with_their_movement() {
     assert_eq!(load(&path).unwrap().movements[0].annotations, p.movements[0].annotations);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_room_is_saved_with_the_project() {
+    let dir = std::env::temp_dir().join(format!("corinzia-room-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("r.project");
+    let mut p = sample();
+    let mut room = corinzia_model::Room::of_kind(2);
+    room.mics = [101, 102, 103];
+    room.seats = vec![corinzia_model::Seat { track: 7, x: 4.5, y: 12.25 }];
+    room.on = false;
+    p.room = Some(room);
+    save(&p, &path).unwrap();
+    assert_eq!(load(&path).unwrap().room, p.room);
+    // A project without a room has none.
+    p.room = None;
+    save(&p, &path).unwrap();
+    assert_eq!(load(&path).unwrap().room, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}

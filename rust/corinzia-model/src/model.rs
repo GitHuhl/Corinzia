@@ -1139,6 +1139,159 @@ pub struct Project {
     pub phrasing: bool,
     /// The motif bank (see [`crate::motif`]).
     pub motifs: Vec<crate::motif::Motif>,
+    /// The virtual room the players sit in, heard through a three-mic
+    /// tree; none: the mixer alone (pan and faders).
+    pub room: Option<Room>,
+}
+
+/// A room to play in: its floor (metres, x across from the left wall, y
+/// from the wall behind the stage out into the hall), how long
+/// its sound rings (reverberation time to −60 dB, seconds), how bright
+/// its walls are, where the three-mic tree stands, and where each track's
+/// player sits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Room {
+    /// Heard (off: the mixer's pans and faders alone, the room kept).
+    pub on: bool,
+    pub width: f64,
+    pub depth: f64,
+    pub height: f64,
+    pub reverb_time: f64,
+    /// 0 dull (curtains, wood) .. 1 bright (stone, glass).
+    pub brightness: f64,
+    /// The tree's centre (between its left and right microphones), and the
+    /// distance between them; the middle one stands a third of that
+    /// forward, towards the players (towards the stage).
+    pub tree: (f64, f64),
+    pub tree_width: f64,
+    /// The buses the left, centre and right microphones are heard on (the
+    /// ensemble's sound comes out of them; see `Editor::set_room`).
+    pub mics: [Id; 3],
+    /// Where the players sit; a track without a seat is placed by default.
+    pub seats: Vec<Seat>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seat {
+    pub track: Id,
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Room {
+    /// A room of this kind: (name, width, depth, height, reverberation
+    /// time, brightness).
+    pub const KINDS: [(&'static str, f64, f64, f64, f64, f64); 4] = [
+        ("Studio", 14.0, 11.0, 5.0, 0.6, 0.4),
+        ("Chamber hall", 20.0, 26.0, 10.0, 1.4, 0.5),
+        ("Concert hall", 30.0, 42.0, 17.0, 2.0, 0.55),
+        ("Church", 22.0, 50.0, 20.0, 3.6, 0.7),
+    ];
+
+    /// A room of kind `k` (of [`Room::KINDS`]): the stage at its far end,
+    /// the tree over the podium in front of it.
+    pub fn of_kind(k: usize) -> Room {
+        let (_, width, depth, height, reverb_time, brightness) = Room::KINDS[k.min(Room::KINDS.len() - 1)];
+        Room { on: true, width, depth, height, reverb_time, brightness, tree: (width / 2.0, (depth * 0.4).min(16.0)), tree_width: 2.0, mics: [0; 3], seats: vec![] }
+    }
+
+    /// Where every instrument track's player sits: their own seat (dragged
+    /// there), else their section's place in a standard orchestral seating
+    /// plan (see [`section_place`]), several tracks of one section spread
+    /// across its place.
+    pub fn seats_in(&self, project: &Project) -> Vec<(Id, (f64, f64))> {
+        let tracks: Vec<&Track> = project.tracks.iter().filter(|t| !t.audio).collect();
+        let kind_of = |t: &Track| project.instruments.iter().find(|i| i.track == Some(t.id)).and_then(|i| i.kind).map(|k| k.id).unwrap_or("");
+        let places: Vec<Place> = tracks.iter().map(|t| section_place(kind_of(t), &t.name)).collect();
+        // The conductor's podium: just before the tree, facing the stage
+        // (the players towards the wall behind it). In a room too small for
+        // the whole chart, it is drawn in to fit.
+        let (px, py) = (self.tree.0, self.tree.1 - 1.0);
+        let reach = places.iter().map(|p| p.radius).fold(1.0, f64::max);
+        let fit = ((py - 0.8) / reach).min((self.width / 2.0 - 0.8) / reach).clamp(0.2, 1.0);
+        tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                if let Some(s) = self.seats.iter().find(|s| s.track == t.id) {
+                    return (t.id, (s.x, s.y));
+                }
+                let p = places[i];
+                // Its place among the tracks sharing its section.
+                let same: Vec<usize> = (0..tracks.len()).filter(|&j| places[j] == p).collect();
+                let k = same.iter().position(|&j| j == i).unwrap_or(0);
+                let a = (p.from + (p.to - p.from) * (k as f64 + 0.5) / same.len() as f64).to_radians();
+                let (x, y) = (px + fit * p.radius * a.sin(), py - fit * p.radius * a.cos());
+                (t.id, (x.clamp(0.5, self.width - 0.5), y.clamp(0.5, self.depth - 0.5)))
+            })
+            .collect()
+    }
+}
+
+/// A section's place on the stage, seen from the podium: its distance
+/// (m), and the angles (degrees, 0 straight ahead, negative to the
+/// conductor's left) it spans.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub radius: f64,
+    pub from: f64,
+    pub to: f64,
+}
+
+/// The usual (American) seating of a symphony orchestra, as seating
+/// charts give it: strings in front (first violins on the left, then
+/// second violins, violas, cellos to the right, basses behind the
+/// cellos), woodwinds in two rows behind them (flutes and oboes, then
+/// clarinets and bassoons), horns behind on the left, trumpets, trombones
+/// and tuba behind on the right, timpani and percussion at the back, harp
+/// and keyboards on the left; soloists by the podium, a choir behind
+/// everyone (sopranos, altos, tenors, basses from the left). By the
+/// instrument's kind (the catalogue's id), else its name.
+pub fn section_place(kind: &str, name: &str) -> Place {
+    let n = name.to_lowercase();
+    let second = n.contains(" ii") || n.contains(" 2") || n.contains("second");
+    let at = |radius: f64, from: f64, to: f64| Place { radius, from, to };
+    let kind = if kind.is_empty() {
+        // No kind: guess from the name.
+        ["violin", "viola", "cello", "double-bass", "piccolo", "flute", "oboe", "cor-anglais", "clarinet", "bassoon", "horn", "trumpet", "trombone", "tuba", "timpani", "harp", "piano", "celesta", "soprano", "alto", "tenor", "choir"]
+            .into_iter()
+            .find(|k| n.contains(&k.replace('-', " ")))
+            .unwrap_or("")
+    } else {
+        kind
+    };
+    match kind {
+        "violin" | "string-ensemble" if second => at(4.5, -42.0, -12.0),
+        "violin" | "string-ensemble" => at(4.5, -82.0, -45.0),
+        "viola" => at(4.5, 12.0, 42.0),
+        "cello" => at(4.5, 45.0, 80.0),
+        "double-bass" | "pizzicato-strings" => at(7.5, 58.0, 82.0),
+        "harp" => at(7.5, -86.0, -70.0),
+        "piano" | "celesta" | "harpsichord" | "organ" | "synth" | "accordion" => at(9.0, -78.0, -62.0),
+        "piccolo" => at(7.5, -24.0, -20.0),
+        "flute" | "recorder" => at(7.5, -19.0, -3.0),
+        "oboe" => at(7.5, 3.0, 17.0),
+        "cor-anglais" => at(7.5, 18.0, 22.0),
+        "clarinet" | "clarinet-a" => at(9.0, -17.0, -3.0),
+        "bass-clarinet" => at(9.0, -22.0, -18.0),
+        "bassoon" => at(9.0, 3.0, 15.0),
+        "contrabassoon" => at(9.0, 16.0, 20.0),
+        "soprano-saxophone" | "alto-saxophone" | "tenor-saxophone" | "baritone-saxophone" => at(9.0, 22.0, 34.0),
+        "horn" => at(10.5, -48.0, -24.0),
+        "trumpet" | "trumpet-c" => at(11.0, 0.0, 14.0),
+        "trombone" | "bass-trombone" => at(11.0, 14.0, 30.0),
+        "tuba" => at(11.0, 31.0, 37.0),
+        "timpani" => at(12.5, -16.0, -4.0),
+        "snare-drum" | "bass-drum" | "cymbals" | "glockenspiel" | "vibraphone" | "marimba" | "xylophone" | "tubular-bells" | "steel-drum" | "percussion" | "drum-set" => at(12.5, 12.0, 40.0),
+        "guitar" | "guitar-tab" | "electric-guitar" | "bass-guitar" => at(7.5, -64.0, -52.0),
+        "voice" | "boy-soprano" => at(2.0, -12.0, 12.0),
+        "soprano" => at(14.5, -40.0, -20.0),
+        "alto" => at(14.5, -20.0, 0.0),
+        "tenor" | "baritone" => at(14.5, 0.0, 20.0),
+        "bass-voice" => at(14.5, 20.0, 40.0),
+        "choir" | "boys-choir" | "childrens-choir" => at(14.5, -40.0, 40.0),
+        _ => at(6.0, -30.0, 30.0),
+    }
 }
 
 impl Default for Project {
@@ -1163,6 +1316,7 @@ impl Default for Project {
             chants: vec![],
             nodes: vec![],
             edges: vec![],
+            room: None,
             plugin_state: Default::default(),
             phrasing: false,
             motifs: vec![],

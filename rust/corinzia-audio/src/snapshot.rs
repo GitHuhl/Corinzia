@@ -177,6 +177,9 @@ pub struct Node {
     /// How many players the built-in instruments play its part with (a
     /// string section's size), sent with the program.
     pub players: Option<u8>,
+    /// Its place in the room (when the room is heard): its sound goes to
+    /// the tree's microphones, not to its own output.
+    pub room: Option<crate::room::Placement>,
 }
 
 /// A bus: what tracks send or route to it, through its effects and fader,
@@ -205,6 +208,9 @@ pub struct Snapshot {
     pub effects: Vec<Arc<Plugin>>,
     /// Problems with clips' files (missing, unreadable).
     pub clip_errors: Vec<String>,
+    /// The room's reverberation and the buses (indices) of its left,
+    /// centre and right microphones, when the room is heard.
+    pub room: Option<(crate::room::Space, [u32; 3])>,
 }
 
 impl Snapshot {
@@ -348,6 +354,8 @@ pub fn routing(project: &Project) -> String {
         t.dynamics_cc.hash(&mut h);
         format!("{:?}", t.techniques).hash(&mut h);
     }
+    // The room: where everyone sits, and how it sounds.
+    format!("{:?}", project.room).hash(&mut h);
     s + &format!("m[{}]a{:x}", fx(&project.master.inserts), h.finish())
 }
 
@@ -638,9 +646,24 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
             let host = plugin.as_ref().and_then(|p| nodes.iter().position(|n| n.host.is_none() && n.plugin.as_ref().is_some_and(|q| Arc::ptr_eq(p, q)))).map(|i| i as u32);
             let plugin = if host.is_some() { None } else { plugin };
             let channel = t.map(|t| t.midi_channel & 15).unwrap_or(0);
-            nodes.push(Node { track, plugin, clips: vec![], gain, pan, audible, direct, host, channel, inserts, out, sends, program, players });
+            nodes.push(Node { track, plugin, clips: vec![], gain, pan, audible, direct, host, channel, inserts, out, sends, program, players, room: None });
         }
     }
+    // The room, heard through its microphones' buses: the instruments'
+    // tracks are placed in it (audio tracks keep their own outputs).
+    let room = project.room.as_ref().filter(|r| r.on).and_then(|r| {
+        let mics = [bus_index(r.mics[0])?, bus_index(r.mics[1])?, bus_index(r.mics[2])?];
+        Some((r, mics))
+    });
+    if let Some((r, _)) = room {
+        let seats = r.seats_in(project);
+        for node in nodes.iter_mut() {
+            if let Some((_, at)) = seats.iter().find(|(t, _)| *t == node.track) {
+                node.room = Some(crate::room::place(r, *at, sample_rate));
+            }
+        }
+    }
+    let room = room.map(|(r, mics)| (crate::room::space(r, sample_rate), mics));
     let master_inserts = effects(&project.master.inserts, get);
     let master_gain = db_to_gain(project.master.gain_db);
     // The node a track's own strip is, and the node its notes go to (a
@@ -1004,7 +1027,7 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
     // Offs before ons at the same sample: a repeated key restarts cleanly.
     notes.sort_by_key(|n| (n.at, n.on));
     let effects = fx_nodes.into_iter().map(|x| x.1).collect();
-    Snapshot { generation, sample_rate, sections, notes, nodes, buses, master_inserts, master_gain, effects, clip_errors }
+    Snapshot { generation, sample_rate, sections, notes, nodes, buses, master_inserts, master_gain, effects, clip_errors, room }
 }
 
 #[cfg(test)]

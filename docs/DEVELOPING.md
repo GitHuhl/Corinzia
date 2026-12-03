@@ -62,3 +62,34 @@ cargo test --release -p corinzia-ensemble make_level_table -- --ignored
 | `assets/fonts/bravura` | Bravura (SIL OFL) and its SMuFL metadata |
 | `assets/fonts/neanes` | Neanes (SIL OFL), a Byzantine notation font, and its SBMuFL metadata |
 | `scripts/` | headless screenshots, a private PipeWire session for the live audio test |
+
+
+## Planned: one metrics source for every font
+
+Not yet built (noted 2026-12-03). The goal: anyone can bring their own
+music or text font and it lays out correctly, with no corrective work for
+that font.
+
+The engraver already reads each built-in music font's SMuFL metadata
+(glyph boxes, anchors, engraving defaults), falling back to Bravura's for
+missing keys and to boxes measured from the outlines when a font has no
+metadata (`corinzia-layout/src/font.rs`). The placement problems fixed so
+far came from places that bypassed those metrics: icons drawn as text on a
+baseline, a guessed text baseline (`score_view::draw_text`, 0.4 of the
+size), and offsets tuned by eye for one font.
+
+1. **One source of metrics.** Every placement, the app's panels included,
+   comes from the font in use: music glyphs from their metadata or
+   outlines, text from the text font's real ascent, descent and advance
+   widths (read with `ttf-parser`), never a constant tuned on one font.
+   Audit the engraver for remaining hand-tuned offsets.
+2. **Anchors, not only boxes.** Boxes cannot give stem attachment points,
+   accidental cut-outs or optical centres; those come from the font's
+   metadata. A font without them is measured where possible, and the app
+   says plainly what it is missing (for example "no stem anchors: stems
+   placed by the notehead's box").
+3. **A conformance test for every font.** Engrave a test sheet in each
+   font and assert what can be checked by machine: stems meet noteheads,
+   accidentals do not collide, icons stay inside their buttons, letters
+   sit centred in rehearsal-mark boxes. A font that breaks a rule fails
+   a test instead of being caught by eye.

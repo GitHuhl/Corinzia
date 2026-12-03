@@ -20,8 +20,9 @@ fn effects_buses_and_sends_from_the_mix_tab() {
     assert_eq!(a.playback.pool.effect(node).unwrap().param_value(0), Some(-60.0));
     // A bus with a reverb; the flute sends to it.
     let _ = a.update(mx(mix::MixMsg::AddBus));
-    let bus = a.editor.project.buses[0].id;
-    assert_eq!((a.mix.strip, a.editor.project.buses[0].name.as_str()), (Some(bus), "Bus 1"));
+    // (After the session's microphones: Tree L, C, R.)
+    let bus = a.editor.project.buses.last().unwrap().id;
+    assert_eq!((a.mix.strip, a.editor.project.buses.last().unwrap().name.as_str()), (Some(bus), "Bus 4"));
     let reverb = index(&a, "org.corinzia.reverb");
     let _ = a.update(mx(mix::MixMsg::AddEffect(bus, reverb)));
     let _ = a.update(mx(mix::MixMsg::ToggleSend(flute, bus)));
@@ -30,7 +31,7 @@ fn effects_buses_and_sends_from_the_mix_tab() {
     assert_eq!(a.editor.project.tracks[0].sends, [corinzia_model::SendLevel { bus, gain_db: -3.0, pre: false }]);
     // The cello into the bus; the master down 6 dB.
     let cello = a.editor.project.tracks[1].id;
-    let _ = a.update(mx(mix::MixMsg::Output(cello, "Bus 1".into())));
+    let _ = a.update(mx(mix::MixMsg::Output(cello, "Bus 4".into())));
     assert_eq!(a.editor.project.tracks[1].output_bus, Some(bus));
     let _ = a.update(mx(mix::MixMsg::Gain(editor::MASTER, -6.0)));
     assert_eq!(a.editor.project.master.gain_db, -6.0);
@@ -41,9 +42,10 @@ fn effects_buses_and_sends_from_the_mix_tab() {
     let _ = a.update(mx(mix::MixMsg::Bypass(node)));
     assert!(a.editor.project.node(node).unwrap().bypassed);
     let _ = a.update(mx(mix::MixMsg::RemoveBus(bus)));
-    assert!(a.editor.project.buses.is_empty() && a.editor.project.tracks[0].sends.is_empty() && a.editor.project.tracks[1].output_bus.is_none());
+    // (The session's microphones stay.)
+    assert!(a.editor.project.buses.iter().all(|b| b.name.starts_with("Tree ")) && a.editor.project.tracks[0].sends.is_empty() && a.editor.project.tracks[1].output_bus.is_none());
     a.editor.undo();
-    assert_eq!(a.editor.project.buses.len(), 1);
+    assert_eq!(a.editor.project.buses.len(), 4, "the three microphones and the bus");
     a.sync();
 }
 

@@ -92,8 +92,9 @@ pub fn project() -> Project {
 /// for full orchestra (assets/demo, written by scripts/festival-prelude.py)
 /// that shows the built-in instruments: long and short string writing,
 /// woodwind solos, brass fanfares and chorale. Phrasing on; the sections
-/// seated across the stereo field; on the master a little gain off, a
-/// hall and a limiter (an orchestra's ff, summed, goes past full scale).
+/// recorded in a concert hall (the session every project gets: no reverb on
+/// the master, the room is the ambience); on the master a little gain off
+/// and a limiter (an orchestra's ff, summed, goes past full scale).
 pub fn orchestra() -> Project {
     const XML: &str = include_str!("../../../assets/demo/festival-prelude.musicxml");
     let mut p = corinzia_import::musicxml_str(XML).expect("the demo piece");
@@ -132,7 +133,6 @@ pub fn orchestra() -> Project {
         p.master.inserts.push(node);
     };
     effect(&mut p, "Gain", "org.corinzia.gain", &[-3.0, 0.0]);
-    effect(&mut p, "Hall", "org.corinzia.reverb", &[0.2, 0.8, 0.45]);
     effect(&mut p, "Limiter", "org.corinzia.limiter", &[0.0, -1.0, 120.0]);
     p
 }
@@ -223,7 +223,7 @@ mod tests {
         let names: Vec<&str> = p.players.iter().map(|x| x.name.as_str()).collect();
         assert_eq!(names, ["Flutes", "Oboes", "Clarinets", "Bassoons", "Horns", "Trumpets", "Trombones", "Tuba", "Timpani", "Violins I", "Violins II", "Violas", "Cellos", "Basses"]);
         assert_eq!(corinzia_edit::bar_starts(&p.movements[0]).len(), 40);
-        assert!(p.phrasing && p.master.inserts.len() == 3);
+        assert!(p.phrasing && p.master.inserts.len() == 2);
         assert!(p.tracks.iter().any(|t| t.pan < 0.0) && p.tracks.iter().any(|t| t.pan > 0.0));
     }
 }

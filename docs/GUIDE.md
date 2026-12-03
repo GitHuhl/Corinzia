@@ -3,6 +3,45 @@
 Everything Corinzia does, area by area. Press **F1** in the app for the
 keyboard shortcuts.
 
+## The recording session (Room tab)
+
+Every project is an orchestral recording session, always wired to the
+mixer. The players sit in a virtual room (the **Room** tab, Ctrl+4) and
+are recorded two ways at once:
+
+* **The tree:** three omni microphones over the podium, left, centre and
+  right, on channels of their own in the mixer: **Tree L**, **Tree C**
+  and **Tree R**. Each player reaches each microphone along its direct
+  path and, mirrored in the four walls and the floor, as first
+  reflections, after its true travel time (sound at 20 °C, 343.4 m/s:
+  2.9 ms a metre), quieter with distance, its highs softened by the air;
+  then the room's reverberation, which decays over the room's
+  reverberation time. A spaced tree places the players mostly by when
+  each microphone hears them.
+* **Direct microphones:** each instrument's own channel is its close
+  microphone, with its fader and pan as before. Mute or solo a track and
+  the instrument itself goes quiet (in the room too).
+
+To hear the direct microphones alone, mute or lower Tree L, C and R; to
+hear the room alone, lower the instruments' faders.
+
+The players are seated as an orchestra sits (strings in front, first
+violins at the left, then seconds, violas and cellos, basses behind the
+cellos; woodwinds in two rows behind them; horns, trumpets, trombones and
+tuba behind those; timpani and percussion at the back; harp and keyboards
+at the left; soloists by the podium; a choir behind everyone). A string
+quartet sits first violin, second, viola, cello from the left. Drag a
+player (or the tree) on the plan to place it by hand; **Seat everyone
+again** goes back to the chart. The plan shows the stage at the top, as
+seen from the hall; point at a player for its distance from the tree and
+the time its sound takes.
+
+The room's kind (studio, chamber hall, concert hall, church), size,
+reverberation time and wall brightness, and the distance between the
+tree's outer microphones, are set beside the plan. New projects get a
+chamber hall, or a concert hall for more than eight instruments; projects
+saved before the Room tab open with one. Stop fades the room out at once.
+
 ## Writing notes
 
 Press **N** to write notes: A–G enter pitches, 1–7 pick durations

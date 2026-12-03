@@ -186,6 +186,7 @@ impl App {
                 layers.height(Length::Fill).into()
             }
             Tab::Mix => self.mix_body(),
+            Tab::Room => self.room_body(),
         };
         let window = column![self.toolbar(), hline(), body, hline(), self.transport_bar(), hline(), self.status_bar()];
         // Files dragged over anywhere but the arrange view: the window
@@ -228,6 +229,7 @@ impl App {
                 ("Score", self.tab == Tab::Score, Message::Act(Action::ShowScore)),
                 ("Mix", self.tab == Tab::Mix, Message::Act(Action::ShowMix)),
                 ("Explore", self.tab == Tab::Explore, Message::Act(Action::ShowExplore)),
+                ("Room", self.tab == Tab::Room, Message::Act(Action::ShowRoom)),
             ]),
             rule(),
             panels::tip(flat("↶", ed.can_undo(), Message::Act(Action::Undo)), self.undo_tip.as_str()),
@@ -420,6 +422,51 @@ impl App {
         let hint = text("Shown and printed only; drag it on the page to move it, its right edge to widen it").size(11).style(theme::dim);
         let card = iced::widget::opaque(container(column![text("Text box").size(13), field, controls, hint].spacing(8).width(380)).padding(12).style(theme::card));
         container(card).padding(iced::Padding { top: 16.0, ..iced::Padding::ZERO }).width(Length::Fill).align_x(iced::Alignment::Center).into()
+    }
+
+    /// The Room tab: the room's settings beside its floor plan.
+    fn room_body(&self) -> Element<'_, Message> {
+        use corinzia_model::Room;
+        let ed = &self.editor;
+        let kinds = Room::KINDS.iter().enumerate().fold(column![].spacing(4), |c, (k, kind)| {
+            let on = ed.project.room.as_ref().is_some_and(|r| (r.width, r.depth, r.reverb_time) == (kind.1, kind.2, kind.4));
+            c.push(button(text(kind.0).size(13)).width(Length::Fill).padding([5, 10]).style(theme::tool(on)).on_press(Message::Room(RoomMsg::Kind(k))))
+        });
+        let heading = |s: &'static str| text(s).size(11).style(theme::dim);
+        // (Every project is a recording session: it always has its room.)
+        let Some(room) = &ed.project.room else { return Space::new().into() };
+        let slider = |label: &'static str, range: std::ops::RangeInclusive<f64>, v: f64, unit: &'static str, step: f64, msg: fn(f64) -> RoomMsg| {
+            column![
+                row![text(label).size(12), panels::spacer(), text(format!("{v:.1} {unit}")).size(12).style(theme::dim)],
+                iced::widget::slider(range, v, move |x| Message::Room(msg(x))).step(step).on_release(Message::Room(RoomMsg::Released)),
+            ]
+            .spacing(2)
+        };
+        let crit = corinzia_audio::room::critical_distance(room);
+        let absorb = 1.0 - corinzia_audio::room::reflection(room).powi(2);
+        let panel = column![
+            text("Recording session").size(16),
+            heading("KIND"),
+            kinds,
+            heading("SIZE"),
+            slider("Width", 4.0..=80.0, room.width, "m", 0.5, RoomMsg::Width),
+            slider("Depth", 4.0..=80.0, room.depth, "m", 0.5, RoomMsg::Depth),
+            slider("Height", 2.5..=30.0, room.height, "m", 0.5, RoomMsg::Height),
+            heading("SOUND"),
+            slider("Reverberation time (−60 dB)", 0.2..=8.0, room.reverb_time, "s", 0.1, RoomMsg::Reverb),
+            slider("Brightness of the walls", 0.0..=1.0, room.brightness, "", 0.05, RoomMsg::Bright),
+            heading("THREE-MIC TREE"),
+            slider("Left to right microphone", 0.5..=6.0, room.tree_width, "m", 0.1, RoomMsg::TreeWidth),
+            text(format!("Walls absorb {:.0}% (Sabine). Direct sound and reverberation are equal {crit:.1} m from a player (the critical distance).", absorb * 100.0)).size(11).style(theme::dim),
+            text("Drag a player or the tree on the plan (the players are seated as an orchestra is, until moved). In the mixer, Tree L, C and R are the tree's microphones; each instrument's own channel is its direct microphone. Sound takes 2.9 ms a metre.").size(11).style(theme::dim),
+            button(text("Seat everyone again").size(12)).padding([4, 10]).style(theme::flat(false)).on_press(Message::Room(RoomMsg::ResetSeats)),
+        ]
+        .spacing(8)
+        .width(300);
+        let plan = crate::room_view::Plan { room, players: crate::room_view::players(&ed.project, room) };
+        let plan = Element::from(iced::widget::canvas(plan).width(Length::Fill).height(Length::Fill)).map(|e| Message::Room(RoomMsg::Plan(e)));
+        let side = container(iced::widget::scrollable(container(panel).padding(16))).height(Length::Fill).style(theme::panel);
+        row![side, plan].height(Length::Fill).into()
     }
 
     /// The navigator: the whole score in miniature, the part on screen
