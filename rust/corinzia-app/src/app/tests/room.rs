@@ -103,3 +103,36 @@ fn the_orchestra_is_seated_by_the_chart_in_a_hall_without_a_master_reverb() {
         }
     }
 }
+
+/// Direct microphones start 10 dB under the tree: a project's when it
+/// gets its room (its balance kept), an instrument's added later; a saved
+/// session's levels are kept.
+#[test]
+fn direct_microphones_start_ten_db_down() {
+    let mut p = crate::demo::demo(3).unwrap().0;
+    p.tracks[1].gain_db = -4.0;
+    let a = App::new(p, None, View::Page, String::new());
+    let gains: Vec<f64> = a.editor.project.tracks.iter().map(|t| t.gain_db).collect();
+    assert_eq!(gains, [-10.0, -14.0, -10.0, -10.0]);
+    // Opened again (it has its room now): as saved.
+    let b = App::new(a.editor.project.clone(), None, View::Page, String::new());
+    assert_eq!(b.editor.project.tracks.iter().map(|t| t.gain_db).collect::<Vec<_>>(), gains);
+    // An instrument added: its direct microphone at -10 dB.
+    let mut a = a;
+    let before = a.editor.project.tracks.len();
+    // (As the Players dialog does: everyone kept, a flautist added.)
+    let ed = &a.editor;
+    let mut slots: Vec<editor::PlayerSlot> = ed
+        .project
+        .players
+        .iter()
+        .map(|pl| {
+            let names: Vec<String> = pl.instruments.iter().filter_map(|i| ed.project.instrument(*i)).map(|i| i.name.clone()).collect();
+            editor::PlayerSlot::Keep { id: pl.id, instruments: crate::editor::instruments::parse_instrument_list(&names.join(", ")).unwrap() }
+        })
+        .collect();
+    slots.push(editor::PlayerSlot::New { instruments: crate::editor::instruments::parse_instrument_list("Flute").unwrap() });
+    a.editor.set_players(&slots).unwrap();
+    assert_eq!(a.editor.project.tracks.len(), before + 1);
+    assert_eq!(a.editor.project.tracks.last().unwrap().gain_db, -10.0);
+}

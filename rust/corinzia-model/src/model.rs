@@ -1179,6 +1179,10 @@ pub struct Seat {
 }
 
 impl Room {
+    /// An instrument's direct (close) microphone's level to start with
+    /// (dB): under the tree, as engineers set spot microphones.
+    pub const DIRECT_MIC_DB: f64 = -10.0;
+
     /// A room of this kind: (name, width, depth, height, reverberation
     /// time, brightness).
     pub const KINDS: [(&'static str, f64, f64, f64, f64, f64); 4] = [

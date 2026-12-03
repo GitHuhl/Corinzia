@@ -19,8 +19,11 @@ are recorded two ways at once:
   reverberation time. A spaced tree places the players mostly by when
   each microphone hears them.
 * **Direct microphones:** each instrument's own channel is its close
-  microphone, with its fader and pan as before. Mute or solo a track and
-  the instrument itself goes quiet (in the room too).
+  microphone, with its fader and pan as before. They start 10 dB under
+  the tree, as spot microphones are usually set (a project opened for
+  the first time with its room has all its instruments brought down by
+  10 dB, their balance kept). Mute or solo a track and the instrument
+  itself goes quiet (in the room too).
 
 To hear the direct microphones alone, mute or lower Tree L, C and R; to
 hear the room alone, lower the instruments' faders.
