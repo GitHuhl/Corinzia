@@ -136,3 +136,25 @@ fn direct_microphones_start_ten_db_down() {
     assert_eq!(a.editor.project.tracks.len(), before + 1);
     assert_eq!(a.editor.project.tracks.last().unwrap().gain_db, -10.0);
 }
+
+/// Two players of one name (two sopranos): the part menu numbers them, so
+/// each part can be chosen, and each shows its own staff's lyrics.
+#[test]
+fn same_named_players_each_have_their_part() {
+    let mut a = App::new(crate::demo::demo(1).unwrap().0, None, View::Page, String::new());
+    // The altos renamed sopranos.
+    let alto = a.editor.project.players[1].id;
+    for i in a.editor.project.instruments.iter_mut().filter(|i| i.player == alto) {
+        i.name = "Soprano".into();
+    }
+    a.editor.project.players[1].name = "Soprano".into();
+    let entries = a.part_entries();
+    let names: Vec<&str> = entries.iter().map(|e| e.0.as_str()).collect();
+    assert_eq!(names[..3], ["Full score", "Soprano (1)", "Soprano (2)"]);
+    // The second, chosen: its own part.
+    let (_, second) = entries[2].clone();
+    assert_eq!(second, Some(alto));
+    let _ = a.update(Message::SetPart(second));
+    a.sync();
+    assert_eq!(a.score.part, Some(alto));
+}

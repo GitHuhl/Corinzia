@@ -778,16 +778,24 @@ impl App {
     }
 
     /// Full score, or a player's part.
-    pub(crate) fn part_picker(&self) -> Element<'_, Message> {
+    /// The part menu's entries: the full score, then each player's part,
+    /// named by its first instrument as the part is; players of the same
+    /// name numbered ("Soprano (1)", "Soprano (2)"), so each can be chosen
+    /// (the choice is found again by its name).
+    pub(crate) fn part_entries(&self) -> Vec<(String, Option<corinzia_model::Id>)> {
         let ed = &self.editor;
-        let mut names = vec!["Full score".to_string()];
-        let mut ids = vec![None];
-        for pl in &ed.project.players {
-            // Named by their first instrument, as the part is.
-            let name = pl.instruments.first().and_then(|i| ed.project.instrument(*i)).map(|i| i.name.clone()).unwrap_or_else(|| pl.name.clone());
-            names.push(name);
-            ids.push(Some(pl.id));
+        let plain: Vec<String> = ed.project.players.iter().map(|pl| pl.instruments.first().and_then(|i| ed.project.instrument(*i)).map(|i| i.name.clone()).unwrap_or_else(|| pl.name.clone())).collect();
+        let mut out = vec![("Full score".to_string(), None)];
+        for (k, pl) in ed.project.players.iter().enumerate() {
+            let same = plain.iter().filter(|n| **n == plain[k]).count();
+            let nth = plain[..=k].iter().filter(|n| **n == plain[k]).count();
+            out.push((if same > 1 { format!("{} ({nth})", plain[k]) } else { plain[k].clone() }, Some(pl.id)));
         }
+        out
+    }
+
+    pub(crate) fn part_picker(&self) -> Element<'_, Message> {
+        let (names, ids): (Vec<String>, Vec<Option<corinzia_model::Id>>) = self.part_entries().into_iter().unzip();
         let current = ids.iter().position(|&i| i == self.score.part).map(|k| names[k].clone());
         iced::widget::pick_list(names.clone(), current, move |chosen: String| {
             let k = names.iter().position(|n| *n == chosen).unwrap_or(0);
@@ -795,7 +803,7 @@ impl App {
         })
         .text_size(13)
         .padding([5, 9])
-        .width(130)
+        .width(150)
         .into()
     }
 }
