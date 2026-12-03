@@ -594,15 +594,38 @@ impl Editor {
         done
     }
 
+    /// The rhythmic grid as it stands. Auto: the note's own value: in note
+    /// input the value entered (undotted); a note or rest selected, its own
+    /// (undotted; a tuplet's note its real length); else the value set.
+    /// A fixed grid overrides it (a quarter on an eighth's offset, a
+    /// sixteenth on a thirty-second's).
     pub fn grid_value(&self) -> Frac {
         let (n, d, _) = GRIDS[self.grid.min(GRIDS.len() - 1)];
-        Frac::new(n, d)
+        if n > 0 {
+            return Frac::new(n, d);
+        }
+        let undotted = DurationSpec { dots: 0, ..self.spec }.value();
+        if self.input_mode || self.range.is_some() {
+            return undotted;
+        }
+        match self.selection.and_then(|id| self.event_of(id)).map(|(_, e)| e.duration).filter(|d| d.num > 0) {
+            // A plain or dotted value: its undotted one (1/2ᵏ); else (a
+            // tuplet's note) its own length.
+            Some(dur) => (0..8)
+                .map(|k| Frac::new(1, 1 << k))
+                .find(|b| *b <= dur && (dur == *b || dur == *b * Frac::new(3, 2) || dur == *b * Frac::new(7, 4)))
+                .unwrap_or(dur),
+            None => undotted,
+        }
     }
 
     /// Alt+[ / Alt+]: a coarser or finer grid (the triplet grid is last).
     pub fn step_grid(&mut self, dir: i64) {
         self.grid = (self.grid as i64 + dir).clamp(0, GRIDS.len() as i64 - 1) as usize;
-        self.status = format!("Rhythmic grid: {}", GRIDS[self.grid].2);
+        self.status = match self.grid {
+            0 => "Rhythmic grid: Auto (the note's own value)".to_string(),
+            g => format!("Rhythmic grid: {} (overrides the note's value)", GRIDS[g].2),
+        };
     }
 
     /// Alt+Left/Right: the selected note, rest or passage moves by the

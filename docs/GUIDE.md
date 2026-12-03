@@ -19,8 +19,11 @@ are recorded two ways at once:
   reverberation time. A spaced tree places the players mostly by when
   each microphone hears them.
 * **Direct microphones:** each instrument's own channel is its close
-  microphone, with its fader and pan as before. Mute or solo a track and
-  the instrument itself goes quiet (in the room too).
+  microphone, with its fader and pan as before. They start 10 dB under
+  the tree, as spot microphones are usually set (a project opened for
+  the first time with its room has all its instruments brought down by
+  10 dB, their balance kept). Mute or solo a track and the instrument
+  itself goes quiet (in the room too).
 
 To hear the direct microphones alone, mute or lower Tree L, C and R; to
 hear the room alone, lower the instruments' faders.
@@ -51,7 +54,15 @@ Outside note input the same keys edit the selection: 1–7 and `.` change
 the selected notes' durations (longer music overwrites what follows;
 shorter leaves rests), A–G change the pitch, `-` `=` `0` set flat, sharp or
 natural, Alt+←/→ move notes by the rhythmic grid chosen in the status
-bar (Alt+[ / Alt+] change it). Shift+M "pickup 1/4" adds an upbeat bar.
+bar (Alt+[ / Alt+] change it).
+
+**The grid.** On **Auto** (the default) everything follows the note's
+own value: a click in note input places a sixteenth on any sixteenth, a
+quarter on any beat; Alt+←/→ moves a selected sixteenth by a sixteenth
+(a dotted note by its undotted value, a triplet's note by its length).
+Choose a fixed grid (1/4, 1/8, 1/16, 1/32, 1/8T) to override that, say to
+place a quarter on an eighth's offset or move a sixteenth by a
+thirty-second. Shift+M "pickup 1/4" adds an upbeat bar.
 
 **Chords.** Write the bottom note, then add the others in any of these
 ways (each adds to the note just entered, or, outside note input, to the

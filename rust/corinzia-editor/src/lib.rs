@@ -66,7 +66,9 @@ const UNDO_LIMIT: usize = 500;
 pub const MASTER: Id = corinzia_model::MASTER;
 
 /// Rhythmic grid choices (whole-note fractions) and their labels.
-pub const GRIDS: [(i64, i64, &str); 5] = [(1, 4, "1/4"), (1, 8, "1/8"), (1, 16, "1/16"), (1, 32, "1/32"), (1, 12, "1/8T")];
+/// The rhythmic grids: Auto (the note's own value: see
+/// `Editor::grid_value`), then fixed ones that override it.
+pub const GRIDS: [(i64, i64, &str); 6] = [(0, 1, "Auto"), (1, 4, "1/4"), (1, 8, "1/8"), (1, 16, "1/16"), (1, 32, "1/32"), (1, 12, "1/8T")];
 
 pub struct Editor {
     pub project: Project,
@@ -87,8 +89,9 @@ pub struct Editor {
     /// The score shows written pitches: letters typed are written pitches
     /// of the caret staff's instrument.
     pub transposed: bool,
-    /// The rhythmic grid: Alt+arrows move music by it and the caret steps
-    /// by it (an index into `GRIDS`).
+    /// The rhythmic grid: Alt+arrows move music by it, the caret steps by
+    /// it, a click in note input places on it (an index into `GRIDS`; 0,
+    /// Auto, follows the note).
     pub grid: usize,
     /// Tuplet input (actual, normal): notes entered go into a tuplet, a new
     /// one starting whenever the caret is outside one.
@@ -238,7 +241,10 @@ fn add_instrument(p: &mut Project, player: Id, spec: &InstrumentSpec) -> Id {
     // A drum set starts with its map, and plays on the drum channel (10).
     let drums = if spec.clef == "percussion" { spec.kind.map(|k| k.default_drums()).unwrap_or_default() } else { vec![] };
     let midi_channel = if !drums.is_empty() { 9 } else { (0..16).filter(|c| *c != 9).find(|c| !used.contains(c)).unwrap_or((p.tracks.len() % 16) as u8) };
-    p.tracks.push(Track { id: track, name: spec.name.clone(), instrument_node: None, note_port: 0, output_bus: None, midi_channel, gain_db: 0.0, pan: 0.0, mute: false, solo: false, inserts: vec![], sends: vec![], dynamics_cc: None, program: None, bank: None, techniques: vec![], color: None, folder: String::new(), audio: false, clips: vec![] });
+    // In a session, its direct microphone starts under the tree (a project
+    // gets that when its session is set up: see `ensure_session`).
+    let gain_db = if p.room.is_some() { corinzia_model::Room::DIRECT_MIC_DB } else { 0.0 };
+    p.tracks.push(Track { id: track, name: spec.name.clone(), instrument_node: None, note_port: 0, output_bus: None, midi_channel, gain_db, pan: 0.0, mute: false, solo: false, inserts: vec![], sends: vec![], dynamics_cc: None, program: None, bank: None, techniques: vec![], color: None, folder: String::new(), audio: false, clips: vec![] });
     let clef = spec.clef.split('+').next().unwrap_or("treble").to_string();
     p.instruments.push(Instrument { id: inst, player, name: spec.name.clone(), engraver_name: spec.abbr.clone(), transposition: spec.transposition, clef, track: Some(track), drums, tuning: spec.kind.map(|k| k.default_tuning()).unwrap_or_default(), kind: spec.kind, players: spec.players });
     inst
@@ -353,7 +359,7 @@ impl Editor {
             range: None,
             range_anchor: None,
             transposed: false,
-            grid: 1,
+            grid: 0,
             tuplet_input: None,
             grace_input: None,
             clip: None,

@@ -578,6 +578,9 @@ fn mixer_edits_are_live_and_undoable() {
     let _ = a.update(Message::Act(Action::ShowMix));
     assert!(a.playback.plugins.iter().any(|p| p.id == "org.corinzia.ensemble"));
     let (engraved, track) = (a.score.engraved, a.editor.project.tracks[0].id);
+    // (A direct microphone starts 10 dB under the tree.)
+    let start = a.editor.project.tracks[0].gain_db;
+    assert_eq!(start, -10.0);
     for db in [-1.0, -2.5, -4.0] {
         let _ = a.update(Message::Mix(mix::MixMsg::Gain(track, db)));
     }
@@ -585,12 +588,12 @@ fn mixer_edits_are_live_and_undoable() {
     assert_eq!(a.editor.project.tracks[0].gain_db, -4.0);
     assert_eq!(a.score.engraved, engraved, "mixer edits do not re-engrave");
     // A second drag is a step of its own.
-    let _ = a.update(Message::Mix(mix::MixMsg::Gain(track, -10.0)));
+    let _ = a.update(Message::Mix(mix::MixMsg::Gain(track, -12.0)));
     let _ = a.update(Message::Mix(mix::MixMsg::Released));
     a.editor.undo();
     assert_eq!(a.editor.project.tracks[0].gain_db, -4.0, "the second drag undone alone");
     a.editor.undo();
-    assert_eq!(a.editor.project.tracks[0].gain_db, 0.0, "one drag, one undo step");
+    assert_eq!(a.editor.project.tracks[0].gain_db, start, "one drag, one undo step");
     // Solo the cello: the flute is silent.
     let cello = a.editor.project.tracks[1].id;
     let _ = a.update(Message::Mix(mix::MixMsg::Solo(cello)));

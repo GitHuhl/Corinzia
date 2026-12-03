@@ -142,7 +142,11 @@ fn letters_and_accidentals_change_the_selected_note() {
 fn alt_arrows_move_music_by_the_rhythmic_grid() {
     let mut e = blank();
     quarters_cdef(&mut e);
-    assert_eq!(e.grid_value(), f(1, 8), "an eighth grid by default");
+    assert_eq!(e.grid, 0, "Auto by default");
+    // Auto: the selected note's own value (a quarter here).
+    assert_eq!(e.grid_value(), f(1, 4));
+    e.grid = 2; // 1/8: overrides it
+    assert_eq!(e.grid_value(), f(1, 8), "a fixed eighth grid");
     // D moves an eighth later: an eighth rest opens before it, E loses its first half.
     select_nth(&mut e, 1);
     let id = e.selection.unwrap();
@@ -159,7 +163,7 @@ fn alt_arrows_move_music_by_the_rhythmic_grid() {
     assert_eq!(rhythm(&e, 0)[0], "C5:1");
     assert_eq!(e.status, "Nothing to move there");
     // A passage moves by a quarter grid.
-    e.grid = 0;
+    e.grid = 1;
     e.set_range(Range { lane_from: 0, lane_to: 0, from: Frac::ZERO, to: f(1, 2) });
     e.nudge(1);
     assert_eq!(rhythm(&e, 0)[..4], ["r:1", "C5:1", "D5:1", "F5:1"]);
@@ -685,4 +689,37 @@ fn the_caret_jumps_by_bars_in_note_input() {
     assert_eq!(e.caret, f(2, 1));
     e.caret_to_bar_edge(false);
     assert_eq!(e.caret, f(1, 1));
+}
+
+/// Auto grid: a sixteenth goes on any sixteenth and moves by one; a fixed
+/// grid overrides the note's value: a quarter placed on an eighth's offset.
+#[test]
+fn the_auto_grid_follows_the_note_and_a_fixed_grid_overrides_it() {
+    let mut e = blank();
+    assert_eq!(e.grid, 0);
+    e.input_mode = true;
+    e.spec.base = edit::BaseDuration::Sixteenth;
+    // Quarter 0.8 -> sixteenth 3.2 + 0.35 -> the 4th sixteenth (3/16).
+    e.place_note_at(0, 0.8, 35, false);
+    let at = |e: &Editor| events(e, 0, 0).iter().find(|x| !x.is_rest()).unwrap().start;
+    assert_eq!(at(&e), f(3, 16));
+    // Selected (outside note input), Alt+→ moves it one sixteenth.
+    e.input_mode = false;
+    let id = events(&e, 0, 0).iter().find(|x| !x.is_rest()).unwrap().heads[0].id;
+    e.select(Some(id));
+    assert_eq!(e.grid_value(), f(1, 16));
+    e.nudge(1);
+    assert_eq!(at(&e), f(4, 16));
+    // A quarter, with the grid at 1/8: placed on an eighth's offset.
+    let mut e = blank();
+    e.input_mode = true;
+    e.spec.base = edit::BaseDuration::Quarter;
+    e.place_note_at(0, 0.55, 35, false);
+    assert_eq!(at(&e), f(0, 1), "Auto: on a quarter");
+    let mut e = blank();
+    e.input_mode = true;
+    e.spec.base = edit::BaseDuration::Quarter;
+    e.grid = 2;
+    e.place_note_at(0, 0.55, 35, false);
+    assert_eq!(at(&e), f(1, 8), "1/8: on the off-beat eighth");
 }

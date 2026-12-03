@@ -248,9 +248,10 @@ impl Editor {
     /// and staff step `diatonic` (C4 = 28).
     pub fn place_note_at(&mut self, lane: usize, quarter: f64, diatonic: i32, add_to_chord: bool) {
         let perc = self.lane_is_percussion(lane);
-        // Snap to the grid of the current (undotted) duration, biased left so
-        // a click just after a beat still lands on it.
-        let grid = DurationSpec { dots: 0, ..self.spec }.value();
+        // Snap to the grid (Auto: the current undotted duration's; a fixed
+        // grid overrides it), biased left so a click just after a beat
+        // still lands on it.
+        let grid = self.grid_value();
         let grid_q = grid.num as f64 / grid.den as f64 * 4.0;
         let k = (quarter / grid_q + 0.35).floor().max(0.0) as i64;
         self.caret_lane = lane;

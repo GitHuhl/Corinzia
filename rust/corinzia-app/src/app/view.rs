@@ -159,7 +159,8 @@ impl App {
                     B::Half => Glyph::NoteheadHalf,
                     _ => Glyph::NoteheadBlack,
                 };
-                let grid = corinzia_edit::DurationSpec { dots: 0, ..ed.spec }.value();
+                // (Where a click places it: the grid, Auto or the one set.)
+                let grid = ed.grid_value();
                 score_view::Ghost { glyph: glyph.codepoint(), dots: ed.spec.dots, grid: quarters(grid) }
             }),
             cache: &self.score.cache,

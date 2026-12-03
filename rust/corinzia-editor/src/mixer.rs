@@ -85,11 +85,16 @@ impl Editor {
     /// project without one (new, or saved before) gets a chamber hall, or
     /// for more than eight instruments a concert hall; missing microphone
     /// buses are made again. Not an edit: part of opening the project.
+    /// When it first gets its room, its instruments' direct microphones
+    /// come down 10 dB under the tree (their balance kept).
     pub fn ensure_session(&mut self) {
         let room = match self.project.room.take() {
             Some(r) => r,
             None => {
                 let instruments = self.project.tracks.iter().filter(|t| !t.audio).count();
+                for t in self.project.tracks.iter_mut().filter(|t| !t.audio) {
+                    t.gain_db += corinzia_model::Room::DIRECT_MIC_DB;
+                }
                 corinzia_model::Room::of_kind(if instruments > 8 { 2 } else { 1 })
             }
         };
