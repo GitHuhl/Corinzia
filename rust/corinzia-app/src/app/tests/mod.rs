@@ -15,6 +15,7 @@ mod mixing;
 mod motifs;
 mod playback;
 mod score;
+mod room;
 
 fn app(view: View) -> App {
     App::new(demo::project(), None, view, String::new())

@@ -336,7 +336,7 @@ fn drop_unused_tracks(p: &mut Project) {
 
 impl Editor {
     pub fn new(project: Project) -> Editor {
-        Editor {
+        let mut ed = Editor {
             project,
             movement: 0,
             input_mode: false,
@@ -368,7 +368,9 @@ impl Editor {
             status: String::new(),
             chant: None,
             chant_caret: 0,
-        }
+        };
+        ed.ensure_session();
+        ed
     }
 
     pub fn movement(&self) -> Option<&Movement> {

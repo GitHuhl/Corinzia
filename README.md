@@ -180,6 +180,17 @@ hand out.
 
 ![The first violin's part](docs/screenshots/quartet-part.png)
 
+## Recorded in a real room
+
+Every score is a recording session. In the Room tab your players sit in a
+virtual studio, chamber hall, concert hall or church, seated the way an
+orchestra sits, and they're recorded the way orchestras are: a tree of
+three microphones over the podium, plus a close microphone on every
+instrument. Each microphone is its own channel in the mixer. Sound travels
+at its real speed, bounces off the room's walls and floor, and fills the
+room for as long as that room rings. Drag any player to a new seat and hear
+the difference.
+
 ## A real mixing desk behind the score
 
 Switch to the Mix tab and your score becomes a session. Each player is a

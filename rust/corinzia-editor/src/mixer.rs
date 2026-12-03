@@ -79,6 +79,82 @@ impl Editor {
         id
     }
 
+    /// The recording session every project is: a room with its three-mic
+    /// tree, the tree's microphones on buses of their own (Tree L, C, R)
+    /// in the mixer, every instrument's track its direct microphone. A
+    /// project without one (new, or saved before) gets a chamber hall, or
+    /// for more than eight instruments a concert hall; missing microphone
+    /// buses are made again. Not an edit: part of opening the project.
+    pub fn ensure_session(&mut self) {
+        let room = match self.project.room.take() {
+            Some(r) => r,
+            None => {
+                let instruments = self.project.tracks.iter().filter(|t| !t.audio).count();
+                corinzia_model::Room::of_kind(if instruments > 8 { 2 } else { 1 })
+            }
+        };
+        self.wire_room(room);
+    }
+
+    /// Sets `room`, heard, with its microphones' buses (made unless there).
+    fn wire_room(&mut self, mut room: corinzia_model::Room) {
+        for (k, (name, pan)) in [("Tree L", -1.0), ("Tree C", 0.0), ("Tree R", 1.0)].into_iter().enumerate() {
+            if !self.project.buses.iter().any(|b| b.id == room.mics[k]) {
+                let id = self.project.allocate_id();
+                self.project.buses.push(Bus { id, name: name.into(), inserts: vec![], gain_db: 0.0, pan, mute: false, solo: false, output: None });
+                room.mics[k] = id;
+            }
+        }
+        room.on = true;
+        self.project.room = Some(room);
+    }
+
+    /// The room of kind `kind` (of `Room::KINDS`). Its seats, tree and
+    /// microphones are kept.
+    pub fn set_room(&mut self, kind: usize) {
+        let before = self.snapshot();
+        let mut room = corinzia_model::Room::of_kind(kind);
+        if let Some(old) = &self.project.room {
+            room.seats = old.seats.iter().map(|s| corinzia_model::Seat { x: s.x.min(room.width - 0.5), y: s.y.min(room.depth - 0.5), ..*s }).collect();
+            room.mics = old.mics;
+            room.tree_width = old.tree_width;
+        }
+        self.wire_room(room);
+        self.status = format!("{}: heard from the tree (Tree L, C, R) and each instrument's own microphone", corinzia_model::Room::KINDS[kind.min(corinzia_model::Room::KINDS.len() - 1)].0);
+        self.commit_with(before, "Room", false, None);
+    }
+
+    /// Changes the room. Changes under the same label one after another
+    /// (a slider dragged) are one undo step.
+    pub fn edit_room(&mut self, label: &str, f: impl FnOnce(&mut corinzia_model::Room)) {
+        let before = self.snapshot();
+        let Some(room) = self.project.room.as_mut() else { return };
+        let old = room.clone();
+        f(room);
+        room.width = room.width.clamp(4.0, 120.0);
+        room.depth = room.depth.clamp(4.0, 120.0);
+        room.height = room.height.clamp(2.5, 40.0);
+        room.reverb_time = room.reverb_time.clamp(0.2, 8.0);
+        room.brightness = room.brightness.clamp(0.0, 1.0);
+        room.tree_width = room.tree_width.clamp(0.5, 6.0);
+        room.tree = (room.tree.0.clamp(0.5, room.width - 0.5), room.tree.1.clamp(0.5, room.depth - 0.5));
+        let (w, d) = (room.width, room.depth);
+        for s in &mut room.seats {
+            (s.x, s.y) = (s.x.clamp(0.5, w - 0.5), s.y.clamp(0.5, d - 0.5));
+        }
+        if *room != old {
+            self.commit_with(before, label, false, Some(1));
+        }
+    }
+
+    /// Sits track `track`'s player at (`x`, `y`) in the room (metres).
+    pub fn seat(&mut self, track: Id, x: f64, y: f64) {
+        self.edit_room("Move player", |r| match r.seats.iter_mut().find(|s| s.track == track) {
+            Some(s) => (s.x, s.y) = (x, y),
+            None => r.seats.push(corinzia_model::Seat { track, x, y }),
+        });
+    }
+
     /// Removes a bus: tracks routed to it go to the master, sends to it go.
     pub fn remove_bus(&mut self, bus: Id) {
         let before = self.snapshot();

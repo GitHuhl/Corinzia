@@ -75,6 +75,8 @@ pub(crate) enum Tab {
     /// The motif bank, and (to come) accompaniment and composition built
     /// on it, played from a live performer's MIDI input.
     Explore,
+    /// The virtual room the players sit in, heard through a three-mic tree.
+    Room,
 }
 
 /// What a mark's right-click menu is about: a time signature (its meter's
@@ -146,6 +148,22 @@ pub(crate) enum TextBoxMsg {
     Size(f64),
     Delete,
     Done,
+}
+
+/// The Room tab: the room's kind and settings, and the floor plan.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum RoomMsg {
+    Kind(usize),
+    Width(f64),
+    Depth(f64),
+    Height(f64),
+    Reverb(f64),
+    Bright(f64),
+    TreeWidth(f64),
+    /// A slider let go: the next change is a new undo step.
+    Released,
+    ResetSeats,
+    Plan(crate::room_view::RoomEvent),
 }
 
 /// The keypad's own controls (its keys send `Action`s).
@@ -350,6 +368,8 @@ pub(crate) enum Message {
     Navigator(NavMsg),
     /// The text box card.
     TextBox(TextBoxMsg),
+    /// The Room tab.
+    Room(RoomMsg),
     SetView(View),
     SetPanel(Panel),
     Mix(mix::MixMsg),

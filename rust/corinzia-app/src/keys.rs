@@ -122,6 +122,8 @@ pub enum Action {
     ShowMix,
     /// The Explore tab: the motif bank and what is built on it.
     ShowExplore,
+    /// The Room tab (Ctrl+4).
+    ShowRoom,
     /// The side panel's page: 0 Notes, 1 Structure, 2 Motifs.
     ShowPanel(u8),
     /// The passage selected on one staff into the motif bank (a card asks
@@ -287,6 +289,7 @@ pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
             ('1', _) => ShowScore,
             ('2', _) => ShowMix,
             ('3', _) => ShowExplore,
+            ('4', _) => ShowRoom,
             ('m', false) => AddMotif,
             _ => return None,
         });

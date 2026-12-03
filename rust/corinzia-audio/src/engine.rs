@@ -233,6 +233,8 @@ struct NodeState {
     /// Send levels (linear), and the levels reached last block.
     sends: [f32; MAX_SENDS],
     send_applied: [Option<f32>; MAX_SENDS],
+    /// Its delay line and air filter in the room (made when first placed).
+    voice: Option<Box<crate::room::Voice>>,
     /// Rendered this block (its plugin is processing).
     ran: bool,
 }
@@ -469,6 +471,14 @@ pub struct Engine {
     /// waiting for their moment on it (in order).
     clock: u64,
     live: Vec<LiveNote>,
+    /// The room: what its three microphones hear this block, what feeds its
+    /// reverberation, and the reverberation.
+    mics: [Vec<f32>; 3],
+    room_in: Vec<f32>,
+    reverb: Box<crate::room::Reverb>,
+    /// The tree's level: 1 while playing; stopped, it fades out (50 ms)
+    /// and the room is cleared, so Stop is silence soon after.
+    room_level: f32,
 }
 unsafe impl Send for Engine {}
 
@@ -496,7 +506,7 @@ pub fn with_workers(sample_rate: f64, max_frames: u32, workers: Workers) -> (Eng
     let shared = Arc::new(Shared::default());
     let nodes = (0..MAX_NODES)
         .map(|_| {
-            NodeState { events: input_events(), left: vec![0.0; max_frames as usize], right: vec![0.0; max_frames as usize], ptrs: [std::ptr::null_mut(); 2], gain: 1.0, pan: 0.0, audible: true, direct: true, host: None, channel: 0, midi: false, applied: None, main_applied: None, sends: [0.0; MAX_SENDS], send_applied: [None; MAX_SENDS], ran: false }
+            NodeState { events: input_events(), left: vec![0.0; max_frames as usize], right: vec![0.0; max_frames as usize], ptrs: [std::ptr::null_mut(); 2], gain: 1.0, pan: 0.0, audible: true, direct: true, host: None, channel: 0, midi: false, applied: None, main_applied: None, sends: [0.0; MAX_SENDS], send_applied: [None; MAX_SENDS], voice: None, ran: false }
         })
         .collect();
     let buses = (0..MAX_BUSES).map(|_| BusState { left: vec![0.0; max_frames as usize], right: vec![0.0; max_frames as usize], gain: 1.0, pan: 0.0, audible: true, applied: None }).collect();
@@ -528,6 +538,10 @@ pub fn with_workers(sample_rate: f64, max_frames: u32, workers: Workers) -> (Eng
         fx_auto: FxAuto { effects: Vec::with_capacity(MAX_NODES * 4), queue: Vec::with_capacity(EVENTS_PER_NODE) },
         clock: 0,
         live: Vec::with_capacity(MAX_LIVE),
+        mics: std::array::from_fn(|_| vec![0.0; max_frames as usize]),
+        room_in: vec![0.0; max_frames as usize],
+        reverb: Box::default(),
+        room_level: 1.0,
     };
     (EngineHandle { commands: ctx, retired: rrx, shared, sample_rate, max_frames }, engine)
 }
@@ -642,6 +656,7 @@ impl Engine {
                     self.playing = false;
                     self.counting = None;
                     self.release_all(0);
+                    // (The room fades out: see `render`.)
                 }
                 Command::Metronome { on, count_in } => {
                     self.metronome = on;
@@ -649,6 +664,7 @@ impl Engine {
                 }
                 Command::Seek(s) => {
                     self.release_all(0);
+                    self.clear_room();
                     self.pos = s.max(0);
                     self.reset_cursor();
                     self.chase();
@@ -1111,6 +1127,17 @@ impl Engine {
         t
     }
 
+    /// The room silent again: its players' delay lines and its
+    /// reverberation (Stop and a jump stop the sound at once).
+    fn clear_room(&mut self) {
+        self.reverb.clear();
+        for n in self.nodes.iter_mut() {
+            if let Some(v) = n.voice.as_mut() {
+                v.clear();
+            }
+        }
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32], frames: usize, at: i64) {
         let Some(snap) = self.snap.take() else { return };
         let transport = self.transport(at);
@@ -1119,6 +1146,10 @@ impl Engine {
             b.left[..frames].fill(0.0);
             b.right[..frames].fill(0.0);
         }
+        for m in self.mics.iter_mut() {
+            m[..frames].fill(0.0);
+        }
+        self.room_in[..frames].fill(0.0);
         // Instruments in parallel, each into its own buffers.
         let count = snap.nodes.len().min(MAX_NODES);
         let jobs = NodeJobs {
@@ -1139,6 +1170,15 @@ impl Engine {
             let ns = &mut self.nodes[i];
             if !ns.ran {
                 continue;
+            }
+            // In the room: the player is also heard at the tree's
+            // microphones, as loud as it plays (its fader is its own, direct
+            // microphone's); muted or soloed away, not at all. (Its delay
+            // line is made the first time it is placed.)
+            if let (Some(p), Some(_)) = (&node.room, &snap.room) {
+                let g = if ns.audible { 1.0 } else { 0.0 };
+                let voice = ns.voice.get_or_insert_with(Default::default);
+                voice.process(p, g, &ns.left[..frames], &ns.right[..frames], &mut self.mics, &mut self.room_in[..frames]);
             }
             // Equal-power pan; silent when muted (or another track soloed).
             let (gl, gr) = pan_gains(ns.gain, ns.pan, ns.audible);
@@ -1177,6 +1217,25 @@ impl Engine {
                     mix_into(&mut bs.left[..frames], &ns.left[..frames], from * l0, level * gl);
                     mix_into(&mut bs.right[..frames], &ns.right[..frames], from * r0, level * gr);
                 }
+            }
+        }
+        // The room: its reverberation, then each microphone into its bus
+        // (both sides: the bus's pan places it).
+        if let Some((space, mics)) = &snap.room {
+            self.reverb.set(*space, self.sample_rate);
+            self.reverb.process(&self.room_in[..frames], &mut self.mics);
+            let from = self.room_level;
+            let to = if self.playing || self.counting.is_some() { 1.0 } else { (from - frames as f32 / (0.05 * self.sample_rate as f32)).max(0.0) };
+            self.room_level = to;
+            for (k, &bus) in mics.iter().enumerate() {
+                if (bus as usize) < nb {
+                    let bs = &mut self.buses[bus as usize];
+                    mix_into(&mut bs.left[..frames], &self.mics[k][..frames], from, to);
+                    mix_into(&mut bs.right[..frames], &self.mics[k][..frames], from, to);
+                }
+            }
+            if from > 0.0 && to == 0.0 {
+                self.clear_room();
             }
         }
         // Buses in the plan's order: each into a later bus, or the master.

@@ -202,6 +202,36 @@ impl App {
         }
     }
 
+    /// The Room tab's controls and its floor plan.
+    pub(crate) fn room(&mut self, msg: RoomMsg) {
+        let ed = &mut self.editor;
+        match msg {
+            RoomMsg::Kind(k) => ed.set_room(k),
+            RoomMsg::Width(v) => ed.edit_room("Room width", |r| r.width = v),
+            RoomMsg::Depth(v) => ed.edit_room("Room depth", |r| r.depth = v),
+            RoomMsg::Height(v) => ed.edit_room("Room height", |r| r.height = v),
+            RoomMsg::Reverb(v) => ed.edit_room("Reverberation time", |r| r.reverb_time = v),
+            RoomMsg::Bright(v) => ed.edit_room("Brightness", |r| r.brightness = v),
+            RoomMsg::TreeWidth(v) => ed.edit_room("Tree width", |r| r.tree_width = v),
+            RoomMsg::Released => ed.end_gesture(),
+            RoomMsg::ResetSeats => {
+                ed.end_gesture();
+                ed.edit_room("Seat everyone again", |r| r.seats.clear());
+            }
+            RoomMsg::Plan(crate::room_view::RoomEvent::Seat { track, x, y }) => {
+                ed.end_gesture();
+                ed.seat(track, x, y);
+                ed.end_gesture();
+            }
+            RoomMsg::Plan(crate::room_view::RoomEvent::Tree { x, y }) => {
+                ed.end_gesture();
+                ed.edit_room("Move the tree", |r| r.tree = (x, y));
+                ed.end_gesture();
+            }
+        }
+        self.sync();
+    }
+
     /// How far right and down the keypad may go: whole across the score's
     /// area, and its title bar always in it (to drag it back by).
     pub(crate) fn keypad_room(&self) -> (f32, f32) {
@@ -431,6 +461,10 @@ impl App {
             }
             Action::ShowExplore => {
                 self.tab = Tab::Explore;
+                ed.set_input_mode(false);
+            }
+            Action::ShowRoom => {
+                self.tab = Tab::Room;
                 ed.set_input_mode(false);
             }
             Action::AddMotif => match ed.motif_from_selection() {

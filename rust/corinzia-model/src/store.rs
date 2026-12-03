@@ -387,6 +387,21 @@ fn load_mixer(m: &Value, p: &mut Project) {
         }
         t.clips = tv["clips"].as_array().into_iter().flatten().filter_map(clip_from).collect();
     }
+    p.room = m["room"].as_object().map(|r| {
+        let f = |k: &str, d: f64| r.get(k).and_then(|v| v.as_f64()).unwrap_or(d);
+        Room {
+            on: r.get("on").and_then(|v| v.as_bool()).unwrap_or(true),
+            width: f("width", 20.0),
+            depth: f("depth", 26.0),
+            height: f("height", 10.0),
+            reverb_time: f("rt", 1.4),
+            brightness: f("bright", 0.5),
+            tree: (f("tree_x", 10.0), f("tree_y", 4.0)),
+            tree_width: f("tree_w", 2.0),
+            mics: std::array::from_fn(|i| r.get("mics").and_then(|m| m.get(i)).and_then(|v| v.as_u64()).unwrap_or(0)),
+            seats: r.get("seats").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|s| Some(Seat { track: s["t"].as_u64()?, x: s["x"].as_f64()?, y: s["y"].as_f64()? })).collect(),
+        }
+    });
     p.buses = m["buses"]
         .as_array()
         .into_iter()
@@ -955,6 +970,7 @@ fn mixer_json(project: &Project) -> Value {
         .collect();
     json!({
         "tracks": tracks,
+        "room": project.room.as_ref().map(|r| json!({"on": r.on, "width": r.width, "depth": r.depth, "height": r.height, "rt": r.reverb_time, "bright": r.brightness, "tree_x": r.tree.0, "tree_y": r.tree.1, "tree_w": r.tree_width, "mics": r.mics, "seats": r.seats.iter().map(|s| json!({"t": s.track, "x": s.x, "y": s.y})).collect::<Vec<_>>()})),
         "buses": project.buses.iter().map(|b| json!({"id": b.id, "name": b.name, "inserts": b.inserts, "db": b.gain_db, "pan": b.pan, "mute": b.mute, "solo": b.solo, "out": b.output})).collect::<Vec<_>>(),
         "master": {"inserts": project.master.inserts, "db": project.master.gain_db},
     })
