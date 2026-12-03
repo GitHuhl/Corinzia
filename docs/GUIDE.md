@@ -54,7 +54,15 @@ Outside note input the same keys edit the selection: 1–7 and `.` change
 the selected notes' durations (longer music overwrites what follows;
 shorter leaves rests), A–G change the pitch, `-` `=` `0` set flat, sharp or
 natural, Alt+←/→ move notes by the rhythmic grid chosen in the status
-bar (Alt+[ / Alt+] change it). Shift+M "pickup 1/4" adds an upbeat bar.
+bar (Alt+[ / Alt+] change it).
+
+**The grid.** On **Auto** (the default) everything follows the note's
+own value: a click in note input places a sixteenth on any sixteenth, a
+quarter on any beat; Alt+←/→ moves a selected sixteenth by a sixteenth
+(a dotted note by its undotted value, a triplet's note by its length).
+Choose a fixed grid (1/4, 1/8, 1/16, 1/32, 1/8T) to override that, say to
+place a quarter on an eighth's offset or move a sixteenth by a
+thirty-second. Shift+M "pickup 1/4" adds an upbeat bar.
 
 **Chords.** Write the bottom note, then add the others in any of these
 ways (each adds to the note just entered, or, outside note input, to the

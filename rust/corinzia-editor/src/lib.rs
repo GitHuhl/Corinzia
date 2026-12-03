@@ -66,7 +66,9 @@ const UNDO_LIMIT: usize = 500;
 pub const MASTER: Id = corinzia_model::MASTER;
 
 /// Rhythmic grid choices (whole-note fractions) and their labels.
-pub const GRIDS: [(i64, i64, &str); 5] = [(1, 4, "1/4"), (1, 8, "1/8"), (1, 16, "1/16"), (1, 32, "1/32"), (1, 12, "1/8T")];
+/// The rhythmic grids: Auto (the note's own value: see
+/// `Editor::grid_value`), then fixed ones that override it.
+pub const GRIDS: [(i64, i64, &str); 6] = [(0, 1, "Auto"), (1, 4, "1/4"), (1, 8, "1/8"), (1, 16, "1/16"), (1, 32, "1/32"), (1, 12, "1/8T")];
 
 pub struct Editor {
     pub project: Project,
@@ -87,8 +89,9 @@ pub struct Editor {
     /// The score shows written pitches: letters typed are written pitches
     /// of the caret staff's instrument.
     pub transposed: bool,
-    /// The rhythmic grid: Alt+arrows move music by it and the caret steps
-    /// by it (an index into `GRIDS`).
+    /// The rhythmic grid: Alt+arrows move music by it, the caret steps by
+    /// it, a click in note input places on it (an index into `GRIDS`; 0,
+    /// Auto, follows the note).
     pub grid: usize,
     /// Tuplet input (actual, normal): notes entered go into a tuplet, a new
     /// one starting whenever the caret is outside one.
@@ -356,7 +359,7 @@ impl Editor {
             range: None,
             range_anchor: None,
             transposed: false,
-            grid: 1,
+            grid: 0,
             tuplet_input: None,
             grace_input: None,
             clip: None,
