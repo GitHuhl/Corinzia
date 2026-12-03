@@ -195,7 +195,8 @@ impl Editor {
                 .unwrap_or(Pitch { step: 6, alter: 0, octave: 4 })
                 .transposed(by);
             let p = edit::nearest_pitch(step.rem_euclid(7), alter, fifths, reference).transposed(by.inverse());
-            let base = 1u8 << (spec.base as u8).clamp(3, 6);
+            // (Grace notes are eighths or shorter.)
+            let base = if (spec.base as u8) > 6 { 8 } else { 1u8 << (spec.base as u8).clamp(3, 6) };
             let Some(r) = edit::add_grace(&evs, caret, &[p], base, slash, ids) else { return false };
             set_events(m, lane, vi, &r);
             focus = r.focus;

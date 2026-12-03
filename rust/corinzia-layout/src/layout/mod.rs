@@ -255,13 +255,16 @@ struct Note {
 impl Note {
     fn head_glyph(&self) -> Glyph {
         match self.value.base {
-            0 | 1 => Glyph::NoteheadWhole,
+            // A longa: a square breve with a stem (as modern editions).
+            -1 => Glyph::NoteheadDoubleWholeSquare,
+            0 => Glyph::NoteheadDoubleWhole,
+            1 => Glyph::NoteheadWhole,
             2 => Glyph::NoteheadHalf,
             _ => Glyph::NoteheadBlack,
         }
     }
     fn has_stem(&self) -> bool {
-        !self.rest && self.value.base >= 2
+        !self.rest && (self.value.base >= 2 || self.value.base == -1)
     }
     fn beams(&self) -> u32 {
         match self.value.base {

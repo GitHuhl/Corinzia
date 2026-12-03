@@ -826,3 +826,16 @@ fn voices_swap_over_a_passage() {
     let quiet = remove_rests(&v2, Frac::ZERO, Frac::int(1)).unwrap();
     assert_eq!(quiet.len(), 1);
 }
+
+#[test]
+fn breves_and_longas_are_two_and_four_whole_notes() {
+    use corinzia_edit::{BaseDuration, DurationSpec};
+    assert_eq!(DurationSpec { base: BaseDuration::Breve, dots: 0 }.value(), Frac::int(2));
+    assert_eq!(DurationSpec { base: BaseDuration::Longa, dots: 0 }.value(), Frac::int(4));
+    assert_eq!(DurationSpec { base: BaseDuration::Breve, dots: 1 }.value(), Frac::int(3));
+    assert_eq!(DurationSpec { base: BaseDuration::Whole, dots: 0 }.value(), Frac::int(1));
+    // In the order of their numbers.
+    for (i, b) in BaseDuration::ALL.iter().enumerate() {
+        assert_eq!(*b as usize, i);
+    }
+}

@@ -55,13 +55,20 @@ fn parse_pitch(tok: &str) -> Option<(Pitch, &str)> {
 }
 
 fn parse_duration(s: &str) -> Option<(Frac, &str)> {
-    let digits: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if digits.is_empty() {
-        return None;
-    }
-    let base: i64 = digits.parse().ok()?;
-    let mut rest = &s[digits.len()..];
-    let mut d = Frac::new(1, base);
+    // LilyPond's longer values: \breve (two whole notes), \longa (four)
+    // (written † and ‡ once read: see `voice_and_slurs`).
+    let (mut d, mut rest) = if let Some(r) = s.strip_prefix('†') {
+        (Frac::int(2), r)
+    } else if let Some(r) = s.strip_prefix('‡') {
+        (Frac::int(4), r)
+    } else {
+        let digits: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.is_empty() {
+            return None;
+        }
+        let base: i64 = digits.parse().ok()?;
+        (Frac::new(1, base), &s[digits.len()..])
+    };
     let mut add = d;
     while let Some(r) = rest.strip_prefix('.') {
         add = add * Frac::new(1, 2);
@@ -91,6 +98,8 @@ pub fn voice_and_slurs(text: &str, index: u8, next_id: &mut u64) -> (Voice, Vec<
     // `>` closes a chord, except in the accent `->`.
     let mut spaced = String::with_capacity(text.len() * 2);
     let mut prev = ' ';
+    // \breve and \longa are durations, not marks: kept with their note.
+    let text = text.replace("\\breve", "†").replace("\\longa", "‡");
     for c in text.chars() {
         match c {
             '\\' => spaced.push_str(" \\"),

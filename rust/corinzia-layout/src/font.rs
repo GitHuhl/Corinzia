@@ -132,11 +132,11 @@ impl MusicFont {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[allow(missing_docs)]
 pub enum Glyph {
-    NoteheadBlack, NoteheadHalf, NoteheadWhole,
+    NoteheadBlack, NoteheadHalf, NoteheadWhole, NoteheadDoubleWhole, NoteheadDoubleWholeSquare,
     GClef, FClef, CClef, GClef8vb, FClef8vb, PercussionClef, TabClef6, TabClef4,
     GClef8va, GClef15ma, GClef15mb, FClef8va, FClef15mb,
     Flat, Natural, Sharp, DoubleSharp, DoubleFlat,
-    RestWhole, RestHalf, RestQuarter, Rest8th, Rest16th, Rest32nd, Rest64th,
+    RestLonga, RestDoubleWhole, RestWhole, RestHalf, RestQuarter, Rest8th, Rest16th, Rest32nd, Rest64th,
     Flag8thUp, Flag8thDown, Flag16thUp, Flag16thDown, Flag32ndUp, Flag32ndDown, Flag64thUp, Flag64thDown,
     Dot,
     TimeSigDigit(u8), TimeSigCommon, TimeSigCut,
@@ -162,6 +162,8 @@ impl Glyph {
             NoteheadBlack => ("noteheadBlack", 0xE0A4),
             NoteheadHalf => ("noteheadHalf", 0xE0A3),
             NoteheadWhole => ("noteheadWhole", 0xE0A2),
+            NoteheadDoubleWhole => ("noteheadDoubleWhole", 0xE0A0),
+            NoteheadDoubleWholeSquare => ("noteheadDoubleWholeSquare", 0xE0A1),
             GClef => ("gClef", 0xE050),
             FClef => ("fClef", 0xE062),
             CClef => ("cClef", 0xE05C),
@@ -180,6 +182,8 @@ impl Glyph {
             Sharp => ("accidentalSharp", 0xE262),
             DoubleSharp => ("accidentalDoubleSharp", 0xE263),
             DoubleFlat => ("accidentalDoubleFlat", 0xE264),
+            RestLonga => ("restLonga", 0xE4E1),
+            RestDoubleWhole => ("restDoubleWhole", 0xE4E2),
             RestWhole => ("restWhole", 0xE4E3),
             RestHalf => ("restHalf", 0xE4E4),
             RestQuarter => ("restQuarter", 0xE4E5),
@@ -293,8 +297,8 @@ impl Glyph {
     pub fn all() -> Vec<Glyph> {
         use Glyph::*;
         let mut v = vec![
-            NoteheadBlack, NoteheadHalf, NoteheadWhole, GClef, FClef, CClef, GClef8vb, FClef8vb, GClef8va, GClef15ma, GClef15mb, FClef8va, FClef15mb, PercussionClef, TabClef6, TabClef4, Flat, Natural,
-            Sharp, DoubleSharp, DoubleFlat, RestWhole, RestHalf, RestQuarter, Rest8th, Rest16th, Rest32nd, Rest64th, Flag8thUp,
+            NoteheadBlack, NoteheadHalf, NoteheadWhole, NoteheadDoubleWhole, NoteheadDoubleWholeSquare, GClef, FClef, CClef, GClef8vb, FClef8vb, GClef8va, GClef15ma, GClef15mb, FClef8va, FClef15mb, PercussionClef, TabClef6, TabClef4, Flat, Natural,
+            Sharp, DoubleSharp, DoubleFlat, RestLonga, RestDoubleWhole, RestWhole, RestHalf, RestQuarter, Rest8th, Rest16th, Rest32nd, Rest64th, Flag8thUp,
             Flag8thDown, Flag16thUp, Flag16thDown, Flag32ndUp, Flag32ndDown, Flag64thUp, Flag64thDown, Dot, TimeSigCommon,
             TimeSigCut, AccentAbove, AccentBelow, StaccatoAbove, StaccatoBelow, TenutoAbove, TenutoBelow, StaccatissimoAbove,
             StaccatissimoBelow, MarcatoAbove, MarcatoBelow, FermataAbove, FermataBelow, DynamicP, DynamicM, DynamicF, DynamicR, DynamicS, DynamicZ, DynamicN, Trill, WiggleTrill,

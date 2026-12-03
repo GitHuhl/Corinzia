@@ -501,7 +501,7 @@ impl App {
             Action::Note { step, chord } => ed.enter_note(step, chord),
             Action::Rest => ed.enter_rest(),
             Action::Duration(d) => {
-                ed.spec.base = corinzia_edit::BaseDuration::ALL[d.min(6) as usize];
+                ed.spec.base = corinzia_edit::BaseDuration::ALL[(d as usize).min(corinzia_edit::BaseDuration::ALL.len() - 1)];
                 // Outside note input the selected music takes the duration.
                 if !ed.input_mode {
                     ed.set_selection_duration();

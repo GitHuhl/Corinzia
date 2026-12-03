@@ -212,7 +212,10 @@ impl<'a> Engraver<'a> {
             if n.rest {
                 let g = rest_glyph(n.value.base);
                 let poly = self.notes.iter().any(|o| o.part == n.part && o.measure == n.measure && o.voice != n.voice && !o.whole_bar);
-                let mut y = if n.value.base <= 1 { top + 1.0 } else { top + 2.0 };
+                // A whole rest hangs from the fourth line; the others sit
+                // on the middle line (a breve's up to the fourth, a
+                // longa's from the second to the fourth).
+                let mut y = if n.value.base == 1 { top + 1.0 } else { top + 2.0 };
                 if poly {
                     let up = n.voice % 2 == 1;
                     y += if up { -2.0 } else { 2.0 };
@@ -242,7 +245,7 @@ impl<'a> Engraver<'a> {
                         // up by the rest, in whole spaces.
                         let og = rest_glyph(o.value.base);
                         let ob = self.font.bbox(og);
-                        let oy = (if o.value.base <= 1 { top + 1.0 } else { top + 2.0 }) + if up { 2.0 } else { -2.0 };
+                        let oy = (if o.value.base == 1 { top + 1.0 } else { top + 2.0 }) + if up { 2.0 } else { -2.0 };
                         let (up_bottom, down_top) = if up { (r_bottom, oy - ob.ne.1) } else { (oy - ob.sw.1, r_top) };
                         let mut diff = up_bottom - down_top;
                         if diff > 0.0 {
@@ -323,7 +326,12 @@ impl<'a> Engraver<'a> {
             }
             let (lo, hi) = (n.heads[0].pos, n.heads[n.heads.len() - 1].pos);
             let mid = top + 2.0;
-            let (stem_x, from, mut to) = if n.stem_up {
+            let (stem_x, from, mut to) = if n.value.base == -1 {
+                // A longa: its stem at the square head's right edge, up or
+                // down (as modern editions print it).
+                let x = n.x + self.width(hg) * s - st / 2.0;
+                if n.stem_up { (x, self.y(n.part, lo), self.y(n.part, hi) - 3.5 * s) } else { (x, self.y(n.part, hi), self.y(n.part, lo) + 3.5 * s) }
+            } else if n.stem_up {
                 let a = self.font.anchor(Glyph::NoteheadBlack, "stemUpSE").unwrap_or((HEAD_W, 0.168));
                 (n.x + a.0 * s - st / 2.0, self.y(n.part, lo) - a.1 * s, self.y(n.part, hi) - 3.5 * s)
             } else {
@@ -668,6 +676,7 @@ impl Engraver<'_> {
         let mut merge = !ups.is_empty() && !dps.is_empty() && ups[0] >= dps[0] && last(&ups) >= last(&dps);
         // (Duration logs: whole 0, half 1, quarter 2…)
         let log = |n: &Note| match n.value.base {
+            -1 => -2,
             0 => -1,
             b => (b as f32).log2().round() as i32,
         };

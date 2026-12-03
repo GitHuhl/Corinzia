@@ -14,9 +14,15 @@ pub enum BaseDuration {
     Sixteenth,
     ThirtySecond,
     SixtyFourth,
+    /// The double whole note.
+    Breve,
+    /// Two breves.
+    Longa,
 }
 impl BaseDuration {
-    pub const ALL: [BaseDuration; 7] = [
+    /// In the order of their numbers (Whole 0 … SixtyFourth 6, then the
+    /// longer ones: Breve 7, Longa 8).
+    pub const ALL: [BaseDuration; 9] = [
         BaseDuration::Whole,
         BaseDuration::Half,
         BaseDuration::Quarter,
@@ -24,7 +30,18 @@ impl BaseDuration {
         BaseDuration::Sixteenth,
         BaseDuration::ThirtySecond,
         BaseDuration::SixtyFourth,
+        BaseDuration::Breve,
+        BaseDuration::Longa,
     ];
+
+    /// Its length in whole notes.
+    pub fn length(self) -> Frac {
+        match self {
+            BaseDuration::Breve => Frac::int(2),
+            BaseDuration::Longa => Frac::int(4),
+            b => Frac::new(1, 1 << (b as i64)),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +56,7 @@ impl Default for DurationSpec {
 }
 impl DurationSpec {
     pub fn value(&self) -> Frac {
-        let mut v = Frac::new(1, 1 << (self.base as i64));
+        let mut v = self.base.length();
         let mut add = v;
         for _ in 0..self.dots {
             add = add * Frac::new(1, 2);
@@ -49,7 +66,7 @@ impl DurationSpec {
     }
     /// The undotted, non-tuplet value: the grid for mouse input.
     pub fn grid(&self) -> Frac {
-        Frac::new(1, 1 << (self.base as i64))
+        self.base.length()
     }
 }
 
