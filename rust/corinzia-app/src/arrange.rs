@@ -757,7 +757,11 @@ impl canvas::Program<ArrangeEvent> for ArrangeView<'_> {
                 // Shift, or a sideways swipe) scrolls along time,
                 // Ctrl+Alt+wheel up and down the tracks.
                 let p = pos?;
-                let ev = if mods.control() && mods.alt() {
+                // Over the track headers (the column on the left): up and
+                // down the tracks.
+                let ev = if p.x < self.header && !mods.control() {
+                    ArrangeEvent::ScrollY(-(dy + dx))
+                } else if mods.control() && mods.alt() {
                     ArrangeEvent::ScrollY(-dy)
                 } else if mods.control() {
                     ArrangeEvent::LaneHeight((self.lane_height * (1.0 + dy / 400.0)).clamp(LANE_HEIGHTS.0, LANE_HEIGHTS.1))

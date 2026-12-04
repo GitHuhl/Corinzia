@@ -434,6 +434,9 @@ pub struct Plugin {
     backend: Backend,
     active: AtomicBool,
     processing: AtomicBool,
+    /// An effect switched out: the audio passes by it untouched (set from
+    /// the main thread at once, no new plan: playback goes on).
+    pub bypassed: AtomicBool,
     /// The note dialect the host sends: CLAP notes, or MIDI.
     pub midi_dialect: bool,
     pub output_channels: u32,
@@ -481,7 +484,7 @@ impl Plugin {
             let inst = m.create(id, &info.name, owner)?;
             let output_channels = inst.output_channels();
             let input_channels = inst.input_channels();
-            return Ok(Plugin { info, backend: Backend::Vst3(Box::new(inst)), active: AtomicBool::new(false), processing: AtomicBool::new(false), midi_dialect: false, output_channels, input_channels, owner, editor: Mutex::new(None), pending: Mutex::new(Vec::with_capacity(64)), _lib: lib.clone() });
+            return Ok(Plugin { info, backend: Backend::Vst3(Box::new(inst)), active: AtomicBool::new(false), processing: AtomicBool::new(false), bypassed: AtomicBool::new(false), midi_dialect: false, output_channels, input_channels, owner, editor: Mutex::new(None), pending: Mutex::new(Vec::with_capacity(64)), _lib: lib.clone() });
         }
         let f = lib.factory().ok_or("no plugin factory")?;
         let mut host = Box::new(HostData {
@@ -528,6 +531,7 @@ impl Plugin {
                 info,
                 backend: Backend::Clap(Clap { plugin: p, host }),
                 active: AtomicBool::new(false),
+                bypassed: AtomicBool::new(false),
                 processing: AtomicBool::new(false),
                 midi_dialect: false,
                 output_channels: 2,

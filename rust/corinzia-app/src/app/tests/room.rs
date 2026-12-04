@@ -241,3 +241,18 @@ fn hairpins_are_typed_as_they_look() {
     let spans: u16 = evs.iter().filter(|e| e.start >= notes[4].start && e.start < notes[7].end()).fold(0, |s, e| s | e.spans);
     assert!(spans & span::CRESC_START != 0 && spans & span::DIM_START != 0, "a crescendo, then a diminuendo");
 }
+
+/// A dynamic dropped on another staff stays where it was.
+#[test]
+fn a_dynamic_stays_on_its_staff() {
+    use corinzia_score::score::ids;
+    let mut a = App::new(crate::demo::demo(1).unwrap().0, None, View::Page, String::new());
+    a.sync();
+    let first = a.editor.project.movements[0].lanes[0].voices[0].events.iter().find(|e| !e.heads.is_empty()).unwrap().clone();
+    let other = a.editor.project.movements[0].lanes[1].voices[0].events.iter().find(|e| !e.heads.is_empty() && e.start > first.start).unwrap().clone();
+    let at = score_view::StaffPoint { page: 0, part: 1, quarter: quarters(other.start), step_below_top: 4 };
+    let _ = a.update(Message::Canvas(ViewEvent::MarkDrop { id: ids::dynamic(first.id), at }));
+    let ev = |a: &App, li: usize, id| a.editor.project.movements[0].lanes[li].voices[0].events.iter().find(|e| e.id == id).unwrap().dynamic;
+    assert_eq!((ev(&a, 0, first.id), ev(&a, 1, other.id)), (first.dynamic, other.dynamic));
+    assert_eq!(a.editor.status, "A dynamic stays on its staff");
+}

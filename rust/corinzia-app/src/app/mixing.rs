@@ -22,6 +22,7 @@ impl App {
     pub(crate) fn mix_msg(&mut self, m: mix::MixMsg) {
         use mix::MixMsg::*;
         match m {
+            Wheel(_) => {} // (in `update`: it scrolls the strips)
             SplitSide(..) | Select(..) | Editor(..) | AddBus | AddAudioTrack | RemoveTrack(..) | RemoveBus(..) | Output(..) | BusOutput(..) | ToggleSend(..) | SendPre(..) | Color(..) | Folder(..) | Assign(..) | Rescan | Share(..) | AddAudio(..) => self.mix_strips(m),
             Gain(..) | Pan(..) | Mute(..) | Solo(..) | SendLevel(..) | Released => self.mix_levels(m),
             AddEffect(..) | SelectEffect(..) | EffectEditor(..) | RemoveEffect(..) | MoveEffect(..) | Bypass(..) | Param(..) => self.mix_effects(m),

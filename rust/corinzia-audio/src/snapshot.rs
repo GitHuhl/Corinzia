@@ -340,10 +340,13 @@ pub fn send_mix(project: &Project) -> Vec<(Id, usize, f32)> {
 /// What the plan's shape depends on (inserts, routing, bypass): a change
 /// needs a new plan, level changes do not.
 pub fn routing(project: &Project) -> String {
-    let fx = |ids: &[Id]| ids.iter().map(|n| format!("{n}{}", if project.node(*n).is_some_and(|x| x.bypassed) { "b" } else { "" })).collect::<Vec<_>>().join(",");
+    // (Not effects' bypass: that switches them live, see `Plugin::bypassed`.
+    // An instrument's does: it falls back to the built-in instruments.)
+    let fx = |ids: &[Id]| ids.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(",");
     let mut s = String::new();
     for t in &project.tracks {
-        s += &format!("t{}[{}]>{:?}{:?}p{:?}{:?};", t.id, fx(&t.inserts), t.output_bus, t.sends.iter().map(|x| (x.bus, x.pre)).collect::<Vec<_>>(), t.program, t.bank);
+        let instrument_bypassed = t.instrument_node.and_then(|n| project.node(n)).map(|n| n.bypassed);
+        s += &format!("t{}[{}]>{:?}{:?}p{:?}{:?}i{:?};", t.id, fx(&t.inserts), t.output_bus, t.sends.iter().map(|x| (x.bus, x.pre)).collect::<Vec<_>>(), t.program, t.bank, instrument_bypassed);
     }
     for b in &project.buses {
         s += &format!("b{}[{}]>{:?};", b.id, fx(&b.inserts), b.output);

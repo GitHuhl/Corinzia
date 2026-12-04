@@ -391,7 +391,8 @@ fn mix_into(dst: &mut [f32], src: &[f32], from: f32, to: f32) {
 /// Audio thread; the buffers hold at least `frames` samples.
 #[allow(clippy::too_many_arguments)]
 unsafe fn run_effect(plugin: &Arc<crate::host::Plugin>, left: &mut [f32], right: &mut [f32], tmp: &mut [Vec<f32>; 2], frames: usize, steady: i64, transport: &clap_event_transport, fx: &mut InputEvents, out_events: &clap_output_events, auto: &FxAuto) {
-    if !plugin.rt_start() {
+    // Switched out: the audio passes by untouched.
+    if plugin.bypassed.load(std::sync::atomic::Ordering::Relaxed) || !plugin.rt_start() {
         return;
     }
     fx.events.clear();
@@ -1198,8 +1199,9 @@ impl Engine {
             };
             mix_into(dl, &ns.left[..frames], ml0, ml);
             mix_into(dr, &ns.right[..frames], mr0, mr);
-            // Its level after the fader and pan (as heard, solo aside).
-            self.shared.note_peak(Meter::Node(i), peak(&ns.left[..frames]) * l0.max(gl), peak(&ns.right[..frames]) * r0.max(gr));
+            // What leaves its channel: after the fader and pan, and nothing
+            // while solo (or mute) keeps its own output silent.
+            self.shared.note_peak(Meter::Node(i), peak(&ns.left[..frames]) * ml0.max(ml), peak(&ns.right[..frames]) * mr0.max(mr));
             for (k, &(bus, _, pre)) in node.sends.iter().enumerate().take(MAX_SENDS) {
                 if (bus as usize) >= nb {
                     continue;

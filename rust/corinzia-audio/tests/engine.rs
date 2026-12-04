@@ -1181,3 +1181,45 @@ fn a_room_is_heard_through_its_microphones() {
     let (d, _) = render_stereo(&dry, 4 * beat);
     assert!((rms(&l[..beat]) - rms(&d[..beat])).abs() < 1e-4 * rms(&d[..beat]).max(1e-3));
 }
+
+/// A track whose own output solo silences shows no level on its meter
+/// (here: a tree microphone soloed, the track heard only in the room).
+#[test]
+fn a_meter_shows_what_leaves_its_channel() {
+    use corinzia_audio::engine::Meter;
+    let mut p = project();
+    let mut room = Room::of_kind(1);
+    for (k, (name, pan)) in [("Tree L", -1.0), ("Tree C", 0.0), ("Tree R", 1.0)].into_iter().enumerate() {
+        let id = 900 + k as Id;
+        p.buses.push(Bus { id, name: name.into(), inserts: vec![], gain_db: 0.0, pan, mute: false, solo: k == 0, output: None });
+        room.mics[k] = id;
+    }
+    p.room = Some(room);
+    let mut pool = PluginPool::new(SR, 256);
+    let (mut ui, mut eng) = engine::new(SR, 256);
+    ui.swap(snapshot::build_from_pool(&p, SR, 1, &[0], &mut pool));
+    ui.play();
+    let (l, _) = eng.render_offline(9600);
+    assert!(l.iter().any(|v| v.abs() > 1e-4), "heard through Tree L");
+    assert_eq!(ui.shared.take_peak(Meter::Node(0)), (0.0, 0.0), "its own output silent: its meter too");
+}
+
+/// Bypassing an effect switches it out live: no new plan (the music goes
+/// on); an instrument's bypass (the built-in sound instead) still needs one.
+#[test]
+fn an_effects_bypass_needs_no_new_plan() {
+    let mut p = project();
+    effect(&mut p, 500, "org.corinzia.gain", &[-6.0, 0.0]);
+    p.master.inserts = vec![500];
+    let before = snapshot::routing(&p);
+    p.nodes[0].bypassed = true;
+    assert_eq!(snapshot::routing(&p), before);
+    // In the pool: switched out at once.
+    let mut pool = PluginPool::new(SR, 256);
+    let _ = snapshot::build_from_pool(&p, SR, 1, &[0], &mut pool);
+    let fx = pool.effect(500).expect("still loaded").clone();
+    assert!(fx.bypassed.load(std::sync::atomic::Ordering::Relaxed));
+    p.nodes[0].bypassed = false;
+    pool.apply_bypass(&p);
+    assert!(!fx.bypassed.load(std::sync::atomic::Ordering::Relaxed));
+}

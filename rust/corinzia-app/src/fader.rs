@@ -66,6 +66,14 @@ pub struct State {
     fine: bool,
 }
 
+/// Whether the wheel over a fader or pan knob moves it (the preference
+/// `wheel_moves_faders`, set by the app); off, the wheel scrolls the mixer.
+pub static WHEEL_MOVES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn wheel_moves() -> bool {
+    WHEEL_MOVES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The gain fader of track `track`, at `db`.
 pub struct Fader {
     pub track: Id,
@@ -129,7 +137,8 @@ impl canvas::Program<MixMsg> for Fader {
                 state.drag.take()?;
                 Some(canvas::Action::publish(MixMsg::Released).and_capture())
             }
-            Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
+            // (The wheel scrolls the mixer unless the preference says so.)
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if wheel_moves() => {
                 cursor.position_in(bounds)?;
                 let lines = match delta {
                     mouse::ScrollDelta::Lines { y, .. } => *y,
@@ -232,7 +241,7 @@ impl canvas::Program<MixMsg> for PanKnob {
                 state.drag.take()?;
                 Some(canvas::Action::publish(MixMsg::Released).and_capture())
             }
-            Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if wheel_moves() => {
                 cursor.position_in(bounds)?;
                 let lines = match delta {
                     mouse::ScrollDelta::Lines { y, .. } => *y,
