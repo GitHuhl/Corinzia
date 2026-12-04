@@ -787,6 +787,8 @@ impl App {
         sel.extend(self.editor.selected_slur());
         sel.extend(self.editor.selected_hairpin().map(corinzia_score::score::ids::hairpin));
         sel.extend(self.editor.picked.iter().copied());
+        // A text box selected: its words in the selection's colour.
+        sel.extend(self.score.text_box);
         self.score.selected = sel;
         self.undo_tip = self.editor.undo_label().map(|l| format!("Undo {l} (Ctrl+Z)")).unwrap_or_else(|| "Nothing to undo".into());
         // (The score's and the arrange view's drawings are redone only when

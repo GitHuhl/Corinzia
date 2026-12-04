@@ -258,6 +258,51 @@ impl Editor {
         }
     }
 
+    /// A dynamic shape over the selected passage (or from the selected
+    /// note to the next): its first dynamic on the first note, its hairpins
+    /// across (two: split at the note nearest the middle), its last dynamic
+    /// on the last note (one note selected: on the note after it).
+    pub fn apply_dynamic_shape(&mut self, shape: edit::names::DynamicShape) -> Result<(), String> {
+        self.range_from_selected_note();
+        let Some(r) = self.range else { return Err("Select a note or a passage first".into()) };
+        // Where the passage's notes start (on its first staff, voice 1).
+        let starts: Vec<Frac> = self
+            .movement()
+            .and_then(|m| m.lanes.get(r.lane_from))
+            .and_then(|l| l.voices.iter().find(|v| v.index == 1))
+            .map(|v| v.events.iter().filter(|e| e.start >= r.from && e.start < r.to && !e.heads.is_empty()).map(|e| e.start).collect())
+            .unwrap_or_default();
+        let parts: Vec<(Frac, Frac)> = if shape.hairpins.len() == 2 {
+            let half = r.from + (r.to - r.from) * Frac::new(1, 2);
+            let mid = starts.iter().copied().filter(|s| *s > r.from).min_by_key(|s| if *s > half { *s - half } else { half - *s }).unwrap_or(half);
+            vec![(r.from, mid), (mid, r.to)]
+        } else {
+            vec![(r.from, r.to)]
+        };
+        for (&crescendo, &(from, to)) in shape.hairpins.iter().zip(&parts) {
+            self.set_range(Range { from, to, ..r });
+            self.add_hairpin(crescendo);
+        }
+        self.set_range(r);
+        if shape.start.is_some() {
+            self.set_dynamic(shape.start);
+        }
+        if let Some(end) = shape.end {
+            // On the last note of the passage on each staff.
+            self.edit_range_voices("Dynamic", |evs, index, _| {
+                if index != 1 {
+                    return None;
+                }
+                let first = evs.iter().find(|e| e.start >= r.from && e.start < r.to && !e.heads.is_empty())?;
+                let last = evs.iter().rfind(|e| e.start >= r.from && e.start < r.to && !e.heads.is_empty())?;
+                // One note (from it to the next): the next note takes it.
+                let at = if last.id == first.id { evs.iter().find(|e| e.start >= r.to && !e.heads.is_empty())? } else { last };
+                edit::modify_event(evs, at.id, |e, _| e.dynamic = Some(end))
+            });
+        }
+        Ok(())
+    }
+
     pub fn add_hairpin(&mut self, crescendo: bool) {
         self.add_hairpin_styled(crescendo, false);
     }

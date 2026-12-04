@@ -153,7 +153,12 @@ the output), automation playback and saving plugin settings.
   note, then Shift+click a note on another staff to take in every staff
   between them over those beats);
   copy/paste/repeat; articulations, ornaments, ties, hairpins and dynamics
-  (Shift+D types any of pppp…ffff, sf, sfz, fp, rfz…); slurs that nest,
+  (Shift+D types any of pppp…ffff, sf, sfz, fp, rfz…, and hairpins as
+  they look: "p<f" writes p, a crescendo and f over the selection, "f>p"
+  the reverse, "<" or ">" a hairpin alone, "<>" a swell; with one note
+  selected the closing dynamic goes on the next note); drag a dynamic or a
+  lyric to another note to move it there (onto one that has one, they
+  swap); slurs that nest,
   overlap and cross between voices and staves, placed and curved as
   LilyPond does it; click one and drag an end to another note (or
   Shift/Alt+←→), X flips it; tuplets of any ratio and grace notes; key,

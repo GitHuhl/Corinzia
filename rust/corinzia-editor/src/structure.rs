@@ -316,6 +316,10 @@ impl Editor {
                 self.add_hairpin_styled(crescendo, true);
                 return Ok(());
             }
+            // "p<f", "<>", "f>p": dynamics and the hairpins between them.
+            if let Some(shape) = edit::names::parse_dynamic_shape(&text) {
+                return self.apply_dynamic_shape(shape?);
+            }
             let mark = parse_dynamic(&text)?;
             if self.range.is_none() && self.selection.is_none() {
                 return Err("Select a note first".into());

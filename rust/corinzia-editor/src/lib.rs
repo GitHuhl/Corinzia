@@ -833,7 +833,7 @@ impl PopoverKind {
             PopoverKind::Tuplet => "3, 5, 6, 7, 2 (duplet), 5:4, 7:8",
             PopoverKind::MovementTitle => "II. Adagio",
             PopoverKind::Fingering => "1, 1 3 5 (a chord, bottom up), empty clears",
-            PopoverKind::Dynamic => "pp, mf, ff, sfz, fp, rfz…; empty clears",
+            PopoverKind::Dynamic => "pp, mf, sfz; p<f, f>p, <, >, <> (hairpins); empty clears",
             PopoverKind::Title => "Serenade",
             PopoverKind::Composer => "J. S. Bach",
             PopoverKind::Instrument => "Piccolo, Clarinet in A, Flute…; empty removes",

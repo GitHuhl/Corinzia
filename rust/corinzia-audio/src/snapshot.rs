@@ -295,6 +295,10 @@ fn solo(project: &Project) -> Heard {
     let out_chain = |t: &corinzia_model::Track| t.output_bus.map(|b| project.bus_chain(b)).unwrap_or_default();
     let send_chains = |t: &corinzia_model::Track| t.sends.iter().flat_map(|s| project.bus_chain(s.bus)).collect::<Vec<_>>();
     let meets = |chain: &[Id]| chain.iter().any(|b| soloed.contains(b));
+    // The room's microphones hear every instrument (as sends do): soloing
+    // a microphone's bus is hearing the ensemble through it.
+    let mics: Vec<Id> = project.room.as_ref().filter(|r| r.on).map(|r| r.mics.to_vec()).unwrap_or_default();
+    let in_room = |t: &corinzia_model::Track| !t.audio && mics.iter().any(|m| meets(&project.bus_chain(*m)));
     let tracks = project
         .tracks
         .iter()
@@ -303,7 +307,7 @@ fn solo(project: &Project) -> Heard {
                 return (t.id, !t.mute, true);
             }
             let direct = t.solo || meets(&out_chain(t));
-            let via_send = meets(&send_chains(t));
+            let via_send = meets(&send_chains(t)) || in_room(t);
             (t.id, !t.mute && (direct || via_send), direct)
         })
         .collect();
@@ -314,7 +318,7 @@ fn solo(project: &Project) -> Heard {
             if !any {
                 return (b.id, !b.mute);
             }
-            let fed_by_solo = project.tracks.iter().filter(|t| t.solo).any(|t| out_chain(t).contains(&b.id) || send_chains(t).contains(&b.id))
+            let fed_by_solo = project.tracks.iter().filter(|t| t.solo).any(|t| out_chain(t).contains(&b.id) || send_chains(t).contains(&b.id) || (!t.audio && mics.iter().any(|m| project.bus_chain(*m).contains(&b.id))))
                 || soloed.iter().any(|s| project.bus_chain(*s).contains(&b.id));
             (b.id, !b.mute && (meets(&project.bus_chain(b.id)) || fed_by_solo))
         })
