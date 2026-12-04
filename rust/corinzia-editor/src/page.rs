@@ -156,6 +156,66 @@ impl Editor {
         self.commit(before, kind.title());
     }
 
+    /// The note (an event with heads, any voice) on lane `lane` nearest
+    /// `quarter` (quarters into the movement): where a dragged mark drops.
+    pub fn note_near(&self, lane: usize, quarter: f64) -> Option<Id> {
+        let l = self.movement()?.lanes.get(lane)?;
+        let q = |f: Frac| f.num as f64 / f.den as f64 * 4.0;
+        l.voices.iter().flat_map(|v| v.events.iter()).filter(|e| !e.heads.is_empty()).min_by(|a, b| (q(a.start) - quarter).abs().total_cmp(&(q(b.start) - quarter).abs())).map(|e| e.id)
+    }
+
+    /// Moves a dynamic (`lyric`: none) or verse `verse`'s lyric (`Some(verse)`)
+    /// from note `from` to note `to` (in any voice or staff); what `to` had
+    /// there goes to `from` (they swap). Its id selected after.
+    pub fn move_mark(&mut self, from: Id, to: Id, lyric: Option<u8>) -> bool {
+        if from == to {
+            return false;
+        }
+        let (Some((a, _)), Some((b, _))) = (self.event_of(from), self.event_of(to)) else { return false };
+        let before = self.snapshot();
+        let m = &mut self.project.movements[self.movement];
+        // Take what each holds, then give it to the other.
+        let mut take = |loc: Locator, id: Id, put: Option<MarkValue>| -> Option<MarkValue> {
+            let evs = Arc::make_mut(&mut m.lanes[loc.lane].voices[loc.voice].events);
+            let e = evs.iter_mut().find(|e| e.id == id)?;
+            Some(match lyric {
+                None => {
+                    let old = MarkValue::Dynamic(e.dynamic);
+                    if let Some(MarkValue::Dynamic(d)) = put {
+                        e.dynamic = d;
+                    }
+                    old
+                }
+                Some(verse) => {
+                    let old = MarkValue::Lyric(e.lyrics.iter().position(|l| l.verse == verse).map(|i| e.lyrics.remove(i)));
+                    if let Some(MarkValue::Lyric(Some(l))) = put {
+                        e.lyrics.push(l);
+                        e.lyrics.sort_by_key(|l| l.verse);
+                    }
+                    old
+                }
+            })
+        };
+        let Some(moving) = take(a, from, None) else { return false };
+        let empty = |v: &MarkValue| matches!(v, MarkValue::Dynamic(None) | MarkValue::Lyric(None));
+        if empty(&moving) {
+            self.project = before;
+            return false;
+        }
+        let Some(there) = take(b, to, Some(moving)) else {
+            self.project = before;
+            return false;
+        };
+        take(a, from, Some(there));
+        let label = if lyric.is_some() { "Move lyric" } else { "Move dynamic" };
+        self.commit(before, label);
+        self.selection = Some(match lyric {
+            Some(v) => ids::lyric(to, v),
+            None => ids::dynamic(to),
+        });
+        true
+    }
+
     pub(super) fn set_dynamic_of(&mut self, event: Id, mark: Option<u8>) {
         let Some((loc, _)) = self.event_of(event) else { return };
         let before = self.snapshot();
@@ -277,4 +337,10 @@ impl Editor {
     pub fn add_blank_page(&mut self) -> Result<Id, String> {
         self.add_frame("Blank page", FrameKind::Blank)
     }
+}
+
+/// What a note carries that `Editor::move_mark` moves.
+enum MarkValue {
+    Dynamic(Option<u8>),
+    Lyric(Option<corinzia_model::Lyric>),
 }

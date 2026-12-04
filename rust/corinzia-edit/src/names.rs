@@ -75,6 +75,40 @@ pub fn parse_dynamic(text: &str) -> Result<Option<u8>, String> {
     dynamic_index(&t).map(Some).ok_or_else(|| format!("Dynamic not understood: {}", DYNAMICS.join(" ")))
 }
 
+/// A dynamic shape typed into the dynamics popover, its `<` and `>`
+/// read as the hairpins they look like: "p<f" (p, a crescendo, f), "<>" (a
+/// swell), "f>p", "<", ">", "mp<", "<ff", "p<>p". `None` without a `<` or
+/// `>`; an error for a dynamic not understood.
+pub fn parse_dynamic_shape(text: &str) -> Option<Result<DynamicShape, String>> {
+    let t = text.trim().to_lowercase();
+    if !t.contains(['<', '>']) {
+        return None;
+    }
+    let first = t.find(['<', '>']).unwrap();
+    let last = t.rfind(['<', '>']).unwrap();
+    let (start, pins, end) = (t[..first].trim(), &t[first..=last], t[last + 1..].trim());
+    let mark = |s: &str| -> Result<Option<u8>, String> {
+        if s.is_empty() {
+            return Ok(None);
+        }
+        corinzia_model::dynamic_index(s).map(Some).ok_or_else(|| format!("Dynamic not understood: {s}"))
+    };
+    let hairpins: Vec<bool> = pins.chars().filter(|c| !c.is_whitespace()).map(|c| c == '<').collect();
+    if pins.chars().any(|c| !matches!(c, '<' | '>' | ' ')) || hairpins.is_empty() || hairpins.len() > 2 {
+        return Some(Err("Try p<f, f>p, <, >, <> or p<>p".into()));
+    }
+    Some((|| Ok(DynamicShape { start: mark(start)?, hairpins: hairpins.clone(), end: mark(end)? }))())
+}
+
+/// A dynamic shape: a dynamic to start, one or two hairpins (true: a
+/// crescendo) one after the other, a dynamic to end.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DynamicShape {
+    pub start: Option<u8>,
+    pub hairpins: Vec<bool>,
+    pub end: Option<u8>,
+}
+
 /// "C♯4", "B♭3".
 pub fn pitch_name(p: Pitch) -> String {
     const NAMES: [&str; 7] = ["C", "D", "E", "F", "G", "A", "B"];

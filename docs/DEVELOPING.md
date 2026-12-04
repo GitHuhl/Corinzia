@@ -93,3 +93,34 @@ size), and offsets tuned by eye for one font.
    accidentals do not collide, icons stay inside their buttons, letters
    sit centred in rehearsal-mark boxes. A font that breaks a rule fails
    a test instead of being caught by eye.
+
+## Planned: CC lanes in the score
+
+Not yet built (brainstormed 2026-12-04). The model has them already:
+`AutoTarget::Cc { track, cc }` (and pitch bend), drawn today in the Mix
+tab's arrange view; dynamics can drive CC1 or CC11 (`Track::dynamics_cc`).
+The open question is how they look and behave in a notation editor.
+
+* **Score time is not linear.** A lane is drawn through the engraver's
+  columns (each knows its beat), so its curve stretches with the spacing
+  and breaks at each system's end.
+* **Where:** first in Panorama view (one long system: a collapsible,
+  screen-only lane under each staff); then in Page view as a band under
+  the selected staff only, overlaid in the gap below it without reflowing
+  the page. Never printed or exported.
+* **Writing them:** a popover over the selection ("cc1 40 → 90",
+  "cc11 swell"); a pencil, line and curve tools in the lane, snapping to
+  the Auto grid; recording a controller (the mod wheel) while playing.
+* **The real decision, absolute or relative to the dynamics:** the
+  dynamics draw a faint baseline in the CC1/CC11 lane and hand-drawn
+  points are offsets on it, so changing a p to mf later still works;
+  other controllers (vibrato, brightness) absolute.
+* **Smaller questions:** lanes belong to tracks (a doubling player has one
+  per instrument; a grand staff shares one); CC64 is the pedal markings
+  (one thing, edited from either side, not a second copy); controllers by
+  name for the usual sample-library ones (1 Dynamics, 11 Expression,
+  21 Vibrato, 64 Pedal), with presets from the expression maps.
+* **Order:** Panorama lanes on the same data as the Mix tab; the
+  relative-to-dynamics baseline; the Page view lane and the popover;
+  recording from a controller.
+

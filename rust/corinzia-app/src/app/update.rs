@@ -382,6 +382,22 @@ impl App {
                 self.sync();
             }
             ViewEvent::BoxDragEnd => self.editor.end_gesture(),
+            // A dynamic or lyric dropped: onto the note nearest there on that
+            // staff (they swap if it had one).
+            ViewEvent::MarkDrop { id, at } => {
+                use corinzia_score::score::ids;
+                let (from, verse) = match (ids::as_dynamic(id), ids::as_lyric(id)) {
+                    (Some(ev), _) => (ev, None),
+                    (None, Some((ev, verse))) => (ev, Some(verse)),
+                    _ => return Some(Task::none()),
+                };
+                let target = self.lane_of_staff(at.part).and_then(|lane| self.editor.note_near(lane, at.quarter));
+                match target {
+                    Some(to) if self.editor.move_mark(from, to, verse) => self.sync(),
+                    Some(_) => {}
+                    None => self.editor.status = "Drop it on a note".into(),
+                }
+            }
             ViewEvent::Click { hit, at, shift } => {
                 self.dialogs.export_menu = false;
                 self.editor.status.clear();

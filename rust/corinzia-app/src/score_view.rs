@@ -415,6 +415,8 @@ pub enum ViewEvent {
     BoxDrag { id: u64, resize: bool, by: Vector },
     /// The text box drag is over.
     BoxDragEnd,
+    /// A dynamic or a lyric dragged and let go here: onto the note there.
+    MarkDrop { id: u64, at: StaffPoint },
     /// A second click on the same spot: edit what is there.
     DoubleClick { hit: Option<u64> },
     /// A right-click (no drag) on a clef, key or time signature or barline;
@@ -504,6 +506,9 @@ pub struct Interaction {
     pitch_press: Option<(u64, f32)>,
     /// Dragging a pitch: the steps last sent.
     pitch_drag: Option<i32>,
+    /// A press on a dynamic or a lyric: its id, and once it has moved past
+    /// the slop, where the pointer is (it is drawn there, to drop on a note).
+    mark_drag: Option<(u64, Option<Point>)>,
     /// A press on a text box: its id, whether on its handle (a resize),
     /// the desk point last sent, and whether it has moved past the slop.
     box_drag: Option<(u64, bool, Point, bool)>,
@@ -565,6 +570,12 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                 state.marquee = false;
                 state.pitch_drag = None;
                 state.box_drag = self.box_at(self.to_desk(p)).map(|(id, resize)| (id, resize, self.to_desk(p), false));
+                // A dynamic or a lyric: dragged to another note.
+                state.mark_drag = (!state.modifiers.shift() && state.box_drag.is_none())
+                    .then(|| hit_test(self.pages, &page_origins(self.pages, self.vertical), self.to_desk(p)))
+                    .flatten()
+                    .filter(|&id| ids::as_dynamic(id).is_some() || ids::as_lyric(id).is_some())
+                    .map(|id| (id, None));
                 // On a single notehead (no Shift): a drag changes its pitch.
                 let origins = page_origins(self.pages, self.vertical);
                 let desk = self.to_desk(p);
@@ -602,6 +613,14 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                         Some(at) => canvas::Action::publish(ViewEvent::SlurDrag { handle, at }).and_capture(),
                         None => canvas::Action::capture(),
                     });
+                }
+                // A dynamic or lyric pressed and moving: it follows.
+                if let (Some((id, at)), Some(from), Some(p)) = (state.mark_drag, state.press, pos) {
+                    if at.is_some() || p.distance(from) > CLICK_SLOP {
+                        state.mark_drag = Some((id, Some(p)));
+                        return Some(canvas::Action::request_redraw().and_capture());
+                    }
+                    return Some(canvas::Action::capture());
                 }
                 // A press on a text box moving: the box moves (or, by its
                 // handle, gets wider).
@@ -657,6 +676,14 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                 state.pitch_press = None;
                 if let Some((_, _, _, true)) = state.box_drag.take() {
                     return Some(canvas::Action::publish(ViewEvent::BoxDragEnd).and_capture());
+                }
+                // A dynamic or lyric dragged: dropped on the note there.
+                if let Some((id, Some(p))) = state.mark_drag.take() {
+                    let at = locate(self.pages, &page_origins(self.pages, self.vertical), self.to_desk(p));
+                    return Some(match at {
+                        Some(at) => canvas::Action::publish(ViewEvent::MarkDrop { id, at }).and_capture(),
+                        None => canvas::Action::request_redraw().and_capture(),
+                    });
                 }
                 if state.pitch_drag.take().is_some() {
                     return Some(canvas::Action::publish(ViewEvent::PitchDragEnd).and_capture());
@@ -810,6 +837,30 @@ impl ScoreView<'_> {
             if let (Some(g), Some(h)) = (self.ghost, state.hover) {
                 if state.press.is_none() && state.panning.is_none() {
                     draw_ghost(f, self.pages, &origins, &self.active, self.to_desk(h), g, self.caret.and_then(|c| c.voice), px);
+                }
+            }
+            // A dynamic or lyric being dragged: drawn where it is going.
+            if let (Some((id, Some(p))), Some(from)) = (state.mark_drag, state.press) {
+                let by = Vector::new((p.x - from.x) / px, (p.y - from.y) / px);
+                let ghost = Color { a: 0.6, ..SELECTED };
+                let family = self.pages.first().and_then(|pg| corinzia_layout::display::text_family(&pg.text_font));
+                for (page, origin) in self.pages.iter().zip(&origins) {
+                    for item in page.items.iter().filter(|i| i.id() == id) {
+                        f.with_save(|g| {
+                            g.translate(*origin + by);
+                            match item {
+                                Item::Glyph { glyph, at, scale, .. } => {
+                                    if let Some(path) = glyph_path(*glyph) {
+                                        g.translate(Vector::new(at.x, at.y));
+                                        g.scale(*scale);
+                                        g.fill(&path, ghost);
+                                    }
+                                }
+                                Item::Text { text, at, size, italic, bold, anchor, angle, .. } => draw_text(g, text, *at, *size, *italic, *bold, *anchor, *angle, family, ghost),
+                                _ => {}
+                            }
+                        });
+                    }
                 }
             }
             // Text boxes: a faint outline (on screen only), the selected one
@@ -1056,7 +1107,8 @@ fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &s
                     });
                     f.fill(&path, color);
                 }
-                Item::Text { text, at, size, italic, bold, anchor, angle, .. } => draw_text(f, text, *at, *size, *italic, *bold, *anchor, *angle, family),
+                // (Lyrics, texts and dynamics in words: in the selection's colour too.)
+                Item::Text { text, at, size, italic, bold, anchor, angle, .. } => draw_text(f, text, *at, *size, *italic, *bold, *anchor, *angle, family, color),
             }
         }
         // Signs of what is hidden (on screen only): faint, unless selected.
@@ -1078,7 +1130,7 @@ fn draw_page(frame: &mut Frame, page: &DisplayList, origin: Vector, selected: &s
 /// Text as vector paths (shaped by cosmic-text), drawn at 10× and scaled down
 /// so small sizes keep their outlines.
 #[allow(clippy::too_many_arguments)]
-fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, size: f32, italic: bool, bold: bool, anchor: u8, angle: f32, family: Option<&corinzia_layout::display::TextFamily>) {
+fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, size: f32, italic: bool, bold: bool, anchor: u8, angle: f32, family: Option<&corinzia_layout::display::TextFamily>, color: Color) {
     const K: f32 = 10.0;
     // Only the styles the family has: asking for a bold or italic face it
     // lacks would draw in another font altogether (and wider or narrower
@@ -1107,7 +1159,7 @@ fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, 
             _ => iced::alignment::Horizontal::Left.into(),
         },
         align_y: iced::alignment::Vertical::Bottom,
-        color: INK,
+        color,
         ..Text::default()
     };
     f.with_save(|g| {

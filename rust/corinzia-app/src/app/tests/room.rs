@@ -158,3 +158,86 @@ fn same_named_players_each_have_their_part() {
     a.sync();
     assert_eq!(a.score.part, Some(alto));
 }
+
+/// Soloing a tree microphone's channel: the ensemble heard through it
+/// alone (the instruments still play into the room; their direct
+/// microphones silent).
+#[test]
+fn a_tree_microphone_solos_with_the_ensemble_in_it() {
+    let mut a = App::new(crate::demo::demo(3).unwrap().0, None, View::Page, String::new());
+    let tree_l = a.editor.project.room.as_ref().unwrap().mics[0];
+    a.editor.project.buses.iter_mut().find(|b| b.id == tree_l).unwrap().solo = true;
+    let tracks = corinzia_audio::snapshot::mix(&a.editor.project);
+    assert!(tracks.iter().all(|t| t.3 && !t.4), "every instrument heard in the room, its direct microphone not: {tracks:?}");
+    let buses = corinzia_audio::snapshot::bus_mix(&a.editor.project);
+    let heard: Vec<bool> = a.editor.project.room.as_ref().unwrap().mics.iter().map(|m| buses.iter().find(|b| b.0 == *m).unwrap().3).collect();
+    assert_eq!(heard, [true, false, false], "Tree L alone");
+    // An instrument soloed: on its direct microphone and in the room.
+    a.editor.project.buses.iter_mut().for_each(|b| b.solo = false);
+    a.editor.project.tracks[0].solo = true;
+    let tracks = corinzia_audio::snapshot::mix(&a.editor.project);
+    assert!(tracks[0].3 && tracks[0].4 && !tracks[1].3);
+    let buses = corinzia_audio::snapshot::bus_mix(&a.editor.project);
+    assert!(a.editor.project.room.as_ref().unwrap().mics.iter().all(|m| buses.iter().find(|b| b.0 == *m).unwrap().3));
+}
+
+/// A dynamic dragged to another note goes there (and the selection with
+/// it); a lyric too, swapping with the one it lands on; both drawn in the
+/// selection's colour when selected (lyrics are text).
+#[test]
+fn dynamics_and_lyrics_are_dragged_to_other_notes() {
+    use corinzia_score::score::ids;
+    let mut a = App::new(crate::demo::demo(1).unwrap().0, None, View::Page, String::new());
+    a.sync();
+    let evs = a.editor.project.movements[0].lanes[0].voices[0].events.clone();
+    let notes: Vec<_> = evs.iter().filter(|e| !e.heads.is_empty()).cloned().collect();
+    let (first, third) = (notes[0].clone(), notes[2].clone());
+    // The first note's dynamic, dropped on the third.
+    a.editor.select(Some(ids::dynamic(first.id)));
+    let at = score_view::StaffPoint { page: 0, part: 0, quarter: quarters(third.start), step_below_top: 4 };
+    let _ = a.update(Message::Canvas(ViewEvent::MarkDrop { id: ids::dynamic(first.id), at }));
+    let ev = |a: &App, id| a.editor.project.movements[0].lanes[0].voices[0].events.iter().find(|e| e.id == id).unwrap().clone();
+    assert_eq!(ev(&a, third.id).dynamic, first.dynamic);
+    assert_eq!(ev(&a, first.id).dynamic, third.dynamic, "swapped (none there: none left)");
+    assert_eq!(a.editor.selection, Some(ids::dynamic(third.id)));
+    assert_eq!(a.editor.undo_label(), Some("Move dynamic"));
+    // Its verse-1 lyric, onto the third note: they swap.
+    let (l1, l3) = (first.lyrics.iter().find(|l| l.verse == 1).unwrap().text.clone(), third.lyrics.iter().find(|l| l.verse == 1).unwrap().text.clone());
+    let _ = a.update(Message::Canvas(ViewEvent::MarkDrop { id: ids::lyric(first.id, 1), at }));
+    let text = |a: &App, id| ev(a, id).lyrics.iter().find(|l| l.verse == 1).unwrap().text.clone();
+    assert_eq!((text(&a, first.id), text(&a, third.id)), (l3, l1.clone()));
+    // Selected: in the selection's set, drawn in its colour.
+    a.sync();
+    assert!(a.score.selected.contains(&ids::lyric(third.id, 1)));
+}
+
+/// "p<f", "<>" and the like in the dynamics popover: dynamics and the
+/// hairpins they look like.
+#[test]
+fn hairpins_are_typed_as_they_look() {
+    use corinzia_score::score::span;
+    let shape = corinzia_edit::names::parse_dynamic_shape("p<f").unwrap().unwrap();
+    assert_eq!((shape.start.is_some(), shape.hairpins.clone(), shape.end.is_some()), (true, vec![true], true));
+    assert_eq!(corinzia_edit::names::parse_dynamic_shape("<>").unwrap().unwrap().hairpins, [true, false]);
+    assert!(corinzia_edit::names::parse_dynamic_shape("mf").is_none());
+    assert!(corinzia_edit::names::parse_dynamic_shape("q<f").unwrap().is_err());
+    let mut a = App::new(crate::demo::demo(1).unwrap().0, None, View::Page, String::new());
+    // Over the first four notes: p, a crescendo, f on the fourth.
+    let notes: Vec<_> = a.editor.project.movements[0].lanes[0].voices[0].events.iter().filter(|e| !e.heads.is_empty()).cloned().collect();
+    a.editor.range = Some(editor::Range { lane_from: 0, lane_to: 0, from: notes[0].start, to: notes[3].end() });
+    a.editor.selection = None;
+    a.editor.apply_popover(editor::PopoverKind::Dynamic, "p<f").unwrap();
+    let evs = a.editor.project.movements[0].lanes[0].voices[0].events.clone();
+    let ev = |id| evs.iter().find(|e| e.id == id).unwrap().clone();
+    let p = corinzia_model::dynamic_index("p");
+    let f = corinzia_model::dynamic_index("f");
+    assert_eq!((ev(notes[0].id).dynamic, ev(notes[3].id).dynamic), (p, f));
+    assert!(ev(notes[0].id).spans & span::CRESC_START != 0, "a crescendo from the first note");
+    // A swell over the next four.
+    a.editor.range = Some(editor::Range { lane_from: 0, lane_to: 0, from: notes[4].start, to: notes[7].end() });
+    a.editor.selection = None;
+    a.editor.apply_popover(editor::PopoverKind::Dynamic, "<>").unwrap();
+    let evs = a.editor.project.movements[0].lanes[0].voices[0].events.clone();
+    let spans: u16 = evs.iter().filter(|e| e.start >= notes[4].start && e.start < notes[7].end()).fold(0, |s, e| s | e.spans);
+    assert!(spans & span::CRESC_START != 0 && spans & span::DIM_START != 0, "a crescendo, then a diminuendo");
+}
