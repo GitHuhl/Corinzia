@@ -101,12 +101,19 @@ impl PluginPool {
     }
 
     /// The activated effect of an audio node (an insert), or None when it
-    /// is bypassed, missing or fails to load (the error is recorded once).
+    /// is missing or fails to load (the error is recorded once). Bypassed,
+    /// it is still in the plan, switched out (`Plugin::bypassed`), so
+    /// switching it back in or out is instant.
     pub fn effect_for(&mut self, project: &Project, node: Id) -> Option<Arc<Plugin>> {
         let n = project.node(node).filter(|n| n.kind == NodeKind::Plugin && !n.bundle.is_empty())?;
-        if n.bypassed {
-            return None;
-        }
+        let bypassed = n.bypassed;
+        let p = self.effect_loaded(project, node)?;
+        p.bypassed.store(bypassed, std::sync::atomic::Ordering::Relaxed);
+        Some(p)
+    }
+
+    fn effect_loaded(&mut self, project: &Project, node: Id) -> Option<Arc<Plugin>> {
+        let n = project.node(node).filter(|n| n.kind == NodeKind::Plugin && !n.bundle.is_empty())?;
         let key = Key { bundle: n.bundle.clone(), plugin_id: n.plugin_id.clone(), node: Some(node) };
         if let Some((k, p)) = self.effects.get(&node) {
             if *k == key {
@@ -141,6 +148,15 @@ impl PluginPool {
     /// The effect instance of a node, if loaded.
     pub fn effect(&self, node: Id) -> Option<&Arc<Plugin>> {
         self.effects.get(&node).map(|(_, p)| p)
+    }
+
+    /// Effects switched in or out as the project says (live: no new plan).
+    pub fn apply_bypass(&self, project: &Project) {
+        for (node, (_, p)) in &self.effects {
+            if let Some(n) = project.node(*node) {
+                p.bypassed.store(n.bypassed, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
     }
 
     fn instantiate(&mut self, key: &Key) -> Result<Plugin, String> {

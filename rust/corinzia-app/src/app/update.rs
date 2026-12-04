@@ -12,6 +12,7 @@ impl App {
             }
             Message::SetPanel(p) => self.score.panel = p,
             Message::Mix(mix::MixMsg::AddAudio(t)) => return self.pick_file_for(browser::Purpose::Audio(t), false),
+            Message::Mix(mix::MixMsg::Wheel(d)) => return iced::widget::operation::scroll_by(mix::MIXER_STRIPS, iced::widget::scrollable::AbsoluteOffset { x: -d, y: 0.0 }),
             Message::Mix(m) => self.mix(m),
             Message::Roll(RollMsg::Event(e)) => self.roll_event(e),
             Message::Roll(RollMsg::Close) => self.mix.roll = None,
@@ -391,7 +392,13 @@ impl App {
                     (None, Some((ev, verse))) => (ev, Some(verse)),
                     _ => return Some(Task::none()),
                 };
-                let target = self.lane_of_staff(at.part).and_then(|lane| self.editor.note_near(lane, at.quarter));
+                let lane = self.lane_of_staff(at.part);
+                // A dynamic stays on its staff.
+                if verse.is_none() && lane.is_some() && lane != self.editor.locate(from).map(|l| l.lane) {
+                    self.editor.status = "A dynamic stays on its staff".into();
+                    return Some(Task::none());
+                }
+                let target = lane.and_then(|lane| self.editor.note_near(lane, at.quarter));
                 match target {
                     Some(to) if self.editor.move_mark(from, to, verse) => self.sync(),
                     Some(_) => {}

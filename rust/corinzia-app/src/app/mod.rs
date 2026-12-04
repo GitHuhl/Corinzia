@@ -519,6 +519,7 @@ impl App {
         let pb = playback::Playback::new(live, &prefs);
         let mut app = Self::with_playback(project, path, view, status, pb);
         app.open_midi(&prefs.midi_input);
+        crate::fader::WHEEL_MOVES.store(prefs.wheel_moves_faders, std::sync::atomic::Ordering::Relaxed);
         app.prefs = prefs;
         app
     }

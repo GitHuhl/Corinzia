@@ -239,6 +239,60 @@ pub struct StaffPoint {
     pub step_below_top: i32,
 }
 
+/// A dynamic or lyric being dragged: where its note's head is (desk), on
+/// which staff (its part), whether it may leave that staff (lyrics may,
+/// dynamics not), and the note it snaps to: where (a staff point to drop
+/// on) and how far from where it was (desk).
+#[derive(Clone, Copy)]
+struct MarkDrag {
+    id: u64,
+    moving: bool,
+    head: Point,
+    top: f32,
+    part: usize,
+    locked: bool,
+    target: Option<(StaffPoint, Vector)>,
+}
+
+impl MarkDrag {
+    /// From the item `id` (its ink): its staff and the notehead it belongs
+    /// to (the nearest one on that staff).
+    fn start(pages: &[DisplayList], origins: &[Vector], id: u64) -> Option<MarkDrag> {
+        let (k, at) = pages.iter().enumerate().find_map(|(k, p)| {
+            p.items.iter().find(|i| i.id() == id).and_then(|i| match i {
+                Item::Glyph { at, .. } | Item::Text { at, .. } => Some((k, Point::new(at.x + origins[k].x, at.y + origins[k].y))),
+                _ => None,
+            })
+        })?;
+        let (_, st) = locate_staff(pages, origins, at)?;
+        let head = staff_heads(&pages[k], origins[k], st).min_by(|a, b| (a.x - at.x).abs().total_cmp(&(b.x - at.x).abs()))?;
+        Some(MarkDrag { id, moving: false, head, top: st.top + origins[k].y, part: st.part, locked: ids::as_dynamic(id).is_some(), target: None })
+    }
+
+    /// Snaps to the notehead nearest `desk` on the staff there (a dynamic:
+    /// only on its own staff; elsewhere it keeps the last).
+    fn snap_to(&mut self, pages: &[DisplayList], origins: &[Vector], desk: Point) {
+        let Some((sp, st)) = locate_staff(pages, origins, desk) else { return };
+        if self.locked && st.part != self.part {
+            return;
+        }
+        let (page, origin) = (&pages[sp.page], origins[sp.page]);
+        let Some(head) = staff_heads(page, origin, st).min_by(|a, b| (a.x - desk.x).abs().total_cmp(&(b.x - desk.x).abs())) else { return };
+        let Some(at) = locate(pages, origins, Point::new(head.x + 0.5, st.top + origin.y + 2.0)) else { return };
+        self.target = Some((at, Vector::new(head.x - self.head.x, st.top + origin.y - self.top)));
+    }
+}
+
+/// The noteheads on staff `st` of `page` (desk points: their left, on
+/// their line or space).
+fn staff_heads<'a>(page: &'a DisplayList, origin: Vector, st: &'a corinzia_layout::display::StaffGeom) -> impl Iterator<Item = Point> + 'a {
+    let (top, bottom) = (st.top - 6.0 * st.space, st.top + 10.0 * st.space);
+    page.items.iter().filter_map(move |i| match i {
+        Item::Glyph { glyph, at, .. } if (0xE0A0..=0xE0FF).contains(glyph) && at.y >= top && at.y <= bottom && at.x >= st.left && at.x <= st.right => Some(Point::new(at.x + origin.x, at.y + origin.y)),
+        _ => None,
+    })
+}
+
 /// Whether `id` is drawn as a notehead (SMuFL's noteheads block).
 fn is_notehead(pages: &[DisplayList], id: u64) -> bool {
     pages.iter().any(|p| p.items.iter().any(|i| matches!(i, Item::Glyph { glyph, id: g, .. } if *g == id && (0xE0A0..=0xE0FF).contains(glyph))))
@@ -506,9 +560,8 @@ pub struct Interaction {
     pitch_press: Option<(u64, f32)>,
     /// Dragging a pitch: the steps last sent.
     pitch_drag: Option<i32>,
-    /// A press on a dynamic or a lyric: its id, and once it has moved past
-    /// the slop, where the pointer is (it is drawn there, to drop on a note).
-    mark_drag: Option<(u64, Option<Point>)>,
+    /// A press on a dynamic or a lyric, being dragged to another note.
+    mark_drag: Option<MarkDrag>,
     /// A press on a text box: its id, whether on its handle (a resize),
     /// the desk point last sent, and whether it has moved past the slop.
     box_drag: Option<(u64, bool, Point, bool)>,
@@ -575,7 +628,7 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                     .then(|| hit_test(self.pages, &page_origins(self.pages, self.vertical), self.to_desk(p)))
                     .flatten()
                     .filter(|&id| ids::as_dynamic(id).is_some() || ids::as_lyric(id).is_some())
-                    .map(|id| (id, None));
+                    .and_then(|id| MarkDrag::start(self.pages, &page_origins(self.pages, self.vertical), id));
                 // On a single notehead (no Shift): a drag changes its pitch.
                 let origins = page_origins(self.pages, self.vertical);
                 let desk = self.to_desk(p);
@@ -614,10 +667,14 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                         None => canvas::Action::capture(),
                     });
                 }
-                // A dynamic or lyric pressed and moving: it follows.
-                if let (Some((id, at)), Some(from), Some(p)) = (state.mark_drag, state.press, pos) {
-                    if at.is_some() || p.distance(from) > CLICK_SLOP {
-                        state.mark_drag = Some((id, Some(p)));
+                // A dynamic or lyric pressed and moving: it snaps, live, to
+                // the notehead nearest the pointer (a dynamic on its own
+                // staff only), where it would land.
+                if let (Some(drag), Some(from), Some(p)) = (state.mark_drag.as_mut(), state.press, pos) {
+                    if drag.moving || p.distance(from) > CLICK_SLOP {
+                        drag.moving = true;
+                        let origins = page_origins(self.pages, self.vertical);
+                        drag.snap_to(self.pages, &origins, self.to_desk(p));
                         return Some(canvas::Action::request_redraw().and_capture());
                     }
                     return Some(canvas::Action::capture());
@@ -677,11 +734,10 @@ impl canvas::Program<ViewEvent> for ScoreView<'_> {
                 if let Some((_, _, _, true)) = state.box_drag.take() {
                     return Some(canvas::Action::publish(ViewEvent::BoxDragEnd).and_capture());
                 }
-                // A dynamic or lyric dragged: dropped on the note there.
-                if let Some((id, Some(p))) = state.mark_drag.take() {
-                    let at = locate(self.pages, &page_origins(self.pages, self.vertical), self.to_desk(p));
-                    return Some(match at {
-                        Some(at) => canvas::Action::publish(ViewEvent::MarkDrop { id, at }).and_capture(),
+                // A dynamic or lyric dragged: dropped on the note it snapped to.
+                if let Some(drag) = state.mark_drag.take().filter(|d| d.moving) {
+                    return Some(match drag.target {
+                        Some((at, _)) => canvas::Action::publish(ViewEvent::MarkDrop { id: drag.id, at }).and_capture(),
                         None => canvas::Action::request_redraw().and_capture(),
                     });
                 }
@@ -839,9 +895,10 @@ impl ScoreView<'_> {
                     draw_ghost(f, self.pages, &origins, &self.active, self.to_desk(h), g, self.caret.and_then(|c| c.voice), px);
                 }
             }
-            // A dynamic or lyric being dragged: drawn where it is going.
-            if let (Some((id, Some(p))), Some(from)) = (state.mark_drag, state.press) {
-                let by = Vector::new((p.x - from.x) / px, (p.y - from.y) / px);
+            // A dynamic or lyric being dragged: drawn on the note it would
+            // land on (still where it was until it snaps to one).
+            if let Some(MarkDrag { id, moving: true, target, .. }) = state.mark_drag {
+                let by = target.map_or(Vector::new(0.0, 0.0), |t| t.1);
                 let ghost = Color { a: 0.6, ..SELECTED };
                 let family = self.pages.first().and_then(|pg| corinzia_layout::display::text_family(&pg.text_font));
                 for (page, origin) in self.pages.iter().zip(&origins) {

@@ -313,7 +313,12 @@ the output), automation playback and saving plugin settings.
   in the common DAW layout:
   - the wheel zooms along time around the pointer; Ctrl+wheel makes the
     tracks taller or shorter; Alt+wheel (or Shift+wheel, or a sideways
-    swipe) scrolls along time; Ctrl+Alt+wheel scrolls up and down;
+    swipe) scrolls along time; Ctrl+Alt+wheel, or the wheel over the track
+    names on the left, scrolls up and down the tracks; in the mixer the wheel
+    scrolls along the strips and never moves a fader or pan knob (unless
+    Preferences says it should); a track's meter shows what leaves its
+    channel (nothing while solo keeps it silent); bypassing an effect
+    switches it out at once, playback going on;
   - + and − zoom along time, PageUp and PageDown the tracks' height,
     Ctrl+PageDown shows the whole movement;
   - Space plays and stops, Home or W goes to the start, End to the end,

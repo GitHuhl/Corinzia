@@ -27,6 +27,7 @@ pub(crate) enum PrefsMsg {
     SelectionOnly(bool),
     PartOnly(bool),
     VoiceColours(bool),
+    WheelFaders(bool),
     Midi(String),
     Paths(String),
     DefaultPaths(bool),
@@ -65,6 +66,7 @@ pub(crate) fn prefs_card(d: &PrefsDialog) -> Element<'_, Message> {
         button(text("Play only the selected passage's staves").size(13)).padding([5, 10]).style(theme::tool(d.draft.play_selection_only)).on_press(pm(PrefsMsg::SelectionOnly(!d.draft.play_selection_only))),
         button(text("Play only the part shown (in a player's part)").size(13)).padding([5, 10]).style(theme::tool(d.draft.play_part_only)).on_press(pm(PrefsMsg::PartOnly(!d.draft.play_part_only))),
         button(text("Colour notes by voice (on screen only)").size(13)).padding([5, 10]).style(theme::tool(d.draft.voice_colours)).on_press(pm(PrefsMsg::VoiceColours(!d.draft.voice_colours))),
+        button(text("The mouse wheel over a fader or pan knob moves it (off: it scrolls the mixer)").size(13)).padding([5, 10]).style(theme::tool(d.draft.wheel_moves_faders)).on_press(pm(PrefsMsg::WheelFaders(!d.draft.wheel_moves_faders))),
         column![
             label("More plugin folders (separated by ;)"),
             text_input("/path/to/plugins", &d.paths).on_input(move |v| pm(PrefsMsg::Paths(v))).padding(5).size(14),
@@ -113,6 +115,7 @@ impl App {
             PrefsMsg::SelectionOnly(on) => d.draft.play_selection_only = on,
             PrefsMsg::PartOnly(on) => d.draft.play_part_only = on,
             PrefsMsg::VoiceColours(on) => d.draft.voice_colours = on,
+            PrefsMsg::WheelFaders(on) => d.draft.wheel_moves_faders = on,
             PrefsMsg::Paths(t) => d.paths = t,
             PrefsMsg::DefaultPaths(on) => d.draft.default_plugin_paths = on,
             PrefsMsg::Cancel => {
@@ -155,6 +158,7 @@ impl App {
                     None => format!("Preferences saved · {} Hz, {} frames", next.sample_rate, next.buffer),
                 };
                 self.prefs = next;
+                crate::fader::WHEEL_MOVES.store(self.prefs.wheel_moves_faders, std::sync::atomic::Ordering::Relaxed);
             }
         }
     }

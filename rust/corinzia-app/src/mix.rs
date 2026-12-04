@@ -10,8 +10,13 @@ use corinzia_model::{Id, Project};
 use iced::widget::{button, canvas, column, container, pick_list, row, scrollable, slider, text, Space};
 use iced::{Alignment, Element, Length};
 
+/// The mixer's strips (scrolled by the wheel).
+pub const MIXER_STRIPS: &str = "mixer-strips";
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum MixMsg {
+    /// The wheel over the mixer's strips (lines or pixels down): along them.
+    Wheel(f32),
     Select(Id),
     AddAudioTrack,
     RemoveTrack(Id),
@@ -358,7 +363,7 @@ fn fader_block<'a>(play: &Playback, id: Id, db: f64, pan: Option<f64>, mute: Opt
     col = col.push(match pan {
         Some(pan) => Element::from(
             row![
-                crate::panels::tip(canvas(PanKnob { track: id, pan }).width(26).height(26), "Pan: drag up or down (Shift: fine), wheel, double-click to centre"),
+                crate::panels::tip(canvas(PanKnob { track: id, pan }).width(26).height(26), "Pan: drag up or down (Shift: fine), double-click to centre"),
                 text(pan_label(pan)).size(10).style(crate::theme::dim).width(30),
             ]
             .spacing(4)
@@ -368,7 +373,7 @@ fn fader_block<'a>(play: &Playback, id: Id, db: f64, pan: Option<f64>, mute: Opt
     });
     col = col.push(
         row![
-            crate::panels::tip(canvas(Fader { track: id, db }).width(48).height(fader_height()), "Drag (Shift: fine), click to jump, double-click: 0 dB, wheel: ±0.5 dB"),
+            crate::panels::tip(canvas(Fader { track: id, db }).width(48).height(fader_height()), "Drag (Shift: fine), click to jump, double-click: 0 dB"),
             crate::panels::tip(canvas(Meter { id, level: play.level(id), clipped: play.clipped(id) }).width(13).height(fader_height()), "Peak level (the light on top: it went over 0 dB; click to put it out)"),
         ]
         .spacing(3),
@@ -811,7 +816,16 @@ pub fn view<'a>(p: &'a Project, play: &'a Playback, selected: Option<Id>, fx: Op
         browser = browser.push(text(e).size(11).style(crate::theme::danger));
     }
     row![
-        container(scrollable(strips).direction(scrollable::Direction::Both { vertical: scrollable::Scrollbar::default(), horizontal: scrollable::Scrollbar::default() }).width(Length::Fill).height(Length::Fill)).style(crate::theme::mixer_well),
+        // The strips fit the panel's height (their faders take what it
+        // leaves), so they scroll sideways; the wheel scrolls along them
+        // (never a fader, unless the preference says so).
+        container(
+            iced::widget::mouse_area(scrollable(strips).id(MIXER_STRIPS).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::default())).width(Length::Fill).height(Length::Fill)).on_scroll(|d| MixMsg::Wheel(match d {
+                iced::mouse::ScrollDelta::Lines { x, y } => (y + x) * 60.0,
+                iced::mouse::ScrollDelta::Pixels { x, y } => y + x,
+            })),
+        )
+        .style(crate::theme::mixer_well),
         crate::splitter::view(true, MixMsg::SplitSide),
         container(scrollable(browser).height(Length::Fill)).padding(10).height(Length::Fill).style(crate::theme::strip(false)),
     ]

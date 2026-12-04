@@ -164,6 +164,8 @@ impl Playback {
             self.mixed = Some(revision);
             self.send_mix(project);
             self.send_levels(project);
+            // Effects switched in or out: at once, playback goes on.
+            self.pool.apply_bypass(project);
         }
     }
 
