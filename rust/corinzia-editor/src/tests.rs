@@ -114,8 +114,9 @@ fn changing_durations_of_a_passage_and_at_the_end() {
     e.set_selection_duration();
     assert_eq!(e.movement().unwrap().length, Frac::int(3));
     assert_eq!(rhythm(&e, 0).last().unwrap(), "G5:4");
-    // In voice 1 the rests between stay one per bar.
-    assert_eq!(rhythm(&e, 0)[4..6], ["r:2".to_string(), "r:3".to_string()]);
+    // In voice 1 the rests between are written as the meter wants: a
+    // half rest to end bar 1; a half and a quarter rest in bar 2.
+    assert_eq!(rhythm(&e, 0)[4..7], ["r:2".to_string(), "r:2".to_string(), "r:1".to_string()]);
 }
 
 #[test]
@@ -371,8 +372,12 @@ fn chords_accidentals_rests_and_durations() {
     e.spec.base = edit::BaseDuration::Quarter;
     e.enter_rest(); // dotted quarter rest
     assert_eq!(e.caret, f(7, 8));
+    // On beat 3 of 4/4 it is written as a quarter and an eighth rest, each
+    // its own: backspace steps back over one, then the other.
     e.backspace();
-    assert_eq!(e.caret, f(1, 2), "backspace steps over a voice-1 rest");
+    assert_eq!(e.caret, f(3, 4), "backspace steps over a voice-1 rest");
+    e.backspace();
+    assert_eq!(e.caret, f(1, 2));
 }
 
 #[test]
@@ -722,4 +727,31 @@ fn the_auto_grid_follows_the_note_and_a_fixed_grid_overrides_it() {
     e.grid = 2;
     e.place_note_at(0, 0.55, 35, false);
     assert_eq!(at(&e), f(1, 8), "1/8: on the off-beat eighth");
+}
+
+#[test]
+fn rests_never_cross_a_barline_and_each_written_rest_is_its_own() {
+    let p = crate::instruments::new_project("Solo", "Flute", 2).unwrap();
+    let mut e = Editor::new(p);
+    // A quarter on beat 1 of bar 1: the rest of the bar is a half rest
+    // then a quarter rest (beats 2 and 3 on), and bar 2 one whole rest.
+    e.set_input_mode(true);
+    e.caret = Frac::ZERO;
+    e.enter_note(0, false);
+    let evs = e.project.movements[0].lanes[0].voices[0].events.clone();
+    let rests: Vec<(Frac, Frac)> = evs.iter().filter(|x| x.is_rest()).map(|x| (x.start, x.duration)).collect();
+    assert_eq!(rests, [(Frac::new(1, 4), Frac::new(1, 4)), (Frac::new(1, 2), Frac::new(1, 2)), (Frac::int(1), Frac::int(1))]);
+    // Each its own: no two share an id.
+    let mut ids: Vec<_> = evs.iter().map(|x| x.id).collect();
+    ids.dedup();
+    assert_eq!(ids.len(), evs.len());
+    // A long rest across a barline (as an older file may hold) is cut there.
+    let mut m = e.project.movements[0].clone();
+    let mut v = (*m.lanes[0].voices[0].events).clone();
+    v.retain(|x| x.start < Frac::new(1, 2));
+    v.push(edit::make_event(&mut edit::Ids(9_000), Frac::new(1, 2), Frac::new(3, 2), &[], 0));
+    m.lanes[0].voices[0].events = std::sync::Arc::new(v);
+    assert!(edit::split_rests(&mut m, &mut edit::Ids(10_000)));
+    let rests: Vec<(Frac, Frac)> = m.lanes[0].voices[0].events.iter().filter(|x| x.is_rest()).map(|x| (x.start, x.duration)).collect();
+    assert_eq!(rests, [(Frac::new(1, 4), Frac::new(1, 4)), (Frac::new(1, 2), Frac::new(1, 2)), (Frac::int(1), Frac::int(1))]);
 }

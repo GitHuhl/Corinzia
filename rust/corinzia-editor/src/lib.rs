@@ -376,6 +376,12 @@ impl Editor {
             chant_caret: 0,
         };
         ed.ensure_session();
+        // Rests as they are written (a project saved before they were).
+        let mut ids = Ids(ed.project.next_id);
+        for m in ed.project.movements.iter_mut() {
+            edit::split_rests(m, &mut ids);
+        }
+        ed.project.next_id = ids.0;
         ed
     }
 
@@ -410,6 +416,8 @@ impl Editor {
             let mut ids = Ids(self.project.next_id);
             if let Some(m) = self.project.movements.get_mut(self.movement) {
                 edit::sync_bar_repeats(m, &mut ids);
+                // Rests as they are written: one per rest on the page.
+                edit::split_rests(m, &mut ids);
             }
             self.project.next_id = ids.0;
         }
@@ -664,6 +672,11 @@ impl Editor {
         let loc = self.locate(id)?;
         let v = &self.movement()?.lanes[loc.lane].voices[loc.voice];
         edit::find_event(&v.events, id).map(|(e, h)| (e, v.index, h))
+    }
+
+    /// Whether `id` is a rest (in note input, a click there writes over it).
+    pub fn is_rest(&self, id: Id) -> bool {
+        self.event_of(id).is_some_and(|(_, e)| e.heads.is_empty())
     }
 
     pub(crate) fn event_of(&self, id: Id) -> Option<(Locator, &Event)> {

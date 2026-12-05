@@ -274,7 +274,9 @@ impl App {
     pub(crate) fn click(&mut self, hit: Option<u64>, at: Option<StaffPoint>, shift: bool) {
         let lane_at = at.and_then(|p| self.lane_of_staff(p.part));
         let ed = &mut self.editor;
-        if ed.input_mode && (hit.is_none() || shift) {
+        // In note input a click on empty staff, or on a rest, writes a note
+        // there (Shift: added to the chord).
+        if ed.input_mode && (hit.is_none() || shift || hit.is_some_and(|id| ed.is_rest(id))) {
             if let (Some(p), Some(m), Some(lane)) = (at, ed.movement(), lane_at) {
                 let pos = Frac::new((p.quarter * 1024.0).round() as i64, 4096);
                 let diatonic = top_line(&clef_at(&ed.project, m, lane, pos)) - p.step_below_top;

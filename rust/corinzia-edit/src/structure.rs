@@ -1193,3 +1193,111 @@ fn same_music(a: &[Event], b: &[Event]) -> bool {
     let key = |e: &Event| (e.start, e.duration, e.heads.iter().map(|h| (h.pitch, h.tie)).collect::<Vec<_>>(), e.articulations, e.spans, e.dynamic, e.graces.iter().map(|g| g.heads.iter().map(|h| h.pitch).collect::<Vec<_>>()).collect::<Vec<_>>());
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| key(x) == key(y))
 }
+
+// ---------------------------------------------------------------- rests --
+/// Each bar's start, length and where its beats count from (a pickup's
+/// missing beginning), and its beat: as the engraver measures them.
+fn rest_bars(m: &Movement) -> Vec<(Frac, Frac, Frac, Frac)> {
+    let mut out = Vec::new();
+    let mut at = Frac::ZERO;
+    while at < m.length && out.len() < 100_000 {
+        let cur = m.meter.iter().rfind(|x| x.at <= at);
+        let (mut num, mut den) = cur.map(|x| (x.num.max(1), x.den.max(1))).unwrap_or((4, 4));
+        let mut len = Frac::new(num, den);
+        let mut phase = Frac::ZERO;
+        if let Some(pm) = cur.filter(|x| x.pickup) {
+            if let Some(next) = m.meter.iter().find(|x| x.at > pm.at && !x.pickup) {
+                (num, den) = (next.num.max(1), next.den.max(1));
+                let full = Frac::new(num, den);
+                phase = if full > len { full - len } else { Frac::ZERO };
+            }
+        }
+        if let Some(next) = m.meter.iter().find(|x| x.at > at && x.at < at + len) {
+            len = next.at - at;
+        }
+        len = len.min(m.length - at);
+        let beat = if den >= 8 && num % 3 == 0 && num > 3 { Frac::new(3, den) } else { Frac::new(1, den) };
+        out.push((at, len, phase, beat));
+        at = at + len;
+    }
+    out
+}
+
+/// Rests as they are written: never across a barline, and inside a bar
+/// cut as the meter wants (each starts on a multiple of its value and
+/// none hides a beat; see `decompose_rest`), each its own rest. A whole
+/// bar's rest stays one, and rests in tuplets are left as they are.
+/// Whether anything changed.
+pub fn split_rests(m: &mut Movement, ids: &mut Ids) -> bool {
+    let bars = rest_bars(m);
+    let mut changed = false;
+    for lane in m.lanes.iter_mut() {
+        for v in lane.voices.iter_mut() {
+            let in_tuplet = |a: Frac, b: Frac| v.tuplets.iter().any(|t| t.start < b && a < t.end());
+            let needs = |e: &Event| {
+                e.is_rest() && !in_tuplet(e.start, e.end()) && {
+                    let pieces = rest_pieces(&bars, e.start, e.end());
+                    pieces.len() > 1
+                }
+            };
+            if !v.events.iter().any(needs) {
+                continue;
+            }
+            let mut out = Vec::with_capacity(v.events.len() + 4);
+            for e in v.events.iter() {
+                if !needs(e) {
+                    out.push(e.clone());
+                    continue;
+                }
+                for (k, (start, duration)) in rest_pieces(&bars, e.start, e.end()).into_iter().enumerate() {
+                    let mut piece = e.clone();
+                    if k > 0 {
+                        // Only the first keeps what was on the rest.
+                        piece.id = ids.next();
+                        piece.dynamic = None;
+                        piece.lyrics.clear();
+                        piece.spans = 0;
+                        piece.articulations = 0;
+                    }
+                    piece.start = start;
+                    piece.duration = duration;
+                    out.push(piece);
+                }
+            }
+            v.events = std::sync::Arc::new(out);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// A rest over `[a, b)` cut at barlines and by the meter.
+fn rest_pieces(bars: &[(Frac, Frac, Frac, Frac)], a: Frac, b: Frac) -> Vec<(Frac, Frac)> {
+    let mut out = Vec::new();
+    for &(start, len, phase, beat) in bars {
+        let (x, y) = (a.max(start), b.min(start + len));
+        if x >= y {
+            continue;
+        }
+        if x == start && y == start + len && phase.is_zero() {
+            out.push((x, y - x));
+            continue;
+        }
+        let mut t = x;
+        for nv in corinzia_score::values::decompose_rest(x - start + phase, y - x, beat) {
+            let d = nv.length().min(y - t);
+            if d <= Frac::ZERO {
+                break;
+            }
+            out.push((t, d));
+            t = t + d;
+        }
+        if t < y {
+            out.push((t, y - t));
+        }
+    }
+    if out.is_empty() {
+        out.push((a, b - a));
+    }
+    out
+}
