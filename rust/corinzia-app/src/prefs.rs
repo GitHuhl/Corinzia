@@ -37,6 +37,9 @@ pub struct Prefs {
     /// The mouse wheel over a fader or pan knob moves it (off: the wheel
     /// always scrolls the mixer).
     pub wheel_moves_faders: bool,
+    /// Page view shows its pages one under another (off: side by side, as
+    /// a printed score opens).
+    pub pages_in_a_column: bool,
     /// The keypad: open, and where (pixels from the score's top left).
     pub keypad: bool,
     pub keypad_at: (f32, f32),
@@ -84,7 +87,7 @@ impl Layout {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { theme: "Dark".into(), output_device: String::new(), sample_rate: 48000, buffer: 2048, plugin_paths: vec![], default_plugin_paths: true, midi_input: String::new(), layout: Layout::default(), metronome: false, count_in: 0, play_selection_only: true, play_part_only: true, voice_colours: false, wheel_moves_faders: false, keypad: false, keypad_at: (-1.0, 16.0), navigator: false, navigator_at: (-1.0, -1.0), recent: vec![] }
+        Prefs { theme: "Dark".into(), output_device: String::new(), sample_rate: 48000, buffer: 2048, plugin_paths: vec![], default_plugin_paths: true, midi_input: String::new(), layout: Layout::default(), metronome: false, count_in: 0, play_selection_only: true, play_part_only: true, voice_colours: false, wheel_moves_faders: false, pages_in_a_column: false, keypad: false, keypad_at: (-1.0, 16.0), navigator: false, navigator_at: (-1.0, -1.0), recent: vec![] }
     }
 }
 
