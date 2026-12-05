@@ -1309,3 +1309,20 @@ fn text_boxes_are_added_typed_moved_resized_and_deleted() {
     let _ = a.act(Action::AddTextBox);
     assert!(a.editor.status.contains("Page view"));
 }
+
+#[test]
+fn a_click_on_a_rest_in_note_input_writes_a_note_over_it() {
+    let p = crate::editor::instruments::new_project("Solo", "Flute", 2).unwrap();
+    let mut a = App::new(p, None, View::Page, String::new());
+    let rest = a.editor.project.movements[0].lanes[0].voices[0].events[0].id;
+    assert!(a.editor.is_rest(rest));
+    // Out of note input, the rest is selected.
+    a.click(Some(rest), Some(StaffPoint { page: 0, part: 0, quarter: 0.0, step_below_top: 4 }), false);
+    assert_eq!(a.editor.selection, Some(rest));
+    // In note input, a note takes its place.
+    a.editor.set_input_mode(true);
+    a.click(Some(rest), Some(StaffPoint { page: 0, part: 0, quarter: 0.0, step_below_top: 4 }), false);
+    let first = &a.editor.project.movements[0].lanes[0].voices[0].events[0];
+    assert!(!first.is_rest(), "the rest was written over");
+    assert_eq!(first.start, Frac::ZERO);
+}
