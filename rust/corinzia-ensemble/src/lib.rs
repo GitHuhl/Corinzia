@@ -547,7 +547,7 @@ unsafe extern "C" fn state_load(p: *const clap_plugin, stream: *const clap_istre
     let s = Synth::from(p);
     s.gain = f32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
     if &bytes[..4] == STATE_MAGIC {
-        for (ch, c) in bytes[8..].chunks_exact(3).take(16).enumerate() {
+        for (ch, c) in bytes[8..].as_chunks::<3>().0.iter().take(16).enumerate() {
             s.channels[ch].bank_msb = c[1] & 0x7f;
             s.channels[ch].bank_lsb = c[2] & 0x7f;
             s.program(ch, c[0]);

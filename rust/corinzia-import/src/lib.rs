@@ -65,7 +65,7 @@ fn decode_text(b: &[u8]) -> Result<String, String> {
         return String::from_utf8(rest.to_vec()).map_err(|e| e.to_string());
     }
     let utf16 = |le: bool, b: &[u8]| -> Result<String, String> {
-        let units: Vec<u16> = b.chunks_exact(2).map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
+        let units: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
         String::from_utf16(&units).map_err(|e| e.to_string())
     };
     match b {
