@@ -97,7 +97,7 @@ impl App {
         }
         let scale = self.score.zoom * crate::score_view::BASE_PX;
         let desk = iced::Point::new((x - self.score.pan.x) / scale, (y - self.score.pan.y) / scale);
-        let origins = crate::score_view::page_origins(&self.score.pages, self.score.view == View::Page);
+        let origins = crate::score_view::page_origins(&self.score.pages, self.page_column());
         let id = crate::score_view::hit_test(&self.score.pages, &origins, desk)?;
         self.editor.event_of_id(id).is_some().then_some(id)
     }
@@ -109,7 +109,7 @@ impl App {
             return vec![];
         }
         let pages = self.pages_of(self.editor.movement);
-        let origins = crate::score_view::page_origins(&self.score.pages, true);
+        let origins = crate::score_view::page_origins(&self.score.pages, self.page_column());
         m.annotations
             .iter()
             .filter_map(|a| {
@@ -133,7 +133,7 @@ impl App {
         let scale = self.score.zoom * crate::score_view::BASE_PX;
         let centre = iced::Point::new((v.width / 2.0 - self.score.pan.x) / scale, (v.height / 2.0 - self.score.pan.y) / scale);
         let pages = self.pages_of(self.editor.movement);
-        let origins = crate::score_view::page_origins(&self.score.pages, true);
+        let origins = crate::score_view::page_origins(&self.score.pages, self.page_column());
         // The movement's page nearest the middle of the view.
         let Some(k) = pages.clone().min_by(|&a, &b| {
             let d = |k: usize| {
@@ -816,7 +816,7 @@ impl App {
     /// else the passage start or the caret on its staff.
     pub(crate) fn popover_anchor(&self) -> Option<iced::Point> {
         let ed = &self.editor;
-        let origins = score_view::page_origins(&self.score.pages, self.score.view == View::Page);
+        let origins = score_view::page_origins(&self.score.pages, self.page_column());
         let at = ed.structure_target().and_then(|(lane, pos)| Some(Caret { part: self.score.staff_lanes.iter().position(|&l| l == lane)?, quarter: quarters(pos), voice: None }));
         let desk = score_view::anchor(&self.score.pages, &origins, &self.pages_of(ed.movement), ed.selection, at)?;
         let px = self.score.zoom * score_view::BASE_PX;

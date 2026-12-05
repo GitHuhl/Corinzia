@@ -28,6 +28,7 @@ pub(crate) enum PrefsMsg {
     PartOnly(bool),
     VoiceColours(bool),
     WheelFaders(bool),
+    PagesColumn(bool),
     Midi(String),
     Paths(String),
     DefaultPaths(bool),
@@ -66,6 +67,7 @@ pub(crate) fn prefs_card(d: &PrefsDialog) -> Element<'_, Message> {
         button(text("Play only the selected passage's staves").size(13)).padding([5, 10]).style(theme::tool(d.draft.play_selection_only)).on_press(pm(PrefsMsg::SelectionOnly(!d.draft.play_selection_only))),
         button(text("Play only the part shown (in a player's part)").size(13)).padding([5, 10]).style(theme::tool(d.draft.play_part_only)).on_press(pm(PrefsMsg::PartOnly(!d.draft.play_part_only))),
         button(text("Colour notes by voice (on screen only)").size(13)).padding([5, 10]).style(theme::tool(d.draft.voice_colours)).on_press(pm(PrefsMsg::VoiceColours(!d.draft.voice_colours))),
+        button(text("Page view: pages one under another (off: side by side)").size(13)).padding([5, 10]).style(theme::tool(d.draft.pages_in_a_column)).on_press(pm(PrefsMsg::PagesColumn(!d.draft.pages_in_a_column))),
         button(text("The mouse wheel over a fader or pan knob moves it (off: it scrolls the mixer)").size(13)).padding([5, 10]).style(theme::tool(d.draft.wheel_moves_faders)).on_press(pm(PrefsMsg::WheelFaders(!d.draft.wheel_moves_faders))),
         column![
             label("More plugin folders (separated by ;)"),
@@ -116,6 +118,7 @@ impl App {
             PrefsMsg::PartOnly(on) => d.draft.play_part_only = on,
             PrefsMsg::VoiceColours(on) => d.draft.voice_colours = on,
             PrefsMsg::WheelFaders(on) => d.draft.wheel_moves_faders = on,
+            PrefsMsg::PagesColumn(on) => d.draft.pages_in_a_column = on,
             PrefsMsg::Paths(t) => d.paths = t,
             PrefsMsg::DefaultPaths(on) => d.draft.default_plugin_paths = on,
             PrefsMsg::Cancel => {

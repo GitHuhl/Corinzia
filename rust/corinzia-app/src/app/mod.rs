@@ -350,6 +350,9 @@ pub(crate) struct App {
     pub(crate) frames: u32,
     /// The window's size (logical pixels), for keeping the selection in view.
     pub(crate) window: Size,
+    /// The score desk's size as last laid out (zero until then): the
+    /// keypad and navigator are kept on it, whatever the window events said.
+    pub(crate) desk_size: std::cell::Cell<Size>,
     /// Files being dragged over the window, there (Wayland).
     pub(crate) drag_over: Option<iced::Point>,
 }
@@ -595,6 +598,7 @@ impl App {
             undo_tip: String::new(),
             screenshot: None,
             frames: 0,
+            desk_size: std::cell::Cell::new(Size::ZERO),
             window: (if cfg!(test) { None } else { crate::cli::args().size }).map_or(Size::new(1280.0, 860.0), |(w, h)| Size::new(w, h)),
             drag_over: None,
         };
@@ -805,6 +809,10 @@ impl App {
     /// The score canvas's size: the window less the toolbar, side panel and
     /// status bar (and their hairlines).
     pub(crate) fn viewport(&self) -> Size {
+        let desk = self.desk_size.get();
+        if desk.width > 0.0 && desk.height > 0.0 {
+            return desk;
+        }
         Size::new((self.window.width - self.side_width() - crate::splitter::SIZE).max(100.0), (self.window.height - TOOLBAR_HEIGHT - 1.0 - TRANSPORT_HEIGHT - 1.0 - 27.0).max(100.0))
     }
 
@@ -829,7 +837,7 @@ impl App {
             return;
         }
         let font = corinzia_layout::font::Font::bravura();
-        let origins = score_view::page_origins(&self.score.pages, self.score.view == View::Page);
+        let origins = score_view::page_origins(&self.score.pages, self.page_column());
         let mut r: Option<[f32; 4]> = None;
         for (p, o) in self.score.pages.iter().zip(&origins) {
             for it in p.items.iter().filter(|it| ids.contains(&it.id())) {
@@ -867,16 +875,24 @@ impl App {
         if !self.score.all_movements || pages.is_empty() {
             return;
         }
-        let origins = score_view::page_origins(&self.score.pages, self.score.view == View::Page);
+        let origins = score_view::page_origins(&self.score.pages, self.page_column());
         let px = self.score.zoom * score_view::BASE_PX;
         let vp = self.viewport();
         let visible = pages.clone().any(|k| {
+            let (x0, x1) = (origins[k].x * px + self.score.pan.x, (origins[k].x + self.score.pages[k].width) * px + self.score.pan.x);
             let (y0, y1) = (origins[k].y * px + self.score.pan.y, (origins[k].y + self.score.pages[k].height) * px + self.score.pan.y);
-            y1 > 0.0 && y0 < vp.height
+            x1 > 0.0 && x0 < vp.width && y1 > 0.0 && y0 < vp.height
         });
         if !visible {
-            self.score.pan.y = 24.0 - origins[pages.start].y * px;
+            // (Pages in a row or a column: to the first one's corner.)
+            self.score.pan = Vector::new(24.0 - origins[pages.start].x * px, 24.0 - origins[pages.start].y * px);
         }
+    }
+
+    /// Whether Page view stacks its pages in a column (the preference);
+    /// else they stand side by side, as a printed score opens.
+    pub(crate) fn page_column(&self) -> bool {
+        self.score.view == View::Page && self.prefs.pages_in_a_column
     }
 
     /// Ctrl+0: the page fills the canvas's width.

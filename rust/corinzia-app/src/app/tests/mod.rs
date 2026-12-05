@@ -23,7 +23,7 @@ fn app(view: View) -> App {
 
 /// Screen position (in the canvas) of the notehead with this id.
 fn head_on_screen(a: &App, id: u64) -> iced::Point {
-    let origins = score_view::page_origins(&a.score.pages, a.score.view == View::Page);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     for (p, o) in a.score.pages.iter().zip(&origins) {
         for it in &p.items {
             if let Item::Glyph { id: gid, .. } = it {
@@ -40,7 +40,7 @@ fn head_on_screen(a: &App, id: u64) -> iced::Point {
 
 /// The desk point (staff spaces) in the middle of the first item with this id.
 fn item_on_desk(a: &App, id: u64) -> iced::Point {
-    let origins = score_view::page_origins(&a.score.pages, a.score.view == View::Page);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     for (p, o) in a.score.pages.iter().zip(&origins) {
         if let Some(it) = p.items.iter().find(|it| it.id() == id) {
             let r = it.bounds(corinzia_layout::font::Font::bravura());
@@ -52,7 +52,7 @@ fn item_on_desk(a: &App, id: u64) -> iced::Point {
 
 /// Clicks what is at the middle of item `id`, `n` times (2 = a double-click).
 fn click_item(a: &mut App, id: u64, n: usize) {
-    let origins = score_view::page_origins(&a.score.pages, a.score.view == View::Page);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     let hit = score_view::hit_test(&a.score.pages, &origins, item_on_desk(a, id));
     assert_eq!(hit, Some(id), "item {id} is a click target");
     let _ = a.update(Message::Canvas(ViewEvent::Click { hit, at: None, shift: false }));
@@ -70,7 +70,7 @@ fn retype(a: &mut App, text: &str) {
 
 /// Right-clicks the desk point `at` (staff spaces).
 fn right_click(a: &mut App, at: iced::Point) {
-    let origins = score_view::page_origins(&a.score.pages, a.score.view == View::Page);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     let target = score_view::context_target(&a.score.pages, &origins, at).expect("a clef, signature or barline there");
     let px = a.score.zoom * score_view::BASE_PX;
     let screen = iced::Point::new(at.x * px + a.score.pan.x, at.y * px + a.score.pan.y);

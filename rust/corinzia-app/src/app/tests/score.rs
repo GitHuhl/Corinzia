@@ -57,7 +57,7 @@ fn the_note_input_shadow_follows_the_pointer_by_itself() {
     let mut state = score_view::Interaction::default();
     let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(1000.0, 700.0));
     let px = a.score.zoom * score_view::BASE_PX;
-    let origins = score_view::page_origins(&a.score.pages, true);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     let st = &a.score.pages[0].staves[0];
     let screen = |dx: f32| iced::Point::new((origins[0].x + st.left + 8.0 + dx) * px + a.score.pan.x, (origins[0].y + st.top + 1.0) * px + a.score.pan.y);
     let moved = |p: iced::Point, state: &mut score_view::Interaction| {
@@ -75,7 +75,7 @@ fn the_note_input_shadow_is_where_a_click_writes() {
     let _ = a.act(Action::SetInput(true));
     assert!(a.editor.input_mode);
     let g = score_view::Ghost { glyph: corinzia_layout::font::Glyph::NoteheadBlack.codepoint(), dots: 0, grid: 1.0 };
-    let origins = score_view::page_origins(&a.score.pages, true);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     // Over the first staff, a little into its second bar, a space above the top line.
     let st = a.score.pages[0].staves[0].clone();
     let col = *a.score.pages[0].columns.iter().filter(|c| c.system == st.system && c.quarter >= 4.0).nth(1).unwrap();
@@ -204,7 +204,7 @@ fn slurs_are_selected_and_moved_to_other_notes_with_the_mouse() {
     a.editor.clear_selection();
     a.sync();
     // A click on its curve selects it (not its note), with a handle at each end.
-    let origins = score_view::page_origins(&a.score.pages, true);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     let handles = score_view::slur_handles(&a.score.pages, &origins, slur);
     assert_eq!(handles.len(), 2, "start and end handles");
     let curve = iced::Point::new((handles[0].1.x + handles[1].1.x) / 2.0, (handles[0].1.y + handles[1].1.y) / 2.0);
@@ -257,7 +257,7 @@ fn clicking_a_notehead_selects_it() {
     let at = head_on_screen(&a, first);
     let px = a.score.zoom * score_view::BASE_PX;
     let desk = iced::Point::new((at.x - a.score.pan.x) / px, (at.y - a.score.pan.y) / px);
-    let origins = score_view::page_origins(&a.score.pages, true);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     assert_eq!(score_view::hit_test(&a.score.pages, &origins, desk), Some(first));
     let _ = a.update(Message::Canvas(ViewEvent::Click { hit: Some(first), at: None, shift: false }));
     a.editor.status.clear();
@@ -370,7 +370,7 @@ fn typing_in_input_mode_re_engraves() {
 fn clicking_a_staff_in_input_mode_enters_a_note() {
     let mut a = App::new(crate::editor::instruments::blank("T", &[("Flute", "Fl.", "treble")], 2), None, View::Page, String::new());
     key(&mut a, "n");
-    let origins = score_view::page_origins(&a.score.pages, true);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     let st = a.score.pages[0].staves[0].clone();
     // Second line from the top of a treble staff is D5; one beat in.
     let col = a.score.pages[0].columns.iter().find(|c| c.system == st.system && c.quarter == 0.0).unwrap();
@@ -385,7 +385,7 @@ fn clicking_a_staff_in_input_mode_enters_a_note() {
 #[test]
 fn marquee_selects_a_passage_and_popovers_apply() {
     let mut a = app(View::Page);
-    let origins = score_view::page_origins(&a.score.pages, true);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     let ids = score_view::ids_in(&a.score.pages, &origins, iced::Point::new(0.0, 0.0), iced::Point::new(1000.0, 1000.0));
     let _ = a.update(Message::Canvas(ViewEvent::Marquee { ids, shift: false }));
     let r = a.editor.range.unwrap();
@@ -670,7 +670,7 @@ fn lyrics_and_chords_are_typed_as_a_stream() {
     let _ = a.update(Message::Popover(PopoverMsg::Close));
     // A chord symbol is clickable: select it and delete it.
     let id = a.editor.movement().unwrap().lanes[1].chords[1].id;
-    let origins = score_view::page_origins(&a.score.pages, true);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     let item = a.score.pages[0].items.iter().find(|i| matches!(i, Item::Text { id: t, .. } if *t == id)).unwrap();
     let r = item.bounds(corinzia_layout::font::Font::bravura());
     let at = iced::Point::new((r[0] + r[2]) / 2.0 + origins[0].x, (r[1] + r[3]) / 2.0 + origins[0].y);
@@ -700,7 +700,7 @@ fn hairpins_are_selected_dragged_by_their_ends_and_deleted() {
     let start = flute(&a).iter().find(|e| e.spans & span::CRESC_START != 0).expect("a crescendo").id;
     let pid = ids::hairpin(start);
     // Its strokes carry its own id: a click on one selects it, not a note.
-    let origins = score_view::page_origins(&a.score.pages, true);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     let (page, mid) = a.score.pages.iter().enumerate().find_map(|(k, p)| p.items.iter().find_map(|i| match i {
         Item::Line { from, to, id, .. } if *id == pid => Some((k, iced::Point::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0))),
         _ => None,
@@ -746,7 +746,7 @@ fn a_time_signature_is_selected_and_hidden_from_its_menu() {
     let shown = |a: &App| a.score.pages[0].items.iter().find(|i| ids::as_meter(i.id()) == Some(0)).map(centre);
     let sign = |a: &App| a.score.pages[0].signposts.iter().find(|i| ids::as_meter(i.id()) == Some(0)).map(centre);
     let first_note = |a: &App| a.score.pages[0].items.iter().filter_map(|i| match i { Item::Glyph { at, id, .. } if *id != 0 && a.editor.locate(*id).is_some() => Some(at.x), _ => None }).fold(f32::MAX, f32::min);
-    let origins = score_view::page_origins(&a.score.pages, true);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     let at = shown(&a).expect("the 4/4, with its meter's id");
     // A click selects it, highlighted.
     let hit = score_view::hit_test(&a.score.pages, &origins, at);
@@ -755,7 +755,7 @@ fn a_time_signature_is_selected_and_hidden_from_its_menu() {
     assert!(a.score.selected.contains(&ids::meter(0)));
     // A right-click: selected, and its menu.
     let context = |a: &mut App, at: iced::Point| {
-        let origins = score_view::page_origins(&a.score.pages, true);
+        let origins = score_view::page_origins(&a.score.pages, a.page_column());
         let target = score_view::context_target(&a.score.pages, &origins, at).expect("a time signature there");
         assert_eq!(target, score_view::ContextTarget::Time(Some(0)));
         let screen = iced::Point::new(at.x * 10.0, at.y * 10.0);
@@ -802,7 +802,7 @@ fn a_tempo_mark_is_hidden_and_shown_from_its_menu() {
     let shown = |a: &App| a.score.pages[0].items.iter().find(|i| ids::as_tempo(i.id()) == Some(0)).map(centre);
     let sign = |a: &App| a.score.pages[0].signposts.iter().find(|i| ids::as_tempo(i.id()) == Some(0)).map(centre);
     let context = |a: &mut App, at: iced::Point| {
-        let origins = score_view::page_origins(&a.score.pages, true);
+        let origins = score_view::page_origins(&a.score.pages, a.page_column());
         let target = score_view::context_target(&a.score.pages, &origins, at).expect("a tempo mark there");
         assert_eq!(target, score_view::ContextTarget::Tempo(0));
         let _ = a.update(Message::Canvas(ViewEvent::Context { target, at: score_view::locate(&a.score.pages, &origins, at), screen: iced::Point::new(10.0, 10.0) }));
@@ -1066,7 +1066,7 @@ fn time_signatures_answer_right_clicks_in_every_music_font() {
         let mut p = demo::project();
         p.layout.music_font = f.name().into();
         let a = App::new(p, None, View::Page, String::new());
-        let origins = score_view::page_origins(&a.score.pages, true);
+        let origins = score_view::page_origins(&a.score.pages, a.page_column());
         let font = corinzia_layout::font::Font::bravura();
         let digit = a.score.pages[0].items.iter().find(|i| matches!(i, Item::Glyph { id, .. } if corinzia_score::score::ids::as_meter(*id).is_some())).expect("a time signature");
         let r = digit.bounds(font);
@@ -1095,7 +1095,7 @@ fn a_click_on_a_notehead_selects_the_note_even_if_the_hand_moves() {
     use iced::mouse::{Button, Cursor, Event as M};
     use iced::widget::canvas::{Event, Program};
     let mut a = App::new(demo::orchestra(), None, View::Page, String::new());
-    let origins = score_view::page_origins(&a.score.pages, true);
+    let origins = score_view::page_origins(&a.score.pages, a.page_column());
     let font = corinzia_layout::font::Font::bravura();
     let px = a.score.zoom * score_view::BASE_PX;
     let screen = |a: &App, x: f32, y: f32| iced::Point::new((origins[0].x + x) * px + a.score.pan.x, (origins[0].y + y) * px + a.score.pan.y);

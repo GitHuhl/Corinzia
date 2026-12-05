@@ -138,7 +138,7 @@ impl App {
         }
         ScoreView {
             pages: &self.score.pages,
-            vertical: self.score.view == View::Page,
+            vertical: self.page_column(),
             zoom: self.score.zoom,
             pan: self.score.pan,
             selected: &self.score.selected,
@@ -175,7 +175,10 @@ impl App {
         let hline = || container(Space::new()).height(1).width(Length::Fill).style(theme::hairline);
         let body: Element<'_, Message> = match self.tab {
             Tab::Score => {
-                row![self.side_panel(), crate::splitter::view(true, Message::SplitPanel), self.desk()].height(Length::Fill).into()
+                row![self.side_panel(), crate::splitter::view(true, Message::SplitPanel), iced::widget::responsive(move |size| {
+                    self.desk_size.set(size);
+                    self.desk()
+                })].height(Length::Fill).into()
             }
             Tab::Explore => {
                 let panel = container(container(self.along_panel()).max_width(1100)).padding(iced::Padding { top: 16.0, left: 20.0, right: 20.0, bottom: 0.0 }).width(Length::Fill).align_x(iced::Alignment::Center);
@@ -475,7 +478,7 @@ impl App {
     fn navigator_card(&self) -> Element<'_, Message> {
         let n = self.score.nav;
         let alpha = if n.hovered || n.grab.is_some() { 1.0 } else { 0.5 };
-        let vertical = self.score.view == View::Page;
+        let vertical = self.page_column();
         let origins = crate::score_view::page_origins(&self.score.pages, vertical);
         // The miniature is drawn again only when the engraving changes.
         let key = self.score.pages_gen.wrapping_mul(2) + vertical as u64;
