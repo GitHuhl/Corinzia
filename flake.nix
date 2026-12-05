@@ -4,7 +4,7 @@
   # Pinned to the NixOS stable channel. The channel tarball is used instead of
   # github:NixOS/nixpkgs so the flake also resolves behind proxies that block
   # GitHub archive downloads.
-  inputs.nixpkgs.url = "https://channels.nixos.org/nixos-26.05/nixexprs.tar.xz";
+  inputs.nixpkgs.url = "https://channels.nixos.org/nixos-26.11/nixexprs.tar.xz";
 
   outputs = { self, nixpkgs }:
     let
