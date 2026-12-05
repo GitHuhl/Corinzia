@@ -1045,7 +1045,14 @@ fn draw_highlight(frame: &mut Frame, page: &DisplayList, origin: Vector, h: High
             continue;
         }
         let x0 = column_x(page, sys, h.start.max(c0.quarter)).unwrap_or(c0.x) - 0.8;
-        let x1 = if h.end >= c1.quarter { top.right } else { column_x(page, sys, h.end).unwrap_or(c1.x) - 0.8 };
+        // A range ending at a bar's end stops at its barline (not at the
+        // next bar's first note, past a time or key signature).
+        let barline = page.barlines.iter().find(|b| b.system == sys && (b.quarter - h.end).abs() < 1e-9).map(|b| b.x);
+        let x1 = match barline {
+            Some(x) => x,
+            None if h.end >= c1.quarter => top.right,
+            None => column_x(page, sys, h.end).unwrap_or(c1.x) - 0.8,
+        };
         let (y0, y1) = (top.top - 1.5, bottom.top + 5.5);
         frame.fill_rectangle(Point::new(origin.x + x0, origin.y + y0), Size::new(x1 - x0, y1 - y0), Color { a: 0.13, ..SELECTED });
     }

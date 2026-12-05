@@ -497,14 +497,26 @@ pub fn parse_chord(text: &str) -> Option<String> {
 }
 
 // ------------------------------------------------------------ positions --
+/// The length of the bar containing `pos`: its meter's, ended early by a
+/// time signature coming inside it (the barline is there), as engraved.
 pub fn bar_length(m: &Movement, pos: Frac) -> Frac {
+    let start = bar_start_at_or_before(m, pos);
+    let len = meter_length(m, pos);
+    match m.meter.iter().find(|x| x.at > start && x.at < start + len) {
+        Some(next) => next.at - start,
+        None => len,
+    }
+}
+
+/// The length of a whole bar of the meter at `pos`.
+pub fn meter_length(m: &Movement, pos: Frac) -> Frac {
     m.meter.iter().rfind(|x| x.at <= pos).map(|x| Frac::new(x.num, x.den)).unwrap_or(Frac::int(1))
 }
 
 /// Start of the bar containing `pos`.
 pub fn bar_start_at_or_before(m: &Movement, pos: Frac) -> Frac {
     let start = m.meter.iter().rfind(|x| x.at <= pos).map(|x| x.at).unwrap_or(Frac::ZERO);
-    let len = bar_length(m, pos);
+    let len = meter_length(m, pos);
     let rel = pos - start;
     let bars = (rel.num * len.den) / (rel.den * len.num);
     start + len * Frac::int(bars)
@@ -541,7 +553,7 @@ pub fn bar_number(m: &Movement, pos: Frac) -> (usize, Frac) {
     let first = if pickup(m).is_some() { 0 } else { 1 };
     if pos >= m.length && !starts.is_empty() {
         // Past the end: count on in the last bar's meter.
-        let len = bar_length(m, pos);
+        let len = meter_length(m, pos);
         let extra = (pos - m.length) * Frac::new(len.den, len.num);
         let n = starts.len() + (extra.num / extra.den) as usize - pickup(m).is_some() as usize;
         return (n + 1, pos - (m.length + len * Frac::int(extra.num / extra.den)));
@@ -588,6 +600,29 @@ pub fn set_meter_grouped(m: &mut Movement, at: Frac, num: i64, den: i64, beams: 
     // (A hidden one retyped stays hidden.)
     let hidden = m.meter.iter().any(|x| x.at == at && x.hidden);
     replace_at(&mut m.meter, at, Meter { at, num, den, pickup: false, beams, hidden, common }, |k| k.at);
+}
+
+/// [`set_meter_grouped`], and if the bars of the new meter do not reach
+/// the next time signature evenly, the bar left over before it gets a
+/// time signature of its own length (4/4 where 6/4 was, before the 6/4
+/// comes back: a bar of 4/4, then one of 2/4), so the score says what
+/// each bar holds.
+pub fn change_meter(m: &mut Movement, at: Frac, num: i64, den: i64, beams: [u8; 8], common: bool) {
+    let at = match m.meter.iter().find(|x| x.at == at && x.pickup) {
+        Some(p) => at + Frac::new(p.num, p.den),
+        None => at,
+    };
+    set_meter_grouped(m, at, num, den, beams, common);
+    let Some(next) = m.meter.iter().find(|x| x.at > at).map(|x| x.at) else { return };
+    let len = Frac::new(num.max(1), den.max(1));
+    let span = next - at;
+    let whole = span * Frac::new(len.den, len.num);
+    let rem = span - len * Frac::int(whole.num / whole.den);
+    if rem > Frac::ZERO {
+        let r = rem * Frac::int(den);
+        let (n, d) = if r.den == 1 { (r.num, den) } else { (rem.num, rem.den) };
+        set_meter(m, next - rem, n, d);
+    }
 }
 
 /// A time signature with its beam groups: "7/8 2+2+3", "2+2+3/8",
@@ -1223,44 +1258,65 @@ fn rest_bars(m: &Movement) -> Vec<(Frac, Frac, Frac, Frac)> {
     out
 }
 
-/// Rests as they are written: never across a barline, and inside a bar
-/// cut as the meter wants (each starts on a multiple of its value and
-/// none hides a beat; see `decompose_rest`), each its own rest. A whole
-/// bar's rest stays one, and rests in tuplets are left as they are.
-/// Whether anything changed.
-pub fn split_rests(m: &mut Movement, ids: &mut Ids) -> bool {
+/// Notes and rests as they are written, each its own: never across a
+/// barline, and inside a bar cut into the values the engraver writes. A
+/// note's pieces are tied; a rest's follow the meter's rules (each starts
+/// on a multiple of its value and none hides a beat; see
+/// `decompose_rest`), a whole bar's rest staying one. What sits in a
+/// tuplet, or is half of a two-note tremolo, is left as it is. Whether
+/// anything changed.
+pub fn split_written(m: &mut Movement, ids: &mut Ids) -> bool {
+    use corinzia_score::score::span;
     let bars = rest_bars(m);
     let mut changed = false;
     for lane in m.lanes.iter_mut() {
         for v in lane.voices.iter_mut() {
             let in_tuplet = |a: Frac, b: Frac| v.tuplets.iter().any(|t| t.start < b && a < t.end());
-            let needs = |e: &Event| {
-                e.is_rest() && !in_tuplet(e.start, e.end()) && {
-                    let pieces = rest_pieces(&bars, e.start, e.end());
-                    pieces.len() > 1
+            let pieces = |e: &Event| -> Option<Vec<(Frac, Frac)>> {
+                if in_tuplet(e.start, e.end()) || e.spans & span::TREM_PAIR != 0 || v.events.iter().any(|o| o.end() == e.start && o.spans & span::TREM_PAIR != 0) {
+                    return None;
                 }
+                let p = if e.is_rest() { rest_pieces(&bars, e.start, e.end()) } else { note_pieces(&bars, e.start, e.end()) };
+                (p.len() > 1).then_some(p)
             };
-            if !v.events.iter().any(needs) {
+            if !v.events.iter().any(|e| pieces(e).is_some()) {
                 continue;
             }
             let mut out = Vec::with_capacity(v.events.len() + 4);
             for e in v.events.iter() {
-                if !needs(e) {
+                let Some(p) = pieces(e) else {
                     out.push(e.clone());
                     continue;
-                }
-                for (k, (start, duration)) in rest_pieces(&bars, e.start, e.end()).into_iter().enumerate() {
+                };
+                let n = p.len();
+                // What goes on to the next note (a glissando, letting it
+                // ring) stays with the last piece; the rest with the first.
+                let onward = span::GLISS | span::WAVY | span::LET_RING;
+                for (k, (start, duration)) in p.into_iter().enumerate() {
                     let mut piece = e.clone();
+                    piece.start = start;
+                    piece.duration = duration;
                     if k > 0 {
-                        // Only the first keeps what was on the rest.
                         piece.id = ids.next();
                         piece.dynamic = None;
                         piece.lyrics.clear();
-                        piece.spans = 0;
                         piece.articulations = 0;
+                        piece.graces.clear();
+                        piece.fingering.clear();
+                        piece.spans &= span::STROKES;
+                        for h in piece.heads.iter_mut() {
+                            h.id = ids.next();
+                        }
                     }
-                    piece.start = start;
-                    piece.duration = duration;
+                    if k + 1 < n {
+                        piece.spans &= !onward;
+                        // Tied on into the next piece.
+                        for h in piece.heads.iter_mut() {
+                            h.tie = true;
+                        }
+                    } else {
+                        piece.spans |= e.spans & onward;
+                    }
                     out.push(piece);
                 }
             }
@@ -1269,6 +1325,40 @@ pub fn split_rests(m: &mut Movement, ids: &mut Ids) -> bool {
         }
     }
     changed
+}
+
+/// A note over `[a, b)` cut at barlines and into written values.
+fn note_pieces(bars: &[(Frac, Frac, Frac, Frac)], a: Frac, b: Frac) -> Vec<(Frac, Frac)> {
+    let mut out = Vec::new();
+    for &(start, len, _, _) in bars {
+        let (x, y) = (a.max(start), b.min(start + len));
+        if x >= y {
+            continue;
+        }
+        let mut t = x;
+        for nv in corinzia_score::values::decompose(y - x) {
+            let d = nv.length().min(y - t);
+            if d <= Frac::ZERO {
+                break;
+            }
+            out.push((t, d));
+            t = t + d;
+        }
+        if t < y {
+            // (A sliver too short to write joins the piece before it.)
+            match out.last_mut() {
+                Some(last) if last.0 >= x => last.1 = last.1 + (y - t),
+                _ => out.push((t, y - t)),
+            }
+        }
+    }
+    // Past the last bar (the movement still growing): as it is.
+    match out.last() {
+        Some(&(s, d)) if s + d < b => out.push((s + d, b - s - d)),
+        None => out.push((a, b - a)),
+        _ => {}
+    }
+    out
 }
 
 /// A rest over `[a, b)` cut at barlines and by the meter.

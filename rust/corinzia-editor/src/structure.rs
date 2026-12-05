@@ -387,7 +387,7 @@ impl Editor {
                 at = bar;
                 label = "Time signature".into();
                 Box::new(move |m, _| {
-                    edit::set_meter_grouped(m, bar, n, d, beams, symbol);
+                    edit::change_meter(m, bar, n, d, beams, symbol);
                     // Keep the movement a whole number of bars in the new meter.
                     let last = edit::bar_start_at_or_before(m, m.length);
                     if last != m.length {
