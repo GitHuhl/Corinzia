@@ -725,6 +725,14 @@ impl App {
                             c
                         })
                         .collect(),
+                    barlines: l
+                        .barlines
+                        .into_iter()
+                        .map(|mut c| {
+                            c.x += dx;
+                            c
+                        })
+                        .collect(),
                     pictures: l.pictures.into_iter().map(|p| p.translated(dx, dy)).collect(),
                     text_font: l.text_font,
                 };

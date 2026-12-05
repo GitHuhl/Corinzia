@@ -92,6 +92,8 @@ pub struct DisplayList {
     pub items: Vec<Item>,
     pub staves: Vec<StaffGeom>,
     pub columns: Vec<Column>,
+    /// Each bar's closing barline: where its bar ends (quarters) and its x.
+    pub barlines: Vec<Column>,
     /// Marks shown on screen only, never printed: where a hidden time
     /// signature stands (to find it again).
     pub signposts: Vec<Item>,

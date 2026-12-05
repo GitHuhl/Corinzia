@@ -437,6 +437,7 @@ impl<'a> Engraver<'a> {
         // Glyphs the chosen music font has are drawn in it.
         self.font.mark(&mut self.out.items);
         self.font.mark(&mut self.out.signposts);
+        self.out.barlines = self.ms.iter().map(|m| { let end = m.start + m.len; Column { quarter: end.num as f64 / end.den as f64 * 4.0, x: m.x1, system: 0 } }).collect();
         (self.out, self.sky)
     }
 

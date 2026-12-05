@@ -547,6 +547,11 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
                 c.system = sys_index;
                 c
             }));
+            cur.barlines.extend(sys.list.barlines.iter().cloned().map(|mut c| {
+                c.x += dx;
+                c.system = sys_index;
+                c
+            }));
             y = dy + sys.bot_ref;
         }
     }
