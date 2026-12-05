@@ -671,8 +671,8 @@ unsafe extern "C" fn state_load(p: *const clap_plugin, stream: *const clap_istre
         return false;
     }
     let e = Effect::from(p);
-    for (i, chunk) in bytes[4..].chunks_exact(8).enumerate() {
-        e.set(i, f64::from_le_bytes(chunk.try_into().unwrap()));
+    for (i, chunk) in bytes[4..].as_chunks::<8>().0.iter().enumerate() {
+        e.set(i, f64::from_le_bytes(*chunk));
     }
     true
 }
