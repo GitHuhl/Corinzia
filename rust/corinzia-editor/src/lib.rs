@@ -379,7 +379,7 @@ impl Editor {
         // Rests as they are written (a project saved before they were).
         let mut ids = Ids(ed.project.next_id);
         for m in ed.project.movements.iter_mut() {
-            edit::split_rests(m, &mut ids);
+            edit::split_written(m, &mut ids);
         }
         ed.project.next_id = ids.0;
         ed
@@ -417,7 +417,7 @@ impl Editor {
             if let Some(m) = self.project.movements.get_mut(self.movement) {
                 edit::sync_bar_repeats(m, &mut ids);
                 // Rests as they are written: one per rest on the page.
-                edit::split_rests(m, &mut ids);
+                edit::split_written(m, &mut ids);
             }
             self.project.next_id = ids.0;
         }

@@ -113,7 +113,11 @@ fn changing_durations_of_a_passage_and_at_the_end() {
     e.spec.base = edit::BaseDuration::Whole;
     e.set_selection_duration();
     assert_eq!(e.movement().unwrap().length, Frac::int(3));
-    assert_eq!(rhythm(&e, 0).last().unwrap(), "G5:4");
+    // From beat 4 a whole note is a quarter tied over the barline to a
+    // dotted half: each bar holds its own.
+    let r = rhythm(&e, 0);
+    assert_eq!(r[r.len() - 2..], ["G5:1".to_string(), "G5:3".to_string()]);
+    assert!(events(&e, 0, 0)[r.len() - 2].heads[0].tie);
     // In voice 1 the rests between are written as the meter wants: a
     // half rest to end bar 1; a half and a quarter rest in bar 2.
     assert_eq!(rhythm(&e, 0)[4..7], ["r:2".to_string(), "r:2".to_string(), "r:1".to_string()]);
@@ -751,7 +755,45 @@ fn rests_never_cross_a_barline_and_each_written_rest_is_its_own() {
     v.retain(|x| x.start < Frac::new(1, 2));
     v.push(edit::make_event(&mut edit::Ids(9_000), Frac::new(1, 2), Frac::new(3, 2), &[], 0));
     m.lanes[0].voices[0].events = std::sync::Arc::new(v);
-    assert!(edit::split_rests(&mut m, &mut edit::Ids(10_000)));
+    assert!(edit::split_written(&mut m, &mut edit::Ids(10_000)));
     let rests: Vec<(Frac, Frac)> = m.lanes[0].voices[0].events.iter().filter(|x| x.is_rest()).map(|x| (x.start, x.duration)).collect();
     assert_eq!(rests, [(Frac::new(1, 4), Frac::new(1, 4)), (Frac::new(1, 2), Frac::new(1, 2)), (Frac::int(1), Frac::int(1))]);
+}
+
+#[test]
+fn a_bar_changed_from_six_four_to_four_four_holds_only_its_own_music() {
+    let mut e = blank();
+    e.select_bar(0, Frac::ZERO, false);
+    e.apply_popover(PopoverKind::Time, "6/4").unwrap();
+    // Two dotted halves in bar 1, and bar 2 marked 6/4 itself.
+    e.set_input_mode(true);
+    e.caret = Frac::ZERO;
+    e.spec.base = edit::BaseDuration::Half;
+    e.spec.dots = 1;
+    e.enter_note(0, false);
+    e.enter_note(1, false);
+    e.set_input_mode(false);
+    e.select_bar(0, f(3, 2), false);
+    e.apply_popover(PopoverKind::Time, "6/4").unwrap();
+    // Bar 1 becomes 4/4: the two beats left before the 6/4 are a bar of
+    // 2/4, and the D over the new barline is tied across it.
+    e.select_bar(0, Frac::ZERO, false);
+    e.apply_popover(PopoverKind::Time, "4/4").unwrap();
+    let m = e.movement().unwrap();
+    let meters: Vec<(Frac, i64, i64)> = m.meter.iter().map(|x| (x.at, x.num, x.den)).collect();
+    assert_eq!(meters[..3], [(Frac::ZERO, 4, 4), (Frac::int(1), 2, 4), (f(3, 2), 6, 4)]);
+    assert_eq!(edit::bar_starts(m)[..3], [Frac::ZERO, Frac::int(1), f(3, 2)]);
+    assert_eq!(rhythm(&e, 0)[..3], ["C5:3", "D5:1", "D5:2"]);
+    let evs = events(&e, 0, 0);
+    assert!(evs[1].heads[0].tie, "tied over the barline");
+    assert_ne!(evs[1].heads[0].id, evs[2].heads[0].id, "each bar's note its own");
+    // Every bar selected holds only what is inside its barlines.
+    for at in [Frac::ZERO, Frac::int(1), f(3, 2)] {
+        e.select_bar(0, at, false);
+        let r = e.range.unwrap();
+        assert_eq!((r.from, r.to), (at, at + edit::bar_length(e.movement().unwrap(), at)));
+        for ev in events(&e, 0, 0).iter().filter(|x| x.start >= r.from && x.start < r.to) {
+            assert!(ev.end() <= r.to, "nothing in bar at {at:?} runs past its barline");
+        }
+    }
 }
