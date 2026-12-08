@@ -1156,6 +1156,47 @@ fn a_notehead_dragged_up_or_down_takes_the_pitch_there() {
     assert_eq!(head(&a, id).pitch, to);
 }
 
+/// With a passage or picked notes selected, dragging one of their
+/// noteheads moves them all by as many steps; one outside the selection
+/// moves alone.
+#[test]
+fn dragging_a_selected_note_moves_the_whole_selection() {
+    let mut a = app(View::Page);
+    let heads = |a: &App| -> Vec<(u64, i32)> {
+        a.editor.project.movements[0].lanes[0].voices[0].events.iter().flat_map(|e| e.heads.iter().map(|h| (h.id, corinzia_edit::diatonic(h.pitch)))).collect()
+    };
+    let before = heads(&a);
+    let evs: Vec<_> = a.editor.project.movements[0].lanes[0].voices[0].events.iter().filter(|e| !e.heads.is_empty()).cloned().collect();
+    // The first bar of the top staff as a passage.
+    a.editor.select_bar(0, evs[0].start, false);
+    let r = a.editor.range.unwrap();
+    let inside: Vec<u64> = evs.iter().filter(|e| r.from <= e.start && e.start < r.to).flat_map(|e| e.heads.iter().map(|h| h.id)).collect();
+    assert!(inside.len() > 1, "a bar with several notes");
+    let id = inside[inside.len() - 1];
+    for steps in [1, 2] {
+        let _ = a.update(Message::Canvas(ViewEvent::PitchDrag { id, steps }));
+    }
+    let _ = a.update(Message::Canvas(ViewEvent::PitchDragEnd));
+    let after = heads(&a);
+    for (h, d) in &before {
+        let now = after.iter().find(|x| x.0 == *h).unwrap().1;
+        assert_eq!(now, if inside.contains(h) { d + 2 } else { *d }, "head {h}");
+    }
+    assert!(a.editor.range.is_some(), "the passage stays selected");
+    a.editor.undo();
+    assert_eq!(heads(&a), before, "one drag, one undo step");
+    // Picked notes (as Select similar leaves them): the two picked move.
+    let picked = vec![inside[0], inside[1]];
+    a.editor.clear_selection();
+    a.editor.picked = picked.clone();
+    let _ = a.update(Message::Canvas(ViewEvent::PitchDrag { id: picked[0], steps: -1 }));
+    let _ = a.update(Message::Canvas(ViewEvent::PitchDragEnd));
+    for (h, d) in heads(&a) {
+        let was = before.iter().find(|x| x.0 == h).unwrap().1;
+        assert_eq!(d, if picked.contains(&h) { was - 1 } else { was });
+    }
+}
+
 /// A dynamic dragged from the panel onto a note goes on that note; one let
 /// go where it was taken is a click; one dropped off the music, nowhere.
 #[test]

@@ -793,45 +793,99 @@ impl Editor {
     }
 
     /// A notehead dragged `steps` staff positions from where it was when the
-    /// drag began: it takes the key's pitch there (as written). The whole
-    /// drag is one undo step; `end_gesture` ends it. False if `id` is not a
-    /// note.
+    /// drag began: it takes the key's pitch there (as written). If it is
+    /// part of the selection (a passage, or picked notes), every selected
+    /// note moves with it by as many steps. The whole drag is one undo
+    /// step; `end_gesture` ends it. False if `id` is not a note.
     pub fn drag_pitch(&mut self, id: Id, steps: i32) -> bool {
-        let Some((loc, e)) = self.event_of(id).map(|(l, e)| (l, e.clone())) else { return false };
+        let Some((_, e)) = self.event_of(id).map(|(l, e)| (l, e.clone())) else { return false };
         let head = match edit::find_event(std::slice::from_ref(&e), id) {
             Some((_, Some(h))) => h,
             Some((e, None)) if e.heads.len() == 1 => 0,
             _ => return false,
         };
-        let (start, head_id) = (e.start, e.heads[head].id);
-        let from = match self.pitch_drag {
-            Some((d, p)) if d == head_id => p,
+        let head_id = e.heads[head].id;
+        let moving = match &self.pitch_drag {
+            Some((d, heads)) if *d == head_id => heads.clone(),
             _ => {
-                let p = e.heads[head].pitch;
-                self.pitch_drag = Some((head_id, p));
-                p
+                let heads = self.drag_group(head_id, e.start);
+                self.pitch_drag = Some((head_id, heads.clone()));
+                heads
             }
         };
-        let p = if steps == 0 || self.lane_is_percussion(loc.lane) {
-            edit::from_diatonic(edit::diatonic(from) + steps, from.alter as i32)
-        } else {
-            let by = self.written_interval(loc.lane, start);
-            let Some(m) = self.movement() else { return false };
-            let fifths = corinzia_model::shift_key(key_fifths_at(m, start), by.fifths());
-            let d = edit::diatonic(from.transposed(by)) + steps;
-            edit::nearest_pitch(d.rem_euclid(7), None, fifths, edit::from_diatonic(d, 0)).transposed(by.inverse())
-        };
+        // Each head's new pitch, in its own staff's key and transposition.
+        let mut to: Vec<(Id, Pitch)> = Vec::with_capacity(moving.len());
+        for &(h, from) in &moving {
+            let Some((loc, ev)) = self.event_of(h) else { continue };
+            to.push((h, self.stepped_pitch(loc.lane, ev.start, from, steps)));
+        }
         let before = self.snapshot();
         let Some(m) = self.project.movements.get_mut(self.movement) else { return false };
-        let evs = std::sync::Arc::make_mut(&mut m.lanes[loc.lane].voices[loc.voice].events);
-        let Some(ev) = evs.iter_mut().find(|e| e.heads.iter().any(|h| h.id == head_id)) else { return false };
-        if let Some(h) = ev.heads.iter_mut().find(|h| h.id == head_id) {
-            h.pitch = p;
+        let mut any = false;
+        for l in m.lanes.iter_mut() {
+            for v in l.voices.iter_mut() {
+                if !v.events.iter().any(|e| e.heads.iter().any(|h| to.iter().any(|t| t.0 == h.id))) {
+                    continue;
+                }
+                let evs = std::sync::Arc::make_mut(&mut v.events);
+                for ev in evs.iter_mut() {
+                    let mut touched = false;
+                    for h in ev.heads.iter_mut() {
+                        if let Some(&(_, p)) = to.iter().find(|t| t.0 == h.id) {
+                            h.pitch = p;
+                            touched = true;
+                        }
+                    }
+                    if touched {
+                        ev.heads.sort_by_key(|h| h.pitch.midi_key());
+                        any = true;
+                    }
+                }
+            }
         }
-        ev.heads.sort_by_key(|h| h.pitch.midi_key());
+        if !any {
+            self.project = before;
+            return false;
+        }
         self.commit_with(before, "Pitch", true, Some(head_id));
-        self.selection = Some(head_id);
+        if moving.len() == 1 {
+            self.selection = Some(head_id);
+        }
         true
+    }
+
+    /// The heads a drag on `head` moves, with their pitches now: the
+    /// picked notes or the passage it is part of, else itself.
+    fn drag_group(&self, head: Id, start: Frac) -> Vec<(Id, Pitch)> {
+        let Some(m) = self.movement() else { return vec![] };
+        let all = || m.lanes.iter().enumerate().flat_map(|(li, l)| l.voices.iter().flat_map(move |v| v.events.iter().map(move |e| (li, e))));
+        if self.picked.contains(&head) {
+            return all().flat_map(|(_, e)| e.heads.iter()).filter(|h| self.picked.contains(&h.id)).map(|h| (h.id, h.pitch)).collect();
+        }
+        let lane = self.locate(head).map(|l| l.lane);
+        if let (Some(r), Some(lane)) = (self.range, lane) {
+            if (r.lane_from..=r.lane_to).contains(&lane) && r.from <= start && start < r.to {
+                return all()
+                    .filter(|(li, e)| (r.lane_from..=r.lane_to).contains(li) && r.from <= e.start && e.start < r.to && !self.lane_is_percussion(*li))
+                    .flat_map(|(_, e)| e.heads.iter().map(|h| (h.id, h.pitch)))
+                    .collect();
+            }
+        }
+        let Some((_, e)) = self.event_of(head) else { return vec![] };
+        e.heads.iter().filter(|h| h.id == head).map(|h| (h.id, h.pitch)).collect()
+    }
+
+    /// `from` (as stored) moved `steps` staff positions on `lane` at `at`:
+    /// the key's pitch there as written; on percussion, the line itself.
+    fn stepped_pitch(&self, lane: usize, at: Frac, from: Pitch, steps: i32) -> Pitch {
+        if steps == 0 || self.lane_is_percussion(lane) {
+            return edit::from_diatonic(edit::diatonic(from) + steps, from.alter as i32);
+        }
+        let by = self.written_interval(lane, at);
+        let Some(m) = self.movement() else { return from };
+        let fifths = corinzia_model::shift_key(key_fifths_at(m, at), by.fifths());
+        let d = edit::diatonic(from.transposed(by)) + steps;
+        edit::nearest_pitch(d.rem_euclid(7), None, fifths, edit::from_diatonic(d, 0)).transposed(by.inverse())
     }
 
     /// Adds a note `interval` above the chord's top note (2 a second, 3 a

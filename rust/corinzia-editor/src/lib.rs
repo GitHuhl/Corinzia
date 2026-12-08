@@ -120,7 +120,9 @@ pub struct Editor {
     /// The last commit's merge key: a slider drag is one undo step.
     merge: Option<(String, Id)>,
     /// A notehead being dragged: its id and pitch when the drag began.
-    pitch_drag: Option<(Id, Pitch)>,
+    /// A notehead being dragged, and every head it moves (itself, or the
+    /// selection it is in) with its pitch when the drag began.
+    pitch_drag: Option<(Id, Vec<(Id, Pitch)>)>,
     /// Unsaved changes.
     pub modified: bool,
     pub status: String,
