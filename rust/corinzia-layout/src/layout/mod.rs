@@ -572,6 +572,12 @@ impl<'a> Engraver<'a> {
                 owner.insert(h.id, n.part);
             }
         }
+        // Slurs and the like belong to their part too: a slur high over a
+        // staff is nearer the staff above, and as that staff's it would
+        // let the two come too close.
+        for sp in self.spanners() {
+            owner.entry(sp.id).or_insert(sp.part);
+        }
         for item in &self.out.items {
             if let Item::Text { anchor: 2, .. } = item {
                 continue; // instrument names live left of the system

@@ -1423,3 +1423,30 @@ fn a_click_on_a_rest_in_note_input_writes_a_note_over_it() {
     assert!(!first.is_rest(), "the rest was written over");
     assert_eq!(first.start, Frac::ZERO);
 }
+
+/// The Festival's last page: the slurs over the first violins' high notes
+/// keep clear of the timpani's dynamics and hairpins above them (a slur
+/// was once counted as the timpani's, and the staves came too close).
+#[test]
+fn the_festival_ending_has_no_collision_between_timpani_and_violins() {
+    let mut a = app(View::Page);
+    let _ = a.update(Message::OpenDemo(0));
+    a.sync();
+    let page = a.score.pages.last().expect("pages").clone();
+    let font = corinzia_layout::font::Font::bravura();
+    let staves = &page.staves;
+    // The timpani: the staff above the first violins' (the strings' first).
+    let violins = staves.iter().map(|s| s.part).max().unwrap() - 4;
+    let (timp, vln) = (staves.iter().find(|s| s.part == violins - 1).unwrap().top, staves.iter().find(|s| s.part == violins).unwrap().top);
+    assert!(vln > timp + 4.0);
+    let slurs: Vec<[f32; 4]> = page.items.iter().filter(|i| matches!(i, corinzia_layout::display::Item::Crescent { .. })).map(|i| i.bounds(font)).filter(|r| r[1] > timp + 4.0 && r[3] < vln).collect();
+    assert!(!slurs.is_empty(), "the violins' slurs on the last page");
+    let under: Vec<[f32; 4]> = page.items.iter().filter(|i| !matches!(i, corinzia_layout::display::Item::Crescent { .. })).map(|i| i.bounds(font)).filter(|r| r[1] > timp + 4.5 && r[3] < timp + 9.0).collect();
+    assert!(!under.is_empty(), "the timpani's dynamics");
+    for d in &under {
+        for s in &slurs {
+            let overlap = d[0] < s[2] && s[0] < d[2] && d[1] < s[3] && s[1] < d[3];
+            assert!(!overlap, "timpani mark {d:?} meets violin slur {s:?}");
+        }
+    }
+}

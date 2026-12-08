@@ -37,18 +37,26 @@ fn engrave_with(score: &Score, opt: &Options, ms: Vec<Measure>, notes: Vec<Note>
         e.orig = extra.orig.clone();
         e
     };
-    let (list, sky) = new(ms.clone(), notes.clone()).engrave();
-    let mut tops = vec![0.0f32; sky.len()];
-    for p in 1..sky.len() {
-        let need = sky[p - 1].clearance_above(&sky[p], STAFF_PADDING);
-        tops[p] = tops[p - 1] + need.max(opt.staff_distance);
+    let (mut list, mut sky) = new(ms.clone(), notes.clone()).engrave();
+    let mut tops: Vec<f32> = (0..sky.len()).map(|p| p as f32 * opt.staff_distance).collect();
+    // Spread apart, things placed against the staves (dynamics under a
+    // staff, slurs over the next) can land differently: engrave again until
+    // no staff needs more room than it has (a few rounds at most).
+    for _ in 0..3 {
+        let mut want = vec![0.0f32; sky.len()];
+        for p in 1..sky.len() {
+            let need = sky[p - 1].clearance_above(&sky[p], STAFF_PADDING);
+            want[p] = want[p - 1] + need.max(opt.staff_distance).max(tops[p] - tops[p - 1]);
+        }
+        if want.iter().zip(&tops).all(|(w, t)| (w - t).abs() < 0.01) {
+            break;
+        }
+        tops = want;
+        let mut e = new(ms.clone(), notes.clone());
+        e.tops = tops.clone();
+        (list, sky) = e.engrave();
     }
-    if tops.iter().enumerate().all(|(p, t)| (t - p as f32 * opt.staff_distance).abs() < 0.01) {
-        return list;
-    }
-    let mut e = new(ms, notes);
-    e.tops = tops;
-    e.engrave().0
+    list
 }
 
 /// The staves a system shows when empty ones are left out: those with
