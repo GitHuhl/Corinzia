@@ -1998,3 +1998,34 @@ fn ledger_lines_of_close_notes_stay_apart() {
         assert!(w[1].0 - w[0].1 >= 0.25, "neighbours' ledger lines touch: {w:?}");
     }
 }
+
+/// High notes slurred over a staff never meet the dynamics and hairpins
+/// under the staff above: the slur belongs to its own staff, and the
+/// staves move apart until each has the room it needs.
+#[test]
+fn a_high_slur_keeps_clear_of_the_dynamics_above() {
+    let s = score(
+        &[
+            ("bass", &["d4\\ff r d r | r2 r4 a, | r1 | d4 r r2 | r1 | a,1\\cr | a,1\\fff | d1"]),
+            ("treble", &["d'''2\\ff( cis''' | b''2 d''') | e'''2( cis''') | d'''4( a'' fis'' a'') | fis'''2( e''' | d''' e''') | fis'''2\\fff e''' | d'''1"]),
+        ],
+        (4, 4),
+        0,
+    );
+    let l = layout_line(&s, &Options::default());
+    preview("slur-under-dynamics", &l);
+    let font = corinzia_layout::font::Font::bravura();
+    let slur_ids: Vec<u64> = s.slurs.iter().map(|x| x.id).collect();
+    let slurs: Vec<[f32; 4]> = l.items.iter().filter(|i| matches!(i, Item::Crescent { id, .. } if slur_ids.contains(id))).map(|i| i.bounds(font)).collect();
+    assert!(slurs.len() >= 3, "the slurs drawn: {}", slurs.len());
+    // Everything of the upper staff drawn below its lines: the dynamics and the hairpin.
+    let top0 = l.staves.iter().find(|st| st.part == 0).unwrap().top;
+    let under: Vec<[f32; 4]> = l.items.iter().map(|i| i.bounds(font)).filter(|r| r[1] > top0 + 4.5 && r[3] < top0 + 9.0 && !slurs.contains(r)).collect();
+    assert!(!under.is_empty(), "the dynamics under the bass staff");
+    for a in &under {
+        for b in &slurs {
+            let overlap = a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+            assert!(!overlap, "{a:?} meets the slur {b:?}");
+        }
+    }
+}

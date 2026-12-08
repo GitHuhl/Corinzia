@@ -1156,6 +1156,47 @@ fn a_notehead_dragged_up_or_down_takes_the_pitch_there() {
     assert_eq!(head(&a, id).pitch, to);
 }
 
+/// With a passage or picked notes selected, dragging one of their
+/// noteheads moves them all by as many steps; one outside the selection
+/// moves alone.
+#[test]
+fn dragging_a_selected_note_moves_the_whole_selection() {
+    let mut a = app(View::Page);
+    let heads = |a: &App| -> Vec<(u64, i32)> {
+        a.editor.project.movements[0].lanes[0].voices[0].events.iter().flat_map(|e| e.heads.iter().map(|h| (h.id, corinzia_edit::diatonic(h.pitch)))).collect()
+    };
+    let before = heads(&a);
+    let evs: Vec<_> = a.editor.project.movements[0].lanes[0].voices[0].events.iter().filter(|e| !e.heads.is_empty()).cloned().collect();
+    // The first bar of the top staff as a passage.
+    a.editor.select_bar(0, evs[0].start, false);
+    let r = a.editor.range.unwrap();
+    let inside: Vec<u64> = evs.iter().filter(|e| r.from <= e.start && e.start < r.to).flat_map(|e| e.heads.iter().map(|h| h.id)).collect();
+    assert!(inside.len() > 1, "a bar with several notes");
+    let id = inside[inside.len() - 1];
+    for steps in [1, 2] {
+        let _ = a.update(Message::Canvas(ViewEvent::PitchDrag { id, steps }));
+    }
+    let _ = a.update(Message::Canvas(ViewEvent::PitchDragEnd));
+    let after = heads(&a);
+    for (h, d) in &before {
+        let now = after.iter().find(|x| x.0 == *h).unwrap().1;
+        assert_eq!(now, if inside.contains(h) { d + 2 } else { *d }, "head {h}");
+    }
+    assert!(a.editor.range.is_some(), "the passage stays selected");
+    a.editor.undo();
+    assert_eq!(heads(&a), before, "one drag, one undo step");
+    // Picked notes (as Select similar leaves them): the two picked move.
+    let picked = vec![inside[0], inside[1]];
+    a.editor.clear_selection();
+    a.editor.picked = picked.clone();
+    let _ = a.update(Message::Canvas(ViewEvent::PitchDrag { id: picked[0], steps: -1 }));
+    let _ = a.update(Message::Canvas(ViewEvent::PitchDragEnd));
+    for (h, d) in heads(&a) {
+        let was = before.iter().find(|x| x.0 == h).unwrap().1;
+        assert_eq!(d, if picked.contains(&h) { was - 1 } else { was });
+    }
+}
+
 /// A dynamic dragged from the panel onto a note goes on that note; one let
 /// go where it was taken is a click; one dropped off the music, nowhere.
 #[test]
@@ -1212,7 +1253,7 @@ fn the_navigator_shows_the_place_pressed() {
 
 /// A triad, every way the guide gives: in note input C then Alt+3 Alt+3,
 /// or Shift+E Shift+G; outside note input on the selected note (or the
-/// panel's +3 button); below with Alt+Shift; and a note already there.
+/// Add to chord popover); below with Alt+Shift; and a note already there.
 #[test]
 fn triads_are_written_by_intervals_letters_and_the_panel() {
     use iced::keyboard::{key::Named, Key, Modifiers};
@@ -1242,7 +1283,7 @@ fn triads_are_written_by_intervals_letters_and_the_panel() {
     let _ = a.act(Action::Note { step: 3, chord: true });
     let _ = a.act(Action::Note { step: 5, chord: true });
     assert_eq!(chord_at(&a, after).iter().map(|x| x.0).collect::<Vec<_>>(), [1, 3, 5]);
-    // Outside note input, on the selected note: the panel's +3, twice.
+    // Outside note input, on the selected note.
     let _ = a.act(Action::SetInput(false));
     let first = a.editor.project.movements[0].lanes[0].voices[0].events.iter().find(|e| e.start == start).unwrap().heads[0].id;
     a.editor.select(Some(first));
@@ -1256,6 +1297,62 @@ fn triads_are_written_by_intervals_letters_and_the_panel() {
     a.editor.clear_selection();
     let _ = a.act(Action::AddInterval(3));
     assert!(a.editor.status.starts_with("Select a note"));
+}
+
+/// Chords several notes at a time: the Add to chord popover (Alt+I)
+/// measures each interval from the chord's lowest note, a bare number in
+/// the key and a quality exactly; in note input Shift+click adds the
+/// clicked pitch to the chord, above or below, rather than overwriting it.
+#[test]
+fn chords_from_the_intervals_popover_and_shift_clicks() {
+    use iced::keyboard::{Key, Modifiers};
+    let heads_at = |a: &App, start: corinzia_score::Frac| -> Vec<(i8, i8, i8)> {
+        let ev = a.editor.project.movements[0].lanes[0].voices[0].events.iter().find(|e| e.start == start && !e.heads.is_empty()).unwrap().clone();
+        ev.heads.iter().map(|h| (h.pitch.step, h.pitch.alter, h.pitch.octave)).collect()
+    };
+    assert_eq!(keys::map(&Key::Character("i".into()), Modifiers::ALT, true), Some(Action::Popover(PopoverKind::Intervals)));
+    let mut a = app(View::Page);
+    let _ = a.act(Action::SetInput(true));
+    let start = a.editor.caret;
+    let _ = a.act(Action::Note { step: 0, chord: false });
+    let c = heads_at(&a, start)[0];
+    // "3 5": a triad on C, in one undo step.
+    a.editor.apply_popover(PopoverKind::Intervals, "3 5").unwrap();
+    assert_eq!(heads_at(&a, start).iter().map(|h| h.0).collect::<Vec<_>>(), [0, 2, 4]);
+    let _ = a.act(Action::Undo);
+    assert_eq!(heads_at(&a, start).len(), 1, "one undo takes both notes away");
+    // Exact qualities: a minor third (E♭) and a perfect fifth over C.
+    a.editor.apply_popover(PopoverKind::Intervals, "m3, P5").unwrap();
+    assert_eq!(heads_at(&a, start), [c, (2, -1, c.2), (4, 0, c.2)]);
+    assert!(a.editor.apply_popover(PopoverKind::Intervals, "m3").is_err(), "E♭ is there already");
+    // Below the lowest note: an octave under C.
+    a.editor.apply_popover(PopoverKind::Intervals, "-8").unwrap();
+    assert_eq!(heads_at(&a, start)[0], (0, 0, c.2 - 1));
+    // Nonsense, or notes there already, is an error and changes nothing.
+    assert!(a.editor.apply_popover(PopoverKind::Intervals, "banana").is_err());
+    assert!(a.editor.apply_popover(PopoverKind::Intervals, "").is_err());
+    assert_eq!(heads_at(&a, start).len(), 4);
+    // The caret shows chord mode with a +.
+    let _ = a.act(Action::ChordMode);
+    assert!(a.editor.chord_mode);
+    let _ = a.act(Action::ChordMode);
+
+    // Shift+click in note input: the clicked pitch joins the chord, above
+    // and below, and the first note stays.
+    let mut a = app(View::Page);
+    a.sync();
+    let _ = a.act(Action::SetInput(true));
+    let start = a.editor.caret;
+    let q = crate::app::quarters(start);
+    a.click(None, Some(StaffPoint { page: 0, part: 0, quarter: q, step_below_top: 6 }), false);
+    let first = heads_at(&a, start);
+    assert_eq!(first.len(), 1);
+    a.click(None, Some(StaffPoint { page: 0, part: 0, quarter: q, step_below_top: 2 }), true);
+    a.click(None, Some(StaffPoint { page: 0, part: 0, quarter: q, step_below_top: 9 }), true);
+    let h = heads_at(&a, start);
+    assert_eq!(h.len(), 3, "two notes added, none overwritten: {h:?}");
+    assert!(h.contains(&first[0]));
+    assert!(h[0] != first[0] && h[2] != first[0], "one below and one above the first note: {h:?}");
 }
 
 /// A text box: added on the page in view and typed into, engraved there
@@ -1325,4 +1422,31 @@ fn a_click_on_a_rest_in_note_input_writes_a_note_over_it() {
     let first = &a.editor.project.movements[0].lanes[0].voices[0].events[0];
     assert!(!first.is_rest(), "the rest was written over");
     assert_eq!(first.start, Frac::ZERO);
+}
+
+/// The Festival's last page: the slurs over the first violins' high notes
+/// keep clear of the timpani's dynamics and hairpins above them (a slur
+/// was once counted as the timpani's, and the staves came too close).
+#[test]
+fn the_festival_ending_has_no_collision_between_timpani_and_violins() {
+    let mut a = app(View::Page);
+    let _ = a.update(Message::OpenDemo(0));
+    a.sync();
+    let page = a.score.pages.last().expect("pages").clone();
+    let font = corinzia_layout::font::Font::bravura();
+    let staves = &page.staves;
+    // The timpani: the staff above the first violins' (the strings' first).
+    let violins = staves.iter().map(|s| s.part).max().unwrap() - 4;
+    let (timp, vln) = (staves.iter().find(|s| s.part == violins - 1).unwrap().top, staves.iter().find(|s| s.part == violins).unwrap().top);
+    assert!(vln > timp + 4.0);
+    let slurs: Vec<[f32; 4]> = page.items.iter().filter(|i| matches!(i, corinzia_layout::display::Item::Crescent { .. })).map(|i| i.bounds(font)).filter(|r| r[1] > timp + 4.0 && r[3] < vln).collect();
+    assert!(!slurs.is_empty(), "the violins' slurs on the last page");
+    let under: Vec<[f32; 4]> = page.items.iter().filter(|i| !matches!(i, corinzia_layout::display::Item::Crescent { .. })).map(|i| i.bounds(font)).filter(|r| r[1] > timp + 4.5 && r[3] < timp + 9.0).collect();
+    assert!(!under.is_empty(), "the timpani's dynamics");
+    for d in &under {
+        for s in &slurs {
+            let overlap = d[0] < s[2] && s[0] < d[2] && d[1] < s[3] && s[1] < d[3];
+            assert!(!overlap, "timpani mark {d:?} meets violin slur {s:?}");
+        }
+    }
 }

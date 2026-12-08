@@ -120,7 +120,9 @@ pub struct Editor {
     /// The last commit's merge key: a slider drag is one undo step.
     merge: Option<(String, Id)>,
     /// A notehead being dragged: its id and pitch when the drag began.
-    pitch_drag: Option<(Id, Pitch)>,
+    /// A notehead being dragged, and every head it moves (itself, or the
+    /// selection it is in) with its pitch when the drag began.
+    pitch_drag: Option<(Id, Vec<(Id, Pitch)>)>,
     /// Unsaved changes.
     pub modified: bool,
     pub status: String,
@@ -755,6 +757,8 @@ pub enum PopoverKind {
     Instrument,
     Transpose,
     Filter,
+    /// Notes added to the chord by interval: "3 5", "-8", "m3".
+    Intervals,
     /// A Byzantine chant's syllables, typed as a stream.
     ChantLyric,
     /// A Byzantine chant's mode.
@@ -818,6 +822,7 @@ impl PopoverKind {
             PopoverKind::Instrument => "Instrument change",
             PopoverKind::Transpose => "Transpose",
             PopoverKind::Filter => "Select only",
+            PopoverKind::Intervals => "Add to chord",
             PopoverKind::GoTo => "Go to",
             PopoverKind::ChantLyric => "Syllables",
             PopoverKind::ChantMode => "Mode (ἦχος)",
@@ -851,6 +856,7 @@ impl PopoverKind {
             PopoverKind::Composer => "J. S. Bach",
             PopoverKind::Instrument => "Piccolo, Clarinet in A, Flute…; empty removes",
             PopoverKind::Transpose => "up M2, down P5, -m3, octave; to Eb",
+            PopoverKind::Intervals => "3 5 (a triad), -8, m3, P5, M6: from the lowest note",
             PopoverKind::Filter => "top, bottom, voice 2, above C5, F#, staccato, tied, rests, dynamics mf, lyrics",
             PopoverKind::ChantLyric => "Syllable; space = next neume, - = the word goes on",
             PopoverKind::ChantMode => "1–8, α΄, πλ. β΄, βαρύς, plagal 4",

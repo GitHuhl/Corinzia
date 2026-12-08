@@ -244,6 +244,10 @@ pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
     if alt && !ctrl && c == 'm' {
         return Some(Metronome);
     }
+    // Alt+I: the Intervals popover, several chord notes at once.
+    if alt && !ctrl && c == 'i' {
+        return Some(Popover(PopoverKind::Intervals));
+    }
     // Alt+2–8: an interval above the chord's top note; with Shift (the
     // shifted digits), below its bottom.
     if alt && !ctrl && ('2'..='8').contains(&c) {

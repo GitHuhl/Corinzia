@@ -11,13 +11,21 @@ use std::sync::Arc;
 pub const PEAK_FRAMES: usize = 256;
 
 /// A decoded file at the engine's rate.
-#[derive(Debug)]
 pub struct AudioData {
     /// One channel (mono) or two.
     pub channels: Vec<Vec<f32>>,
     pub sample_rate: f64,
     /// (min, max) of the channels together, per [`PEAK_FRAMES`] frames.
     pub peaks: Vec<(f32, f32)>,
+}
+
+/// Its size, not its samples: the arrange view fingerprints its clips by
+/// their debug text every frame, and minutes of sound written out as
+/// numbers took most of a second.
+impl std::fmt::Debug for AudioData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AudioData").field("channels", &self.channels.len()).field("frames", &self.frames()).field("sample_rate", &self.sample_rate).field("peaks", &self.peaks.len()).finish()
+    }
 }
 
 impl AudioData {

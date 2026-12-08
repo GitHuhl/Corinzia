@@ -169,7 +169,6 @@ struct Tools<'a> {
     lines: Vec<Element<'a, Action>>,
     beams: Vec<Element<'a, Action>>,
     editing: Vec<Element<'a, Action>>,
-    chord: Vec<Element<'a, Action>>,
 }
 
 fn tools(ed: &Editor, voice_colours: bool, alpha: f32) -> Tools<'_> {
@@ -220,7 +219,7 @@ fn tools(ed: &Editor, voice_colours: bool, alpha: f32) -> Tools<'_> {
         tool_a(alpha, "3", false, ed.tuplet_input.is_some(), "Triplets; ; for any tuplet, : to end", Action::Triplet),
         tool_a(alpha, "\u{E4E5}", true, false, "Rest (R or , in input mode)", Action::Rest),
         tool_a(alpha, "\u{E560}", true, ed.grace_input.is_some(), "Grace notes (/ slashed, ? plain)", Action::GraceInput(true)),
-        tool_a(alpha, "♬", false, ed.chord_mode, "Chord mode (Q)", Action::ChordMode),
+        tool_a(alpha, "♬", false, ed.chord_mode, "Chord mode (Q): letters stack into a chord at the caret (+); → moves on. Shift+letter or Shift+click adds one note; Alt+2–8 an interval; Alt+I several", Action::ChordMode),
     ];
     let accidentals = vec![
         tool_a(alpha, "\u{E260}", true, alter == Some(-1), "Flat (-)", Action::Accidental(-1)),
@@ -301,22 +300,11 @@ fn tools(ed: &Editor, voice_colours: bool, alpha: f32) -> Tools<'_> {
         tool_a(alpha, "≈", false, false, "Select similar (Ctrl+Shift+A)", Action::SelectSimilar),
         tool_a(alpha, "⧩", false, false, "Select only… top, voice 2, above C5, F#, staccato, dynamics (Ctrl+F)", Action::Popover(PopoverKind::Filter)),
     ];
-    // Chords: a note this interval above the chord's top (Alt+2–8).
-    const CHORD: [(&str, &str); 7] = [
-        ("+2", "Add a second above the chord's top note (Alt+2)"),
-        ("+3", "Add a third above the chord's top note (Alt+3). A triad: a note, then +3, +3"),
-        ("+4", "Add a fourth above the chord's top note (Alt+4)"),
-        ("+5", "Add a fifth above the chord's top note (Alt+5)"),
-        ("+6", "Add a sixth above the chord's top note (Alt+6)"),
-        ("+7", "Add a seventh above the chord's top note (Alt+7)"),
-        ("+8", "Add an octave above the chord's top note (Alt+8)"),
-    ];
-    let chord: Vec<_> = CHORD.iter().enumerate().map(|(i, (l, h))| tool_a(alpha, l, false, false, h, Action::AddInterval(i as i32 + 2))).collect();
-    Tools { durations, rhythm, accidentals, voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing, chord }
+    Tools { durations, rhythm, accidentals, voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing }
 }
 
 pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
-    let Tools { durations, rhythm, accidentals, mut voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing, chord } = tools(ed, voice_colours, 1.0);
+    let Tools { durations, rhythm, accidentals, mut voices, voice_extras, arts, ornaments, dynamics, lines, beams, editing } = tools(ed, voice_colours, 1.0);
     // Longest first: the longa and breve before the whole note.
     let mut durations: Vec<Option<Element<'_, Action>>> = durations.into_iter().map(Some).collect();
     let durations: Vec<Element<'_, Action>> = [8, 7, 0, 1, 2, 3, 4, 5, 6].iter().filter_map(|&i| durations[i].take()).collect();
@@ -327,8 +315,6 @@ pub fn notes(ed: &Editor, voice_colours: bool) -> Element<'_, Action> {
         grid(rhythm, 7),
         heading("Accidental"),
         grid(accidentals, 7),
-        heading("Chord"),
-        grid(chord, 7),
         heading("Voice"),
         grid(voices, 7),
         heading("Articulations"),
@@ -432,6 +418,7 @@ pub fn structure(ed: &Editor, all_movements: bool) -> Element<'_, Action> {
         pop("Clef or octave line…", PopoverKind::Clef, "Shift+C: treble, bass… 8va, 8vb, loco"),
         pop("Instrument change…", PopoverKind::Instrument, "Shift+I: a doubling (Piccolo…), from here on"),
         pop("Transpose…", PopoverKind::Transpose, "Ctrl+Shift+T: the passage, or the whole score"),
+        pop("Add to chord…", PopoverKind::Intervals, "Alt+I: 3 5 (a triad), -8, m3, P5"),
         wide("Explode chords", false, "Select the chords' staff and the staves to fill: top note to the top staff", Action::Explode),
         wide("Reduce to chords", false, "Select staves: combined on an empty one among them, else the top one", Action::Reduce),
         wide("Tablature", false, "On or off for the staff's instrument: frets under the staff", Action::Tab),

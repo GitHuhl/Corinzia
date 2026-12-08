@@ -76,13 +76,19 @@ selected note or chord):
 
 * **Intervals:** Alt+2 to Alt+8 add a second to an octave above the
   chord's top note, in the key; Alt+Shift+2 to 8 add below its bottom
-  note. A C major triad: **C**, **Alt+3**, **Alt+3** (C, E, G). The
-  Notes panel's **Chord** row (+2 to +8) does the same with the mouse.
+  note. A C major triad: **C**, **Alt+3**, **Alt+3** (C, E, G).
+* **Several at once:** Alt+I (or Add to chord… in the Score panel) opens a
+  popover that takes intervals from the chord's lowest note: "3 5" is a
+  triad, "3 5 7" a seventh chord, "-8" an octave below. A bare number
+  fits the key; a quality is exact: "m3", "M6", "P5", "A4", "d5". All
+  the notes go in as one undo step.
 * **Letters:** in note input, Shift+A–G adds that note above the one just
-  entered. Q turns chord mode on: plain letters keep adding to the chord
-  until Q is pressed again.
+  entered. Q (or the ♬ button) turns chord mode on: a small + shows on
+  the caret, and plain letters keep adding to the chord until Q is
+  pressed again; → moves on to the next beat.
 * **Mouse:** in note input, Shift+click on the staff adds the note there
-  to the chord at that beat.
+  to the chord at that beat, above or below, instead of changing its
+  pitch.
 * **MIDI keyboard:** keys held together are entered as one chord.
 
 **Voices.** A staff holds up to four voices, each with its own colour, shown

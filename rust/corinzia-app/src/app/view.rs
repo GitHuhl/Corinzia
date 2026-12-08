@@ -144,7 +144,7 @@ impl App {
         let ed = &self.editor;
         // Lanes to the staves they are engraved on (a part shows some).
         let staff_of = |lane: usize| self.score.staff_lanes.iter().position(|&l| l == lane);
-        let caret = ed.input_mode.then(|| staff_of(ed.caret_lane)).flatten().map(|s| Caret { part: s, quarter: quarters(ed.caret), voice: self.prefs.voice_colours.then_some(ed.voice) });
+        let caret = ed.input_mode.then(|| staff_of(ed.caret_lane)).flatten().map(|s| Caret { part: s, quarter: quarters(ed.caret), voice: self.prefs.voice_colours.then_some(ed.voice), chord: ed.chord_mode });
         let highlight = ed.range.and_then(|r| {
             let shown: Vec<usize> = (r.lane_from..=r.lane_to).filter_map(staff_of).collect();
             Some(Highlight { part_from: *shown.first()?, part_to: *shown.last()?, start: quarters(r.from), end: quarters(r.to) })

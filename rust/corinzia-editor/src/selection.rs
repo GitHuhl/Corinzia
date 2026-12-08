@@ -793,45 +793,99 @@ impl Editor {
     }
 
     /// A notehead dragged `steps` staff positions from where it was when the
-    /// drag began: it takes the key's pitch there (as written). The whole
-    /// drag is one undo step; `end_gesture` ends it. False if `id` is not a
-    /// note.
+    /// drag began: it takes the key's pitch there (as written). If it is
+    /// part of the selection (a passage, or picked notes), every selected
+    /// note moves with it by as many steps. The whole drag is one undo
+    /// step; `end_gesture` ends it. False if `id` is not a note.
     pub fn drag_pitch(&mut self, id: Id, steps: i32) -> bool {
-        let Some((loc, e)) = self.event_of(id).map(|(l, e)| (l, e.clone())) else { return false };
+        let Some((_, e)) = self.event_of(id).map(|(l, e)| (l, e.clone())) else { return false };
         let head = match edit::find_event(std::slice::from_ref(&e), id) {
             Some((_, Some(h))) => h,
             Some((e, None)) if e.heads.len() == 1 => 0,
             _ => return false,
         };
-        let (start, head_id) = (e.start, e.heads[head].id);
-        let from = match self.pitch_drag {
-            Some((d, p)) if d == head_id => p,
+        let head_id = e.heads[head].id;
+        let moving = match &self.pitch_drag {
+            Some((d, heads)) if *d == head_id => heads.clone(),
             _ => {
-                let p = e.heads[head].pitch;
-                self.pitch_drag = Some((head_id, p));
-                p
+                let heads = self.drag_group(head_id, e.start);
+                self.pitch_drag = Some((head_id, heads.clone()));
+                heads
             }
         };
-        let p = if steps == 0 || self.lane_is_percussion(loc.lane) {
-            edit::from_diatonic(edit::diatonic(from) + steps, from.alter as i32)
-        } else {
-            let by = self.written_interval(loc.lane, start);
-            let Some(m) = self.movement() else { return false };
-            let fifths = corinzia_model::shift_key(key_fifths_at(m, start), by.fifths());
-            let d = edit::diatonic(from.transposed(by)) + steps;
-            edit::nearest_pitch(d.rem_euclid(7), None, fifths, edit::from_diatonic(d, 0)).transposed(by.inverse())
-        };
+        // Each head's new pitch, in its own staff's key and transposition.
+        let mut to: Vec<(Id, Pitch)> = Vec::with_capacity(moving.len());
+        for &(h, from) in &moving {
+            let Some((loc, ev)) = self.event_of(h) else { continue };
+            to.push((h, self.stepped_pitch(loc.lane, ev.start, from, steps)));
+        }
         let before = self.snapshot();
         let Some(m) = self.project.movements.get_mut(self.movement) else { return false };
-        let evs = std::sync::Arc::make_mut(&mut m.lanes[loc.lane].voices[loc.voice].events);
-        let Some(ev) = evs.iter_mut().find(|e| e.heads.iter().any(|h| h.id == head_id)) else { return false };
-        if let Some(h) = ev.heads.iter_mut().find(|h| h.id == head_id) {
-            h.pitch = p;
+        let mut any = false;
+        for l in m.lanes.iter_mut() {
+            for v in l.voices.iter_mut() {
+                if !v.events.iter().any(|e| e.heads.iter().any(|h| to.iter().any(|t| t.0 == h.id))) {
+                    continue;
+                }
+                let evs = std::sync::Arc::make_mut(&mut v.events);
+                for ev in evs.iter_mut() {
+                    let mut touched = false;
+                    for h in ev.heads.iter_mut() {
+                        if let Some(&(_, p)) = to.iter().find(|t| t.0 == h.id) {
+                            h.pitch = p;
+                            touched = true;
+                        }
+                    }
+                    if touched {
+                        ev.heads.sort_by_key(|h| h.pitch.midi_key());
+                        any = true;
+                    }
+                }
+            }
         }
-        ev.heads.sort_by_key(|h| h.pitch.midi_key());
+        if !any {
+            self.project = before;
+            return false;
+        }
         self.commit_with(before, "Pitch", true, Some(head_id));
-        self.selection = Some(head_id);
+        if moving.len() == 1 {
+            self.selection = Some(head_id);
+        }
         true
+    }
+
+    /// The heads a drag on `head` moves, with their pitches now: the
+    /// picked notes or the passage it is part of, else itself.
+    fn drag_group(&self, head: Id, start: Frac) -> Vec<(Id, Pitch)> {
+        let Some(m) = self.movement() else { return vec![] };
+        let all = || m.lanes.iter().enumerate().flat_map(|(li, l)| l.voices.iter().flat_map(move |v| v.events.iter().map(move |e| (li, e))));
+        if self.picked.contains(&head) {
+            return all().flat_map(|(_, e)| e.heads.iter()).filter(|h| self.picked.contains(&h.id)).map(|h| (h.id, h.pitch)).collect();
+        }
+        let lane = self.locate(head).map(|l| l.lane);
+        if let (Some(r), Some(lane)) = (self.range, lane) {
+            if (r.lane_from..=r.lane_to).contains(&lane) && r.from <= start && start < r.to {
+                return all()
+                    .filter(|(li, e)| (r.lane_from..=r.lane_to).contains(li) && r.from <= e.start && e.start < r.to && !self.lane_is_percussion(*li))
+                    .flat_map(|(_, e)| e.heads.iter().map(|h| (h.id, h.pitch)))
+                    .collect();
+            }
+        }
+        let Some((_, e)) = self.event_of(head) else { return vec![] };
+        e.heads.iter().filter(|h| h.id == head).map(|h| (h.id, h.pitch)).collect()
+    }
+
+    /// `from` (as stored) moved `steps` staff positions on `lane` at `at`:
+    /// the key's pitch there as written; on percussion, the line itself.
+    fn stepped_pitch(&self, lane: usize, at: Frac, from: Pitch, steps: i32) -> Pitch {
+        if steps == 0 || self.lane_is_percussion(lane) {
+            return edit::from_diatonic(edit::diatonic(from) + steps, from.alter as i32);
+        }
+        let by = self.written_interval(lane, at);
+        let Some(m) = self.movement() else { return from };
+        let fifths = corinzia_model::shift_key(key_fifths_at(m, at), by.fifths());
+        let d = edit::diatonic(from.transposed(by)) + steps;
+        edit::nearest_pitch(d.rem_euclid(7), None, fifths, edit::from_diatonic(d, 0)).transposed(by.inverse())
     }
 
     /// Adds a note `interval` above the chord's top note (2 a second, 3 a
@@ -844,10 +898,44 @@ impl Editor {
         if !(2..=8).contains(&n) {
             return;
         }
-        let steps = (n - 1) * interval.signum();
-        // The chord: in note input, the one ending at the caret in the voice
-        // written into; else the selection's.
-        let target = if self.input_mode {
+        let Some(target) = self.chord_target() else {
+            self.status = "Select a note (or enter one in note input) to add to its chord".into();
+            return;
+        };
+        let p = self.chord_pitch(&target, ChordStep::Diatonic((n - 1) * interval.signum()), interval > 0);
+        const NAMES: [&str; 7] = ["second", "third", "fourth", "fifth", "sixth", "seventh", "octave"];
+        let by = self.written_interval(target.0, target.2.start);
+        match self.add_chord_pitches(&target, &[p]) {
+            Some(_) => self.status = format!("Added {} a {} {} (Alt+2–8 above, Alt+Shift below)", pitch_name(p.transposed(by)), NAMES[(n - 2) as usize], if interval > 0 { "above" } else { "below" }),
+            None => self.status = format!("{} is in the chord already", pitch_name(p.transposed(by))),
+        }
+    }
+
+    /// The Intervals popover (Alt+I): several notes added to the chord at
+    /// once, each measured from its lowest note. "3 5" makes a triad, "-8"
+    /// an octave below; a bare number fits the key, a quality ("m3", "P5",
+    /// "A4", "M6") is exact.
+    pub fn add_intervals(&mut self, text: &str) -> Result<(), String> {
+        let tokens: Vec<&str> = text.split(|c: char| c.is_whitespace() || c == ',').filter(|t| !t.is_empty()).collect();
+        if tokens.is_empty() {
+            return Err("Type intervals: 3 5, -6, m3, P5".into());
+        }
+        let steps = tokens.iter().map(|t| parse_chord_step(t).ok_or_else(|| format!("Not an interval: {t} (try 3, -6, m3, P5, octave)"))).collect::<Result<Vec<_>, _>>()?;
+        let target = self.chord_target().ok_or("Select a note (or enter one in note input) to add to its chord")?;
+        let pitches: Vec<Pitch> = steps.iter().map(|&s| self.chord_pitch(&target, s, false)).collect();
+        match self.add_chord_pitches(&target, &pitches) {
+            Some(added) => {
+                self.status = format!("Added {added} note{} to the chord", if added == 1 { "" } else { "s" });
+                Ok(())
+            }
+            None => Err("Those notes are in the chord already".into()),
+        }
+    }
+
+    /// The chord intervals go on: in note input, the one ending at the caret
+    /// in the voice written into; else the selection's.
+    fn chord_target(&self) -> Option<(usize, usize, Event)> {
+        if self.input_mode {
             self.movement().and_then(|m| {
                 let lane = self.caret_lane.min(m.lanes.len().checked_sub(1)?);
                 let vi = m.lanes[lane].voices.iter().position(|v| v.index == self.voice)?;
@@ -856,42 +944,56 @@ impl Editor {
             })
         } else {
             self.selection.and_then(|id| self.event_of(id).map(|(loc, e)| (loc.lane, loc.voice, e.clone()))).filter(|(_, _, e)| !e.heads.is_empty())
-        };
-        let Some((lane, vi, e)) = target else {
-            self.status = "Select a note (or enter one in note input) to add to its chord".into();
-            return;
-        };
-        let by = self.written_interval(lane, e.start);
-        let perc = self.lane_is_percussion(lane);
-        let Some(m) = self.movement() else { return };
-        let fifths = if perc { 0 } else { corinzia_model::shift_key(key_fifths_at(m, e.start), by.fifths()) };
-        let from = if steps > 0 { e.heads.last() } else { e.heads.first() }.map(|h| h.pitch.transposed(by)).unwrap_or_default();
-        let d = edit::diatonic(from) + steps;
-        let p = if perc { edit::from_diatonic(d, 0) } else { edit::nearest_pitch(d.rem_euclid(7), None, fifths, edit::from_diatonic(d, 0)) }.transposed(by.inverse());
-        let start = e.start;
-        let mut out = None;
-        self.transact("Add to chord", |m, ids| {
-            let evs = m.lanes[lane].voices[vi].events.clone();
-            match edit::add_to_chord(&evs, start, p, ids) {
-                Some(r) => {
-                    set_events(m, lane, vi, &r);
-                    out = Some(r);
-                    true
-                }
-                None => false,
-            }
-        });
-        let name = |p: Pitch| format!("{}{}{}", ["C", "D", "E", "F", "G", "A", "B"][p.step.rem_euclid(7) as usize], ["𝄫", "♭", "", "♯", "𝄪"][(p.alter.clamp(-2, 2) + 2) as usize], p.octave);
-        const NAMES: [&str; 7] = ["second", "third", "fourth", "fifth", "sixth", "seventh", "octave"];
-        match out {
-            Some(r) => {
-                if !self.input_mode {
-                    self.selection = r.focus.or(self.selection);
-                }
-                self.status = format!("Added {} a {} {} (Alt+2–8 above, Alt+Shift below)", name(p.transposed(by)), NAMES[(n - 2) as usize], if steps > 0 { "above" } else { "below" });
-            }
-            None => self.status = format!("{} is in the chord already", name(p.transposed(by))),
         }
+    }
+
+    /// The pitch (as stored, concert) `step` away from the chord: a
+    /// diatonic step goes from its top note (`from_top`, upwards) or its
+    /// bottom note and takes the key's accidental; an exact interval goes
+    /// from the bottom note as written.
+    fn chord_pitch(&self, (lane, _, e): &(usize, usize, Event), step: ChordStep, from_top: bool) -> Pitch {
+        let by = self.written_interval(*lane, e.start);
+        let perc = self.lane_is_percussion(*lane);
+        let fifths = match self.movement() {
+            Some(m) if !perc => corinzia_model::shift_key(key_fifths_at(m, e.start), by.fifths()),
+            _ => 0,
+        };
+        let from = if from_top { e.heads.last() } else { e.heads.first() }.map(|h| h.pitch.transposed(by)).unwrap_or_default();
+        let written = match step {
+            ChordStep::Exact(i) if !perc => from.transposed(i),
+            ChordStep::Exact(i) => edit::from_diatonic(edit::diatonic(from) + i.steps, 0),
+            ChordStep::Diatonic(steps) => {
+                let d = edit::diatonic(from) + steps;
+                if perc { edit::from_diatonic(d, 0) } else { edit::nearest_pitch(d.rem_euclid(7), None, fifths, edit::from_diatonic(d, 0)) }
+            }
+        };
+        written.transposed(by.inverse())
+    }
+
+    /// Adds `pitches` to the chord in one step (one undo); how many were
+    /// new, or None if none were.
+    fn add_chord_pitches(&mut self, (lane, vi, e): &(usize, usize, Event), pitches: &[Pitch]) -> Option<usize> {
+        let (lane, vi, start) = (*lane, *vi, e.start);
+        let mut focus = None;
+        let mut added = 0;
+        self.transact("Add to chord", |m, ids| {
+            for &p in pitches {
+                let evs = m.lanes[lane].voices[vi].events.clone();
+                if let Some(r) = edit::add_to_chord(&evs, start, p, ids) {
+                    set_events(m, lane, vi, &r);
+                    focus = r.focus.or(focus);
+                    added += 1;
+                }
+            }
+            added > 0
+        });
+        if added == 0 {
+            return None;
+        }
+        if !self.input_mode {
+            self.selection = focus.or(self.selection);
+        }
+        Some(added)
     }
 
     /// An accidental key with music selected (outside note input): the
@@ -950,4 +1052,28 @@ impl Editor {
             })
         });
     }
+}
+
+/// A step of the Intervals popover: a number of steps in the key, or an
+/// exact interval.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ChordStep {
+    Diatonic(i32),
+    Exact(Interval),
+}
+
+/// "3", "-6", "+8" (in the key); "m3", "P5", "-M6", "octave" (exact).
+fn parse_chord_step(t: &str) -> Option<ChordStep> {
+    let (down, n) = match t.strip_prefix('-') {
+        Some(r) => (true, r),
+        None => (false, t.strip_prefix('+').unwrap_or(t)),
+    };
+    if let Ok(n) = n.parse::<i32>() {
+        return (2..=15).contains(&n).then(|| ChordStep::Diatonic(if down { 1 - n } else { n - 1 }));
+    }
+    edit::parse_interval(t).filter(|i| i.steps != 0).map(ChordStep::Exact)
+}
+
+fn pitch_name(p: Pitch) -> String {
+    format!("{}{}{}", ["C", "D", "E", "F", "G", "A", "B"][p.step.rem_euclid(7) as usize], ["𝄫", "♭", "", "♯", "𝄪"][(p.alter.clamp(-2, 2) + 2) as usize], p.octave)
 }
