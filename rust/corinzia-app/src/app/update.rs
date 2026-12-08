@@ -30,7 +30,10 @@ impl App {
                 l.notes_width = (l.notes_width + d).clamp(crate::prefs::Layout::NOTES.0, crate::prefs::Layout::NOTES.1);
             }
             Message::SplitPanel(None) => self.save_prefs(),
-            Message::OpenRecent(path) => self.open(path),
+            Message::OpenRecent(path) => {
+                self.dialogs.recent_menu = false;
+                self.open(path)
+            }
             Message::OpenDemo(n) => {
                 self.dialogs.demo_menu = false;
                 self.open_demo(n)
@@ -39,6 +42,7 @@ impl App {
             Message::Resized(size) => self.window = size,
             Message::ExportMenu(open) => self.dialogs.export_menu = open,
             Message::DemoMenu(open) => self.dialogs.demo_menu = open,
+            Message::RecentMenu(open) => self.dialogs.recent_menu = open,
             Message::SetPart(p) => {
                 self.score.part = p;
                 self.score.engraved = None;

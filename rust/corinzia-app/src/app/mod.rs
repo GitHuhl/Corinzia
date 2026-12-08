@@ -303,6 +303,8 @@ pub(crate) struct Dialogs {
     pub(crate) export_menu: bool,
     /// The Demos menu is open.
     pub(crate) demo_menu: bool,
+    /// The Recent menu is open.
+    pub(crate) recent_menu: bool,
 }
 
 /// Audio exports under way.
@@ -429,6 +431,8 @@ pub(crate) enum Message {
     ExportMenu(bool),
     /// The Demos menu opened or closed.
     DemoMenu(bool),
+    /// The Recent menu opened or closed.
+    RecentMenu(bool),
     /// Show a player's part (None: the full score).
     SetPart(Option<corinzia_model::Id>),
     Resized(Size),

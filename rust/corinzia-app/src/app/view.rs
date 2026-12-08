@@ -37,6 +37,44 @@ fn confirm_card() -> Element<'static, Message> {
     .into()
 }
 
+/// A compact button whose menu opens under it (see `dropdown`): each
+/// entry a name with a line of small print beneath, the menu as wide as
+/// the longest of them. With no entries the button is greyed out.
+fn menu_button<'a>(label: &'static str, open: bool, toggle: fn(bool) -> Message, entries: Vec<(String, String, Message)>) -> Element<'a, Message> {
+    let mut base = button(text(label).size(13)).padding([5, 9]).style(theme::flat(open && !entries.is_empty()));
+    if !entries.is_empty() {
+        base = base.on_press(toggle(!open));
+    }
+    let menu = (open && !entries.is_empty()).then(|| {
+        // As wide as the longest name or line beneath, in the menu's font.
+        let wide = |t: &str, size: f32| {
+            use iced::advanced::text::Paragraph as _;
+            <iced::Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(iced::advanced::Text {
+                content: t,
+                bounds: iced::Size::INFINITE,
+                size: iced::Pixels(size),
+                line_height: iced::widget::text::LineHeight::default(),
+                font: iced::Font::DEFAULT,
+                align_x: iced::advanced::text::Alignment::Default,
+                align_y: iced::alignment::Vertical::Top,
+                shaping: iced::widget::text::Shaping::Advanced,
+                wrapping: iced::widget::text::Wrapping::None,
+            })
+            .min_width()
+        };
+        let width = entries.iter().map(|(name, below, _)| wide(name, 13.0).max(wide(below, 11.0))).fold(0.0f32, f32::max);
+        let items = entries.into_iter().map(|(name, below, msg)| {
+            let mut label = column![text(name).size(13)].spacing(1);
+            if !below.is_empty() {
+                label = label.push(text(below).size(11).style(theme::dim));
+            }
+            button(label).width(Length::Fill).padding([6, 10]).style(theme::flat(false)).on_press(msg).into()
+        });
+        container(column(items).spacing(2).width(width.ceil() + 24.0)).padding(6).style(theme::card).into()
+    });
+    crate::dropdown::anchored(base, menu, toggle(false)).into()
+}
+
 /// The Export menu's formats.
 fn export_menu(transposed: bool) -> Element<'static, Message> {
     let item = |label: &'static str, hint: &'static str, f: files::Format| {
@@ -748,66 +786,38 @@ impl App {
     /// The demo pieces: a compact button, its menu under it as wide as
     /// the pieces' names, each with its style beneath.
     pub(crate) fn demo_picker(&self) -> Element<'_, Message> {
-        let open = self.dialogs.demo_menu;
-        let base = button(text("Demos ▾").size(13)).padding([5, 9]).style(theme::flat(open)).on_press(Message::DemoMenu(!open));
-        let menu = open.then(|| {
-            let items = crate::demo::DEMOS.iter().enumerate().map(|(n, d)| {
-                let (name, style) = d.split_once(" · ").unwrap_or((d, ""));
-                let mut label = column![text(name).size(13)].spacing(1);
-                if !style.is_empty() {
-                    label = label.push(text(style).size(11).style(theme::dim));
-                }
-                button(label).width(Length::Fill).padding([6, 10]).style(theme::flat(false)).on_press(Message::OpenDemo(n)).into()
-            });
-            // As wide as the longest name or style, measured in the menu's font.
-            let wide = |t: &str, size: f32| {
-                use iced::advanced::text::Paragraph as _;
-                <iced::Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(iced::advanced::Text {
-                    content: t,
-                    bounds: iced::Size::INFINITE,
-                    size: iced::Pixels(size),
-                    line_height: iced::widget::text::LineHeight::default(),
-                    font: iced::Font::DEFAULT,
-                    align_x: iced::advanced::text::Alignment::Default,
-                    align_y: iced::alignment::Vertical::Top,
-                    shaping: iced::widget::text::Shaping::Advanced,
-                    wrapping: iced::widget::text::Wrapping::None,
-                })
-                .min_width()
-            };
-            let width = crate::demo::DEMOS
-                .iter()
-                .map(|d| {
-                    let (name, style) = d.split_once(" · ").unwrap_or((d, ""));
-                    wide(name, 13.0).max(wide(style, 11.0))
-                })
-                .fold(0.0f32, f32::max);
-            container(column(items).spacing(2).width(width.ceil() + 24.0)).padding(6).style(theme::card).into()
-        });
-        crate::dropdown::anchored(base, menu, Message::DemoMenu(false)).into()
-    }
-
-    /// The recent scores: "name · folder", the latest first.
-    pub(crate) fn recent_picker(&self) -> Element<'_, Message> {
-        let paths: Vec<std::path::PathBuf> = self.prefs.recent.iter().map(std::path::PathBuf::from).collect();
-        let labels: Vec<String> = paths
+        let entries = crate::demo::DEMOS
             .iter()
-            .map(|p| {
-                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let dir = p.parent().and_then(|d| d.file_name()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
-                if dir.is_empty() { name } else { format!("{name} · {dir}") }
+            .enumerate()
+            .map(|(n, d)| {
+                let (name, style) = d.split_once(" · ").unwrap_or((d, ""));
+                (name.to_string(), style.to_string(), Message::OpenDemo(n))
             })
             .collect();
-        let pick = labels.clone();
-        iced::widget::pick_list(labels, None::<String>, move |chosen: String| {
-            let k = pick.iter().position(|l| *l == chosen).unwrap_or(0);
-            Message::OpenRecent(paths[k].clone())
-        })
-        .placeholder("Recent")
-        .text_size(13)
-        .padding([5, 9])
-        .width(Length::Shrink) // as wide as its longest entry: no name cut off
-        .into()
+        menu_button("Demos ▾", self.dialogs.demo_menu, Message::DemoMenu, entries)
+    }
+
+    /// The recent scores, the latest first: a compact button, its menu
+    /// under it as wide as the names, each with its folder beneath.
+    pub(crate) fn recent_picker(&self) -> Element<'_, Message> {
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let entries = self
+            .prefs
+            .recent
+            .iter()
+            .map(|r| {
+                let p = std::path::PathBuf::from(r);
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| r.clone());
+                // The folder, with the home folder as ~.
+                let dir = p.parent().map(|d| match home.as_ref().and_then(|h| d.strip_prefix(h).ok()) {
+                    Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+                    Some(rest) => format!("~/{}", rest.display()),
+                    None => d.display().to_string(),
+                });
+                (name, dir.unwrap_or_default(), Message::OpenRecent(p))
+            })
+            .collect();
+        menu_button("Recent ▾", self.dialogs.recent_menu, Message::RecentMenu, entries)
     }
 
     /// Full score, or a player's part.
