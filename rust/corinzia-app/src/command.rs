@@ -207,6 +207,15 @@ impl App {
                 "on" | "off" => Value::Null,
                 _ => return Err("navigator on|off".into()),
             },
+            // The Demos or Recent menu, open or shut (to see it in a screenshot).
+            "demos" | "recent" => match arg(0) {
+                "on" | "off" => {
+                    let on = arg(0) == "on";
+                    if verb == "demos" { self.dialogs.demo_menu = on } else { self.dialogs.recent_menu = on }
+                    Value::Null
+                }
+                _ => return Err(format!("{verb} on|off")),
+            },
             "phrasing" => match arg(0) {
                 "on" => self.run_action(Action::Phrasing(true)),
                 "off" => self.run_action(Action::Phrasing(false)),

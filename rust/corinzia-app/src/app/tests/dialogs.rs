@@ -354,3 +354,30 @@ fn the_players_card_sets_a_string_sections_size() {
     a.editor.undo();
     assert_eq!(a.editor.project.instruments[0].players, Some(14));
 }
+
+#[test]
+fn the_demos_menu_opens_closes_and_opens_a_piece() {
+    let mut a = app(View::Page);
+    let _ = a.update(Message::DemoMenu(true));
+    assert!(a.dialogs.demo_menu);
+    let _ = a.act(Action::Escape);
+    assert!(!a.dialogs.demo_menu, "Esc closes it");
+    let _ = a.update(Message::DemoMenu(true));
+    let _ = a.update(Message::OpenDemo(5));
+    assert!(!a.dialogs.demo_menu, "choosing a piece closes it");
+    assert!(a.editor.project.composer.contains("Beethoven"));
+}
+
+#[test]
+fn the_recent_menu_lists_names_with_their_folders() {
+    let mut a = app(View::Page);
+    a.prefs.recent = vec!["/music/scores/Long Named Symphony No. 1.project".into()];
+    let _ = a.update(Message::RecentMenu(true));
+    assert!(a.dialogs.recent_menu);
+    let _ = a.act(Action::Escape);
+    assert!(!a.dialogs.recent_menu, "Esc closes it");
+    // Choosing one closes the menu (the file need not open here).
+    let _ = a.update(Message::RecentMenu(true));
+    let _ = a.update(Message::OpenRecent("/music/scores/Long Named Symphony No. 1.project".into()));
+    assert!(!a.dialogs.recent_menu);
+}

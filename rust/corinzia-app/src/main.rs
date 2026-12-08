@@ -17,6 +17,7 @@ mod command_mix;
 mod mcp;
 mod demo;
 mod dialogs;
+mod dropdown;
 pub(crate) use corinzia_editor as editor;
 mod fader;
 mod files;
