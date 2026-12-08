@@ -122,7 +122,9 @@ impl<'a> Engraver<'a> {
         // System barline at the left edge.
         if let Some(last) = self.score.parts.len().checked_sub(1) {
             let thin = self.font.defaults.thin_barline_thickness;
-            self.push(Item::line(self.left, 0.0, self.left, self.top(last) + 4.0, thin, 0));
+            // Over the outer staff lines' whole thickness: a clean corner.
+            let h = t / 2.0;
+            self.push(Item::line(self.left, self.top(0) - h, self.left, self.top(last) + 4.0 + h, thin, 0));
         }
     }
 
@@ -265,6 +267,10 @@ impl<'a> Engraver<'a> {
                 let (top, bot) = (self.top(pi), if joined { self.top(pi + 1) } else { self.top(pi) + 4.0 });
                 // Across an audio staff's one line: a space each way.
                 let (top, bot) = if self.score.parts[pi].audio && !joined { (top + 1.0, top + 3.0) } else { (top, bot) };
+                // Over the outer staff lines' whole thickness, as LilyPond
+                // draws them: no notch at the corners.
+                let h = self.font.defaults.staff_line_thickness / 2.0;
+                let (top, bot) = if self.score.parts[pi].audio && !joined { (top, bot) } else { (top - h, bot + h) };
                 let x1 = m.x1;
                 match (kind, last) {
                     (Some(BarKind::Final), _) | (None, true) => {

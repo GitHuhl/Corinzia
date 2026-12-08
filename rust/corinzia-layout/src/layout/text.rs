@@ -361,7 +361,10 @@ impl<'a> Engraver<'a> {
             let bottom = self.sky[0].top_over(bx0, bx1) - 0.6;
             let top = bottom - 0.72 * size - 0.8;
             let t = 0.16;
-            for (a, b) in [((bx0, top), (bx1, top)), ((bx1, top), (bx1, bottom)), ((bx1, bottom), (bx0, bottom)), ((bx0, bottom), (bx0, top))] {
+            // (The top and bottom run half a stroke past the sides: square
+            // corners, with no notch where the strokes meet.)
+            let h = t / 2.0;
+            for (a, b) in [((bx0 - h, top), (bx1 + h, top)), ((bx1, top), (bx1, bottom)), ((bx1 + h, bottom), (bx0 - h, bottom)), ((bx0, bottom), (bx0, top))] {
                 self.place(0, Item::line(a.0, a.1, b.0, b.1, t, 0));
             }
             self.place(0, Item::Text { text: letter, at: pt(x, bottom - 0.4), size, italic: false, bold: true, anchor: 1, id: 0, angle: 0.0 });
