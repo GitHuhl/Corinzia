@@ -493,9 +493,10 @@ impl App {
             Action::ToggleInput => ed.set_input_mode(!ed.input_mode),
             Action::SetInput(on) => ed.set_input_mode(on),
             Action::Escape => {
-                if self.dialogs.help || self.dialogs.export_menu {
+                if self.dialogs.help || self.dialogs.export_menu || self.dialogs.demo_menu {
                     self.dialogs.help = false;
                     self.dialogs.export_menu = false;
+                    self.dialogs.demo_menu = false;
                 } else if self.score.menu.take().is_some() || self.score.popover.take().is_some() {
                 } else if ed.input_mode {
                     ed.set_input_mode(false)

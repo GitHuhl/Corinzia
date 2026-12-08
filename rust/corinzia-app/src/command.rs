@@ -207,6 +207,14 @@ impl App {
                 "on" | "off" => Value::Null,
                 _ => return Err("navigator on|off".into()),
             },
+            // The Demos menu, open or shut (to see it in a screenshot).
+            "demos" => match arg(0) {
+                "on" | "off" => {
+                    self.dialogs.demo_menu = arg(0) == "on";
+                    Value::Null
+                }
+                _ => return Err("demos on|off".into()),
+            },
             "phrasing" => match arg(0) {
                 "on" => self.run_action(Action::Phrasing(true)),
                 "off" => self.run_action(Action::Phrasing(false)),

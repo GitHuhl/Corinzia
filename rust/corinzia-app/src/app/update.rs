@@ -31,10 +31,14 @@ impl App {
             }
             Message::SplitPanel(None) => self.save_prefs(),
             Message::OpenRecent(path) => self.open(path),
-            Message::OpenDemo(n) => self.open_demo(n),
+            Message::OpenDemo(n) => {
+                self.dialogs.demo_menu = false;
+                self.open_demo(n)
+            }
             Message::ZoomBy(f) => self.score.zoom = (self.score.zoom * f).clamp(0.25, 8.0),
             Message::Resized(size) => self.window = size,
             Message::ExportMenu(open) => self.dialogs.export_menu = open,
+            Message::DemoMenu(open) => self.dialogs.demo_menu = open,
             Message::SetPart(p) => {
                 self.score.part = p;
                 self.score.engraved = None;

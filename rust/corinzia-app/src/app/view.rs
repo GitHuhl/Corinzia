@@ -745,16 +745,46 @@ impl App {
         text(label).size(13).font(iced::Font::MONOSPACE).style(if self.playback.is_playing() { theme::accent } else { theme::dim }).into()
     }
 
-    /// The demo pieces, by name and style.
+    /// The demo pieces: a compact button, its menu under it as wide as
+    /// the pieces' names, each with its style beneath.
     pub(crate) fn demo_picker(&self) -> Element<'_, Message> {
-        let labels: Vec<String> = crate::demo::DEMOS.iter().map(|d| d.to_string()).collect();
-        let pick = labels.clone();
-        iced::widget::pick_list(labels, None::<String>, move |chosen: String| Message::OpenDemo(pick.iter().position(|l| *l == chosen).unwrap_or(0)))
-            .placeholder("Demos")
-            .text_size(13)
-            .padding([5, 9])
-            .width(Length::Shrink) // as wide as its longest entry: no name cut off
-            .into()
+        let open = self.dialogs.demo_menu;
+        let base = button(text("Demos ▾").size(13)).padding([5, 9]).style(theme::flat(open)).on_press(Message::DemoMenu(!open));
+        let menu = open.then(|| {
+            let items = crate::demo::DEMOS.iter().enumerate().map(|(n, d)| {
+                let (name, style) = d.split_once(" · ").unwrap_or((d, ""));
+                let mut label = column![text(name).size(13)].spacing(1);
+                if !style.is_empty() {
+                    label = label.push(text(style).size(11).style(theme::dim));
+                }
+                button(label).width(Length::Fill).padding([6, 10]).style(theme::flat(false)).on_press(Message::OpenDemo(n)).into()
+            });
+            // As wide as the longest name or style, measured in the menu's font.
+            let wide = |t: &str, size: f32| {
+                use iced::advanced::text::Paragraph as _;
+                <iced::Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(iced::advanced::Text {
+                    content: t,
+                    bounds: iced::Size::INFINITE,
+                    size: iced::Pixels(size),
+                    line_height: iced::widget::text::LineHeight::default(),
+                    font: iced::Font::DEFAULT,
+                    align_x: iced::advanced::text::Alignment::Default,
+                    align_y: iced::alignment::Vertical::Top,
+                    shaping: iced::widget::text::Shaping::Advanced,
+                    wrapping: iced::widget::text::Wrapping::None,
+                })
+                .min_width()
+            };
+            let width = crate::demo::DEMOS
+                .iter()
+                .map(|d| {
+                    let (name, style) = d.split_once(" · ").unwrap_or((d, ""));
+                    wide(name, 13.0).max(wide(style, 11.0))
+                })
+                .fold(0.0f32, f32::max);
+            container(column(items).spacing(2).width(width.ceil() + 24.0)).padding(6).style(theme::card).into()
+        });
+        crate::dropdown::anchored(base, menu, Message::DemoMenu(false)).into()
     }
 
     /// The recent scores: "name · folder", the latest first.
