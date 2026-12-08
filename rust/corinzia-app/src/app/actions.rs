@@ -824,7 +824,7 @@ impl App {
     pub(crate) fn popover_anchor(&self) -> Option<iced::Point> {
         let ed = &self.editor;
         let origins = score_view::page_origins(&self.score.pages, self.page_column());
-        let at = ed.structure_target().and_then(|(lane, pos)| Some(Caret { part: self.score.staff_lanes.iter().position(|&l| l == lane)?, quarter: quarters(pos), voice: None }));
+        let at = ed.structure_target().and_then(|(lane, pos)| Some(Caret { part: self.score.staff_lanes.iter().position(|&l| l == lane)?, quarter: quarters(pos), voice: None, chord: false }));
         let desk = score_view::anchor(&self.score.pages, &origins, &self.pages_of(ed.movement), ed.selection, at)?;
         let px = self.score.zoom * score_view::BASE_PX;
         Some(iced::Point::new(desk.x * px + self.score.pan.x, desk.y * px + self.score.pan.y))

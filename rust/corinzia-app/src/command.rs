@@ -85,7 +85,7 @@ fn variant<T: serde::de::DeserializeOwned>(name: &str, all: &[&str]) -> Option<T
 }
 
 const POPOVERS: &[&str] = &[
-    "Key", "Time", "Clef", "Barline", "Tempo", "Expression", "Technique", "Ending", "Rehearsal", "Ornament", "Lyrics", "Chord", "Tuplet", "MovementTitle", "Fingering", "Dynamic", "Title", "Composer", "Instrument", "Transpose", "Filter", "ChantLyric", "ChantMode", "ChantTitle", "GoTo", "Frame", "Fret", "Figures", "Roman", "Harp",
+    "Key", "Time", "Clef", "Barline", "Tempo", "Expression", "Technique", "Ending", "Rehearsal", "Ornament", "Lyrics", "Chord", "Tuplet", "MovementTitle", "Fingering", "Dynamic", "Title", "Composer", "Instrument", "Transpose", "Filter", "Intervals", "ChantLyric", "ChantMode", "ChantTitle", "GoTo", "Frame", "Fret", "Figures", "Roman", "Harp",
 ];
 const NEUMES: &[&str] = &[
     "Ison", "Oligon", "Petasti", "Kentimata", "Kentima", "OligonKentimaAbove", "OligonYpsiliRight", "OligonYpsiliLeft", "Apostrofos", "Elafron", "ElafronApostrofos", "Chamili", "Yporroi", "OligonKentimataBelow", "OligonIsonKentimata",
@@ -383,7 +383,7 @@ impl App {
             "sharp" => self.run_action(Action::Accidental(1)),
             "flat" => self.run_action(Action::Accidental(-1)),
             "natural" => self.run_action(Action::Accidental(0)),
-            v @ ("key" | "time" | "tempo" | "clef" | "barline" | "text" | "technique" | "expression" | "dynamic" | "ending" | "rehearsal" | "ornament" | "tuplet" | "instrument" | "transpose" | "lyrics" | "chord" | "title" | "composer" | "fingering") => {
+            v @ ("key" | "time" | "tempo" | "clef" | "barline" | "text" | "technique" | "expression" | "dynamic" | "ending" | "rehearsal" | "ornament" | "tuplet" | "instrument" | "transpose" | "intervals" | "lyrics" | "chord" | "title" | "composer" | "fingering") => {
                 let name = match v {
                     "text" => "Expression",
                     other => other,

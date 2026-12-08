@@ -755,6 +755,8 @@ pub enum PopoverKind {
     Instrument,
     Transpose,
     Filter,
+    /// Notes added to the chord by interval: "3 5", "-8", "m3".
+    Intervals,
     /// A Byzantine chant's syllables, typed as a stream.
     ChantLyric,
     /// A Byzantine chant's mode.
@@ -818,6 +820,7 @@ impl PopoverKind {
             PopoverKind::Instrument => "Instrument change",
             PopoverKind::Transpose => "Transpose",
             PopoverKind::Filter => "Select only",
+            PopoverKind::Intervals => "Add to chord",
             PopoverKind::GoTo => "Go to",
             PopoverKind::ChantLyric => "Syllables",
             PopoverKind::ChantMode => "Mode (ἦχος)",
@@ -851,6 +854,7 @@ impl PopoverKind {
             PopoverKind::Composer => "J. S. Bach",
             PopoverKind::Instrument => "Piccolo, Clarinet in A, Flute…; empty removes",
             PopoverKind::Transpose => "up M2, down P5, -m3, octave; to Eb",
+            PopoverKind::Intervals => "3 5 (a triad), -8, m3, P5, M6: from the lowest note",
             PopoverKind::Filter => "top, bottom, voice 2, above C5, F#, staccato, tied, rests, dynamics mf, lyrics",
             PopoverKind::ChantLyric => "Syllable; space = next neume, - = the word goes on",
             PopoverKind::ChantMode => "1–8, α΄, πλ. β΄, βαρύς, plagal 4",

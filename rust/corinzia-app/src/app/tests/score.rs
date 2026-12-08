@@ -1212,7 +1212,7 @@ fn the_navigator_shows_the_place_pressed() {
 
 /// A triad, every way the guide gives: in note input C then Alt+3 Alt+3,
 /// or Shift+E Shift+G; outside note input on the selected note (or the
-/// panel's +3 button); below with Alt+Shift; and a note already there.
+/// Add to chord popover); below with Alt+Shift; and a note already there.
 #[test]
 fn triads_are_written_by_intervals_letters_and_the_panel() {
     use iced::keyboard::{key::Named, Key, Modifiers};
@@ -1242,7 +1242,7 @@ fn triads_are_written_by_intervals_letters_and_the_panel() {
     let _ = a.act(Action::Note { step: 3, chord: true });
     let _ = a.act(Action::Note { step: 5, chord: true });
     assert_eq!(chord_at(&a, after).iter().map(|x| x.0).collect::<Vec<_>>(), [1, 3, 5]);
-    // Outside note input, on the selected note: the panel's +3, twice.
+    // Outside note input, on the selected note.
     let _ = a.act(Action::SetInput(false));
     let first = a.editor.project.movements[0].lanes[0].voices[0].events.iter().find(|e| e.start == start).unwrap().heads[0].id;
     a.editor.select(Some(first));
@@ -1256,6 +1256,62 @@ fn triads_are_written_by_intervals_letters_and_the_panel() {
     a.editor.clear_selection();
     let _ = a.act(Action::AddInterval(3));
     assert!(a.editor.status.starts_with("Select a note"));
+}
+
+/// Chords several notes at a time: the Add to chord popover (Alt+I)
+/// measures each interval from the chord's lowest note, a bare number in
+/// the key and a quality exactly; in note input Shift+click adds the
+/// clicked pitch to the chord, above or below, rather than overwriting it.
+#[test]
+fn chords_from_the_intervals_popover_and_shift_clicks() {
+    use iced::keyboard::{Key, Modifiers};
+    let heads_at = |a: &App, start: corinzia_score::Frac| -> Vec<(i8, i8, i8)> {
+        let ev = a.editor.project.movements[0].lanes[0].voices[0].events.iter().find(|e| e.start == start && !e.heads.is_empty()).unwrap().clone();
+        ev.heads.iter().map(|h| (h.pitch.step, h.pitch.alter, h.pitch.octave)).collect()
+    };
+    assert_eq!(keys::map(&Key::Character("i".into()), Modifiers::ALT, true), Some(Action::Popover(PopoverKind::Intervals)));
+    let mut a = app(View::Page);
+    let _ = a.act(Action::SetInput(true));
+    let start = a.editor.caret;
+    let _ = a.act(Action::Note { step: 0, chord: false });
+    let c = heads_at(&a, start)[0];
+    // "3 5": a triad on C, in one undo step.
+    a.editor.apply_popover(PopoverKind::Intervals, "3 5").unwrap();
+    assert_eq!(heads_at(&a, start).iter().map(|h| h.0).collect::<Vec<_>>(), [0, 2, 4]);
+    let _ = a.act(Action::Undo);
+    assert_eq!(heads_at(&a, start).len(), 1, "one undo takes both notes away");
+    // Exact qualities: a minor third (E♭) and a perfect fifth over C.
+    a.editor.apply_popover(PopoverKind::Intervals, "m3, P5").unwrap();
+    assert_eq!(heads_at(&a, start), [c, (2, -1, c.2), (4, 0, c.2)]);
+    assert!(a.editor.apply_popover(PopoverKind::Intervals, "m3").is_err(), "E♭ is there already");
+    // Below the lowest note: an octave under C.
+    a.editor.apply_popover(PopoverKind::Intervals, "-8").unwrap();
+    assert_eq!(heads_at(&a, start)[0], (0, 0, c.2 - 1));
+    // Nonsense, or notes there already, is an error and changes nothing.
+    assert!(a.editor.apply_popover(PopoverKind::Intervals, "banana").is_err());
+    assert!(a.editor.apply_popover(PopoverKind::Intervals, "").is_err());
+    assert_eq!(heads_at(&a, start).len(), 4);
+    // The caret shows chord mode with a +.
+    let _ = a.act(Action::ChordMode);
+    assert!(a.editor.chord_mode);
+    let _ = a.act(Action::ChordMode);
+
+    // Shift+click in note input: the clicked pitch joins the chord, above
+    // and below, and the first note stays.
+    let mut a = app(View::Page);
+    a.sync();
+    let _ = a.act(Action::SetInput(true));
+    let start = a.editor.caret;
+    let q = crate::app::quarters(start);
+    a.click(None, Some(StaffPoint { page: 0, part: 0, quarter: q, step_below_top: 6 }), false);
+    let first = heads_at(&a, start);
+    assert_eq!(first.len(), 1);
+    a.click(None, Some(StaffPoint { page: 0, part: 0, quarter: q, step_below_top: 2 }), true);
+    a.click(None, Some(StaffPoint { page: 0, part: 0, quarter: q, step_below_top: 9 }), true);
+    let h = heads_at(&a, start);
+    assert_eq!(h.len(), 3, "two notes added, none overwritten: {h:?}");
+    assert!(h.contains(&first[0]));
+    assert!(h[0] != first[0] && h[2] != first[0], "one below and one above the first note: {h:?}");
 }
 
 /// A text box: added on the page in view and typed into, engraved there

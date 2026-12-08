@@ -496,6 +496,8 @@ pub struct Caret {
     /// The voice notes are written into (1 to 4): the caret's colour when
     /// voices are coloured.
     pub voice: Option<u8>,
+    /// Chord mode: notes stack at the caret, shown by a + at its top.
+    pub chord: bool,
 }
 
 /// A highlighted passage: parts `from..=to`, quarters `[start, end)`.
@@ -1083,6 +1085,17 @@ fn draw_caret(frame: &mut Frame, page: &DisplayList, origin: Vector, c: Caret, p
         let tick = |y: f32| Path::line(Point::new(x - 0.5, y), Point::new(x + 0.5, y));
         frame.stroke(&tick(origin.y + top - 1.5), Stroke::default().with_width(0.2 * px).with_color(colour));
         frame.stroke(&tick(origin.y + top + 5.5), Stroke::default().with_width(0.2 * px).with_color(colour));
+        if c.chord {
+            // A + above the caret's top: letters stack into the chord here.
+            let (cx, cy, r) = (x + 1.1, origin.y + top - 2.4, 0.6);
+            let plus = Path::new(|b| {
+                b.move_to(Point::new(cx - r, cy));
+                b.line_to(Point::new(cx + r, cy));
+                b.move_to(Point::new(cx, cy - r));
+                b.line_to(Point::new(cx, cy + r));
+            });
+            frame.stroke(&plus, Stroke::default().with_width(0.25 * px).with_color(colour));
+        }
     }
 }
 
