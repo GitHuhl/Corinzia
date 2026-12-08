@@ -883,3 +883,25 @@ fn stretch_markers_put_a_recording_on_the_scores_beat() {
     a.sync();
     assert!(a.playback.clip_errors.is_empty());
 }
+
+/// A long clip in the mix leaves each frame as cheap as without one (the
+/// arrange view's fingerprint once wrote every sample out as text: most
+/// of a second a frame for three minutes of stereo).
+#[test]
+fn a_long_clip_keeps_frames_cheap() {
+    let mut a = app(View::Page);
+    let _ = a.update(Message::Act(Action::ShowMix));
+    let rate = a.playback.sample_rate;
+    a.playback.pool.media.insert("long.wav", corinzia_audio::media::AudioData::from_channels(vec![vec![0.3; (rate * 180.0) as usize]; 2], rate));
+    let _ = a.update(Message::AudioChosen(0, Some("long.wav".into())));
+    a.sync();
+    assert_eq!(a.mix.arrange_clips.len(), 1);
+    let t = std::time::Instant::now();
+    for _ in 0..10 {
+        let _ = a.update(Message::Frame);
+        a.sync();
+        let _ = a.view();
+    }
+    let per_frame = t.elapsed().as_secs_f64() * 100.0;
+    assert!(per_frame < 20.0, "{per_frame:.1} ms a frame");
+}
