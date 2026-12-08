@@ -157,7 +157,56 @@ pub(super) fn place_accidentals(note: &mut Note) {
     }
 }
 
+/// A ledger line wanted by a note: its staff, staff position and y, the
+/// head it is for (left and right) and how far it would reach.
+struct Ledger {
+    part: usize,
+    pos: i32,
+    y: f32,
+    head: (f32, f32),
+    ext: (f32, f32),
+    id: u64,
+}
+
+/// The least room between ledger lines of neighbouring notes.
+const LEDGER_GAP: f32 = 0.3;
+
 impl<'a> Engraver<'a> {
+    /// Ledger lines, each note's its own: where a neighbour's at the same
+    /// height would come too close, both are shortened (as LilyPond's
+    /// ledger-line spanner does), never shorter than their heads, so they
+    /// read as short lines for each note, not a staff above the staff.
+    fn push_ledgers(&mut self, mut ls: Vec<Ledger>) {
+        // A chord's heads ask for the same line: one line for the note.
+        ls.sort_by(|a, b| (a.part, a.pos, a.id).cmp(&(b.part, b.pos, b.id)).then(a.ext.0.total_cmp(&b.ext.0)));
+        let mut merged: Vec<Ledger> = Vec::with_capacity(ls.len());
+        for l in ls {
+            match merged.last_mut() {
+                Some(m) if (m.part, m.pos, m.id) == (l.part, l.pos, l.id) => {
+                    m.head = (m.head.0.min(l.head.0), m.head.1.max(l.head.1));
+                    m.ext = (m.ext.0.min(l.ext.0), m.ext.1.max(l.ext.1));
+                }
+                _ => merged.push(l),
+            }
+        }
+        merged.sort_by(|a, b| (a.part, a.pos).cmp(&(b.part, b.pos)).then(a.head.0.total_cmp(&b.head.0)));
+        for k in 1..merged.len() {
+            let (a, b) = (&merged[k - 1], &merged[k]);
+            if (a.part, a.pos) != (b.part, b.pos) || b.head.0 <= a.head.1 || a.ext.1 + LEDGER_GAP <= b.ext.0 {
+                continue;
+            }
+            let mid = (a.head.1 + b.head.0) / 2.0;
+            let right = (mid - LEDGER_GAP / 2.0).clamp(a.head.1, a.ext.1);
+            let left = (mid + LEDGER_GAP / 2.0).clamp(b.ext.0, b.head.0);
+            merged[k - 1].ext.1 = right;
+            merged[k].ext.0 = left;
+        }
+        let t = self.font.defaults.leger_line_thickness;
+        for l in merged {
+            self.push(Item::line(l.ext.0, l.y, l.ext.1, l.y, t, l.id));
+        }
+    }
+
     /// Stems (with flags) for unbeamed notes, ledger lines, heads,
     /// accidentals, dots, rests.
     /// A bar repeat's sign or a slash, in place of a rest: one bar's sign
@@ -201,6 +250,7 @@ impl<'a> Engraver<'a> {
     pub(super) fn draw_notes(&mut self) {
         let d = self.font.defaults;
         let st = d.stem_thickness;
+        let mut ledgers: Vec<Ledger> = Vec::new();
         for i in 0..self.notes.len() {
             let n = self.notes[i].clone();
             let top = self.top(n.part);
@@ -301,16 +351,15 @@ impl<'a> Engraver<'a> {
                 let ext = d.leger_line_extension * s;
                 let hb = self.font.bbox(shaped_head(hg, h.shape));
                 let (hl, hr) = (x + hb.sw.0 * s, x + hb.ne.0 * s);
+                // (Drawn once all are known: see `push_ledgers`.)
                 let mut lp = 6;
                 while lp <= h.pos {
-                    let ly = self.y(n.part, lp);
-                    self.push(Item::line(hl - ext, ly, hr + ext, ly, d.leger_line_thickness, n.id));
+                    ledgers.push(Ledger { part: n.part, pos: lp, y: self.y(n.part, lp), head: (hl, hr), ext: (hl - ext, hr + ext), id: n.id });
                     lp += 2;
                 }
                 let mut lp = -6;
                 while lp >= h.pos {
-                    let ly = self.y(n.part, lp);
-                    self.push(Item::line(hl - ext, ly, hr + ext, ly, d.leger_line_thickness, n.id));
+                    ledgers.push(Ledger { part: n.part, pos: lp, y: self.y(n.part, lp), head: (hl, hr), ext: (hl - ext, hr + ext), id: n.id });
                     lp -= 2;
                 }
                 self.push(Item::glyph_scaled(shaped_head(hg, h.shape), x, y, s, h.id));
@@ -356,6 +405,7 @@ impl<'a> Engraver<'a> {
                 self.push(Item::glyph_scaled(f, stem_x - st / 2.0, to, s, n.id));
             }
         }
+        self.push_ledgers(ledgers);
     }
 
     /// Grace notes: small heads left of their note (and its accidentals),

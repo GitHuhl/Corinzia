@@ -1974,3 +1974,27 @@ fn the_long_values_glyphs_are_the_right_code_points() {
         assert!((w - b.width()).abs() < 0.05 && (h - (b.ne.1 - b.sw.1)).abs() < 0.05, "{g:?}: outline {w}×{h}, metadata {}×{}", b.width(), b.ne.1 - b.sw.1);
     }
 }
+
+#[test]
+fn ledger_lines_of_close_notes_stay_apart() {
+    // Sixteenths high over the staff, close together: each note's ledger
+    // lines are its own, with room between them and the next note's.
+    let s = score(&[("treble", &["r8 <a'' c'''>16 <g'' b''> <a'' c'''> <g'' b''> <a'' c'''> <g'' b''> <a'' c'''> <g'' b''> <a'' c'''> <g'' b''> <a'' c'''> <g'' b''> r8"])], (4, 4), 0);
+    let l = layout_line(&s, &Options::default());
+    preview("ledgers_close", &l);
+    let top = l.staves[0].top;
+    // The first ledger line above the staff: one space over the top line.
+    let mut ledgers: Vec<(f32, f32)> = l
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Line { from, to, .. } if (from.y - to.y).abs() < 1e-4 && (from.y - (top - 1.0)).abs() < 1e-3 => Some((from.x.min(to.x), from.x.max(to.x))),
+            _ => None,
+        })
+        .collect();
+    ledgers.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(ledgers.len(), 12, "one per note: {ledgers:?}");
+    for w in ledgers.windows(2) {
+        assert!(w[1].0 - w[0].1 >= 0.25, "neighbours' ledger lines touch: {w:?}");
+    }
+}

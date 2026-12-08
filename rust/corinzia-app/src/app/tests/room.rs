@@ -256,3 +256,20 @@ fn a_dynamic_stays_on_its_staff() {
     assert_eq!((ev(&a, 0, first.id), ev(&a, 1, other.id)), (first.dynamic, other.dynamic));
     assert_eq!(a.editor.status, "A dynamic stays on its staff");
 }
+
+#[test]
+fn players_moved_together_are_one_step_to_undo() {
+    let p = crate::editor::instruments::new_project("Trio", "Violin, Viola, Cello", 2).unwrap();
+    let mut a = App::new(p, None, View::Page, String::new());
+    let ids: Vec<_> = a.editor.project.tracks.iter().filter(|t| !t.audio).take(3).map(|t| t.id).collect();
+    let moves: Vec<_> = ids.iter().enumerate().map(|(k, id)| (*id, 3.0 + k as f64, 4.0)).collect();
+    a.room(RoomMsg::Plan(RoomEvent::Seats(moves)));
+    let room = a.editor.project.room.as_ref().unwrap();
+    for (k, id) in ids.iter().enumerate() {
+        let s = room.seats.iter().find(|s| s.track == *id).unwrap();
+        assert_eq!((s.x, s.y), (3.0 + k as f64, 4.0));
+    }
+    assert_eq!(a.editor.undo_label(), Some("Move players"));
+    a.editor.undo();
+    assert!(a.editor.project.room.as_ref().unwrap().seats.is_empty(), "one undo puts them all back");
+}

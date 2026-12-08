@@ -141,13 +141,14 @@ pub fn orchestra() -> Project {
 /// the built-in instruments and voices play (assets/demo, written by
 /// scripts/festival-prelude.py and scripts/demo-pieces.py), a Beethoven
 /// quartet movement, and a chant.
+/// In `demo`'s order: entry n is demo n.
 pub const DEMOS: [&str; 7] = [
     "A Festival Prelude · orchestra",
     "Old Hundredth · SATB choir",
     "Who Has Seen the Wind? · boy soprano and piano",
     "Scherzino · string quartet",
-    "Beethoven: String Quartet Op. 18 No. 1, I",
     "Café at Dusk · bossa nova",
+    "Beethoven: String Quartet Op. 18 No. 1, I",
     "Byzantine chant · first mode",
 ];
 
@@ -214,6 +215,17 @@ mod tests {
                 assert!(perf.notes.iter().any(|x| x.instrument == i.id), "demo {n}: {} plays", i.name);
             }
         }
+    }
+
+    #[test]
+    fn each_name_in_the_menu_opens_that_piece() {
+        // A word of each name, found in the piece's title or composer.
+        for (n, word) in [(0, "Festival"), (1, "Hundredth"), (2, "Wind"), (3, "Scherzino"), (4, "Dusk"), (5, "Beethoven")] {
+            assert!(super::DEMOS[n].contains(word), "menu entry {n}: {}", super::DEMOS[n]);
+            let p = super::demo(n).unwrap().0;
+            assert!(p.title.contains(word) || p.composer.contains(word), "demo {n} ({}) opened {} by {}", super::DEMOS[n], p.title, p.composer);
+        }
+        assert!(super::DEMOS[6].contains("chant") && super::demo(6).unwrap().1);
     }
 
     #[test]

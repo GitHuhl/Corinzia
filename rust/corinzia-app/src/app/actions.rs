@@ -223,6 +223,11 @@ impl App {
                 ed.seat(track, x, y);
                 ed.end_gesture();
             }
+            RoomMsg::Plan(crate::room_view::RoomEvent::Seats(moves)) => {
+                ed.end_gesture();
+                ed.seat_many(&moves);
+                ed.end_gesture();
+            }
             RoomMsg::Plan(crate::room_view::RoomEvent::Tree { x, y }) => {
                 ed.end_gesture();
                 ed.edit_room("Move the tree", |r| r.tree = (x, y));

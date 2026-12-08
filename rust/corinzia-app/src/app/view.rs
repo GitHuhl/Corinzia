@@ -753,7 +753,7 @@ impl App {
             .placeholder("Demos")
             .text_size(13)
             .padding([5, 9])
-            .width(100)
+            .width(Length::Shrink) // as wide as its longest entry: no name cut off
             .into()
     }
 
@@ -776,7 +776,7 @@ impl App {
         .placeholder("Recent")
         .text_size(13)
         .padding([5, 9])
-        .width(110)
+        .width(Length::Shrink) // as wide as its longest entry: no name cut off
         .into()
     }
 
