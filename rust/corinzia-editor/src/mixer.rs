@@ -160,6 +160,20 @@ impl Editor {
         });
     }
 
+    /// Several players moved together (a group dragged in the Room tab):
+    /// one step to undo.
+    pub fn seat_many(&mut self, moves: &[(Id, f64, f64)]) {
+        let label = if moves.len() == 1 { "Move player" } else { "Move players" };
+        self.edit_room(label, |r| {
+            for &(track, x, y) in moves {
+                match r.seats.iter_mut().find(|s| s.track == track) {
+                    Some(s) => (s.x, s.y) = (x, y),
+                    None => r.seats.push(corinzia_model::Seat { track, x, y }),
+                }
+            }
+        });
+    }
+
     /// Removes a bus: tracks routed to it go to the master, sends to it go.
     pub fn remove_bus(&mut self, bus: Id) {
         let before = self.snapshot();

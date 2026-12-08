@@ -1,7 +1,9 @@
 //! The Room tab: the players on the floor of a virtual room, and the
 //! three-mic tree that hears them (its microphones are the Tree L, C and R
 //! channels in the mixer). Drag a player, or the tree, to move it; the
-//! room's sound follows when it is let go.
+//! room's sound follows when it is let go. A drag on the empty floor draws
+//! a box: the players in it are selected (Shift adds to them), and a drag
+//! on any of them moves them all together.
 
 use corinzia_audio::room;
 use corinzia_model::{Id, Project, Room};
@@ -9,10 +11,12 @@ use iced::mouse;
 use iced::widget::canvas::{self, Event, Frame, Geometry, Path, Stroke, Text};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector};
 
-/// What the floor plan reports: a player or the tree moved there (metres).
-#[derive(Debug, Clone, Copy)]
+/// What the floor plan reports: a player, the players selected, or the
+/// tree moved there (metres).
+#[derive(Debug, Clone)]
 pub enum RoomEvent {
     Seat { track: Id, x: f64, y: f64 },
+    Seats(Vec<(Id, f64, f64)>),
     Tree { x: f64, y: f64 },
 }
 
@@ -46,10 +50,23 @@ pub struct Plan<'a> {
     pub players: Vec<Player>,
 }
 
-/// What is being dragged, and where it is now (metres).
+/// What is being dragged and where it is now (metres); the players
+/// selected; a box being drawn (from, to: pixels in the plan).
 #[derive(Default)]
 pub struct State {
-    drag: Option<(Option<Id>, (f64, f64))>,
+    drag: Option<Drag>,
+    selected: Vec<Id>,
+    band: Option<(Point, Point)>,
+    shift: bool,
+}
+
+/// A drag: of the tree, or of players (all those selected), from where it
+/// was pressed to where it is now (metres).
+#[derive(Clone)]
+struct Drag {
+    tree: bool,
+    from: (f64, f64),
+    to: (f64, f64),
 }
 
 /// Pixels per metre and the floor's top left, fitting the room into
@@ -63,6 +80,17 @@ fn fit(room: &Room, size: Size) -> (f32, Point) {
 }
 
 impl Plan<'_> {
+    /// Where a player stands during `drag` (moved by it if selected),
+    /// kept on the floor.
+    fn at(&self, state: &State, pl: &Player) -> (f64, f64) {
+        match &state.drag {
+            Some(d) if !d.tree && state.selected.contains(&pl.track) => {
+                let (dx, dy) = (d.to.0 - d.from.0, d.to.1 - d.from.1);
+                ((pl.at.0 + dx).clamp(0.5, self.room.width - 0.5), (pl.at.1 + dy).clamp(0.5, self.room.depth - 0.5))
+            }
+            _ => pl.at,
+        }
+    }
     fn to_screen(&self, size: Size, (x, y): (f64, f64)) -> Point {
         let (k, o) = fit(self.room, size);
         Point::new(o.x + x as f32 * k, o.y + y as f32 * k)
@@ -87,31 +115,80 @@ impl canvas::Program<RoomEvent> for Plan<'_> {
     type State = State;
 
     fn update(&self, state: &mut State, event: &Event, bounds: Rectangle, cursor: mouse::Cursor) -> Option<canvas::Action<RoomEvent>> {
+        let size = bounds.size();
+        let local = || cursor.position().map(|q| Point::new(q.x - bounds.x, q.y - bounds.y));
         match event {
+            Event::Keyboard(iced::keyboard::Event::ModifiersChanged(m)) => {
+                state.shift = m.shift();
+                None
+            }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
-                let what = self.hit(bounds.size(), p)?;
-                state.drag = Some((what, self.to_room(bounds.size(), p)));
+                let at = self.to_room(size, p);
+                match self.hit(size, p) {
+                    Some(Some(track)) => {
+                        // Shift: in or out of the selection; else a player
+                        // not selected becomes the selection.
+                        if state.shift {
+                            if let Some(k) = state.selected.iter().position(|t| *t == track) {
+                                state.selected.remove(k);
+                                return Some(canvas::Action::request_redraw().and_capture());
+                            }
+                            state.selected.push(track);
+                        } else if !state.selected.contains(&track) {
+                            state.selected = vec![track];
+                        }
+                        state.drag = Some(Drag { tree: false, from: at, to: at });
+                    }
+                    Some(None) => state.drag = Some(Drag { tree: true, from: at, to: at }),
+                    // The empty floor: a box.
+                    None => {
+                        if !state.shift {
+                            state.selected.clear();
+                        }
+                        state.band = Some((p, p));
+                    }
+                }
                 Some(canvas::Action::request_redraw().and_capture())
             }
-            Event::Mouse(mouse::Event::CursorMoved { .. }) if state.drag.is_some() => {
-                let p = cursor.position_in(bounds).unwrap_or_else(|| cursor.position().map(|q| Point::new(q.x - bounds.x, q.y - bounds.y)).unwrap_or_default());
-                if let Some((_, at)) = &mut state.drag {
-                    *at = self.to_room(bounds.size(), p);
+            Event::Mouse(mouse::Event::CursorMoved { .. }) if state.drag.is_some() || state.band.is_some() => {
+                let p = cursor.position_in(bounds).or_else(local).unwrap_or_default();
+                if let Some(d) = &mut state.drag {
+                    d.to = self.to_room(size, p);
+                }
+                if let Some((_, to)) = &mut state.band {
+                    *to = p;
                 }
                 Some(canvas::Action::request_redraw().and_capture())
             }
             // The player under the pointer shows its details.
             Event::Mouse(mouse::Event::CursorMoved { .. }) => Some(canvas::Action::request_redraw()),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                let (what, (x, y)) = state.drag.take()?;
-                Some(
-                    canvas::Action::publish(match what {
-                        Some(track) => RoomEvent::Seat { track, x, y },
-                        None => RoomEvent::Tree { x, y },
-                    })
-                    .and_capture(),
-                )
+                if let Some((a, b)) = state.band.take() {
+                    let r = Rectangle::new(Point::new(a.x.min(b.x), a.y.min(b.y)), Size::new((a.x - b.x).abs(), (a.y - b.y).abs()));
+                    for pl in &self.players {
+                        if r.contains(self.to_screen(size, pl.at)) && !state.selected.contains(&pl.track) {
+                            state.selected.push(pl.track);
+                        }
+                    }
+                    return Some(canvas::Action::request_redraw().and_capture());
+                }
+                let d = state.drag.take()?;
+                if d.from == d.to {
+                    return Some(canvas::Action::request_redraw().and_capture());
+                }
+                if d.tree {
+                    return Some(canvas::Action::publish(RoomEvent::Tree { x: d.to.0, y: d.to.1 }).and_capture());
+                }
+                let shifted = State { drag: Some(d), selected: state.selected.clone(), band: None, shift: false };
+                let moves: Vec<(Id, f64, f64)> = self.players.iter().filter(|pl| state.selected.contains(&pl.track)).map(|pl| {
+                    let (x, y) = self.at(&shifted, pl);
+                    (pl.track, x, y)
+                }).collect();
+                Some(canvas::Action::publish(match moves.as_slice() {
+                    [(track, x, y)] => RoomEvent::Seat { track: *track, x: *x, y: *y },
+                    _ => RoomEvent::Seats(moves),
+                }).and_capture())
             }
             _ => None,
         }
@@ -151,9 +228,11 @@ impl canvas::Program<RoomEvent> for Plan<'_> {
         label(&mut f, "the hall".into(), Point::new(o.x + floor.width / 2.0, o.y + floor.height + 8.0), pal.dim, 12.0, true);
         label(&mut f, "stage".into(), Point::new(o.x + floor.width / 2.0, o.y + 6.0), pal.dim, 12.0, true);
         // Where things are, with the one dragged where it is going.
-        let dragged = state.drag;
-        let room = match dragged {
-            Some((None, at)) => Room { tree: at, ..self.room.clone() },
+        let room = match &state.drag {
+            Some(d) if d.tree => {
+                let (dx, dy) = (d.to.0 - d.from.0, d.to.1 - d.from.1);
+                Room { tree: ((self.room.tree.0 + dx).clamp(0.5, self.room.width - 0.5), (self.room.tree.1 + dy).clamp(0.5, self.room.depth - 0.5)), ..self.room.clone() }
+            }
             _ => self.room.clone(),
         };
         let mics = room::microphones(&room);
@@ -161,21 +240,17 @@ impl canvas::Program<RoomEvent> for Plan<'_> {
         // The players by their short names; the one under the pointer (or
         // dragged) with its full name, its distance to the middle microphone
         // and the time its sound takes to get there (at 343 m/s).
-        let hovered = match (dragged, cursor.position_in(bounds)) {
-            (Some((Some(t), _)), _) => Some(t),
-            (None, Some(p)) => self.players.iter().rev().find(|pl| self.to_screen(size, pl.at).distance(p) < 16.0).map(|pl| pl.track),
-            _ => None,
-        };
+        let hovered = cursor.position_in(bounds).filter(|_| state.band.is_none()).and_then(|p| self.players.iter().rev().find(|pl| self.to_screen(size, self.at(state, pl)).distance(p) < 16.0)).map(|pl| pl.track);
         let mut detail = None;
         for pl in &self.players {
-            let at = match dragged {
-                Some((Some(t), at)) if t == pl.track => at,
-                _ => pl.at,
-            };
+            let at = self.at(state, pl);
             let p = self.to_screen(size, at);
             f.stroke(&Path::line(p, self.to_screen(size, centre)), Stroke::default().with_width(1.0).with_color(Color { a: 0.18, ..pl.color }));
             f.fill(&Path::circle(p, 12.0), pl.color);
             f.stroke(&Path::circle(p, 12.0), Stroke::default().with_width(1.5).with_color(Color::WHITE));
+            if state.selected.contains(&pl.track) {
+                f.stroke(&Path::circle(p, 16.0), Stroke::default().with_width(2.0).with_color(pal.accent));
+            }
             label(&mut f, pl.short.clone(), Point::new(p.x, p.y + 14.0), pal.text, 11.0, true);
             if hovered == Some(pl.track) {
                 let d = ((at.0 - centre.0).powi(2) + (at.1 - centre.1).powi(2)).sqrt();
@@ -201,12 +276,21 @@ impl canvas::Program<RoomEvent> for Plan<'_> {
             label(&mut f, name.into(), p + off, pal.accent, 12.0, true);
         }
         label(&mut f, format!("three-mic tree · {:.1} m wide", room.tree_width), Point::new(c.x, l.y + 12.0), pal.accent, 11.0, true);
+        // The box being drawn.
+        if let Some((a, b)) = state.band {
+            let r = Path::rectangle(Point::new(a.x.min(b.x), a.y.min(b.y)), Size::new((a.x - b.x).abs(), (a.y - b.y).abs()));
+            f.fill(&r, Color { a: 0.12, ..pal.accent });
+            f.stroke(&r, Stroke::default().with_width(1.0).with_color(pal.accent));
+        }
         vec![f.into_geometry()]
     }
 
     fn mouse_interaction(&self, state: &State, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
         if state.drag.is_some() {
             return mouse::Interaction::Grabbing;
+        }
+        if state.band.is_some() {
+            return mouse::Interaction::Crosshair;
         }
         match cursor.position_in(bounds).and_then(|p| self.hit(bounds.size(), p)) {
             Some(_) => mouse::Interaction::Grab,

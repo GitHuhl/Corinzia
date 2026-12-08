@@ -394,8 +394,9 @@ fn grand_staff_has_a_brace_joined_barlines_and_one_name() {
     let brace: Vec<_> = crescents.iter().filter(|(f, _)| f.x < l.staves[0].left).collect();
     assert_eq!(brace.len(), 2);
     assert!((brace[0].0.y - top0).abs() < 1e-3 && (brace[1].0.y - (top1 + 4.0)).abs() < 1e-3);
-    // Barlines run from the top staff's top line to the bottom staff's top line.
-    let joined = l.items.iter().any(|i| matches!(i, Item::Line { from, to, .. } if (from.y - top0).abs() < 1e-3 && (to.y - top1).abs() < 1e-3 && from.x > l.staves[0].left + 1.0));
+    // Barlines run from the top staff's top line to the bottom staff's top
+    // line (over the lines' thickness: within half a line of each).
+    let joined = l.items.iter().any(|i| matches!(i, Item::Line { from, to, .. } if (from.y - top0).abs() < 0.1 && (to.y - top1).abs() < 0.1 && from.x > l.staves[0].left + 1.0));
     assert!(joined, "barlines join the staves");
     // One name.
     let names = l.items.iter().filter(|i| matches!(i, Item::Text { text, .. } if text == "Piano")).count();
@@ -527,7 +528,8 @@ fn families_are_bracketed_and_their_barlines_joined() {
         })
         .collect();
     let (t0, t1, t2) = (l.staves[0].top, l.staves[1].top, l.staves[2].top);
-    assert!(vertical.iter().any(|v| v.1 == t0 && v.2 == t1), "joined through the family");
+    // (Over the outer lines' thickness: within half a line of each.)
+    assert!(vertical.iter().any(|v| (v.1 - t0).abs() < 0.1 && (v.2 - t1).abs() < 0.1), "joined through the family");
     assert!(!vertical.iter().any(|v| v.1 == t1 && v.2 > t2 - 0.1), "not on to the next staff");
     preview("brackets", &l);
 }
@@ -1893,7 +1895,7 @@ fn barlines_do_not_cut_through_lyrics() {
         Item::Line { from, to, .. } if (from.x - to.x).abs() < 1e-4 && from.x > left && (to.y - from.y).abs() > 3.9 => Some((from.y.min(to.y), from.y.max(to.y))),
         _ => None,
     }).collect();
-    let reaches = |staff: usize| bars.iter().any(|b| (b.0 - tops[staff]).abs() < 0.01 && b.1 > tops[staff + 1] - 0.01);
+    let reaches = |staff: usize| bars.iter().any(|b| (b.0 - tops[staff]).abs() < 0.1 && b.1 > tops[staff + 1] - 0.1);
     assert!(!reaches(0), "the sopranos' barline stops above their words");
     assert!(reaches(2), "the strings' barline joins their staves");
 }
@@ -1970,5 +1972,29 @@ fn the_long_values_glyphs_are_the_right_code_points() {
         let (w, h) = ((r.x_max - r.x_min) as f32 / u, (r.y_max - r.y_min) as f32 / u);
         let b = font.bbox(g);
         assert!((w - b.width()).abs() < 0.05 && (h - (b.ne.1 - b.sw.1)).abs() < 0.05, "{g:?}: outline {w}×{h}, metadata {}×{}", b.width(), b.ne.1 - b.sw.1);
+    }
+}
+
+#[test]
+fn ledger_lines_of_close_notes_stay_apart() {
+    // Sixteenths high over the staff, close together: each note's ledger
+    // lines are its own, with room between them and the next note's.
+    let s = score(&[("treble", &["r8 <a'' c'''>16 <g'' b''> <a'' c'''> <g'' b''> <a'' c'''> <g'' b''> <a'' c'''> <g'' b''> <a'' c'''> <g'' b''> <a'' c'''> <g'' b''> r8"])], (4, 4), 0);
+    let l = layout_line(&s, &Options::default());
+    preview("ledgers_close", &l);
+    let top = l.staves[0].top;
+    // The first ledger line above the staff: one space over the top line.
+    let mut ledgers: Vec<(f32, f32)> = l
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Line { from, to, .. } if (from.y - to.y).abs() < 1e-4 && (from.y - (top - 1.0)).abs() < 1e-3 => Some((from.x.min(to.x), from.x.max(to.x))),
+            _ => None,
+        })
+        .collect();
+    ledgers.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(ledgers.len(), 12, "one per note: {ledgers:?}");
+    for w in ledgers.windows(2) {
+        assert!(w[1].0 - w[0].1 >= 0.25, "neighbours' ledger lines touch: {w:?}");
     }
 }

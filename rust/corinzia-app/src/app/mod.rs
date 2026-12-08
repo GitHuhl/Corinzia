@@ -151,7 +151,7 @@ pub(crate) enum TextBoxMsg {
 }
 
 /// The Room tab: the room's kind and settings, and the floor plan.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) enum RoomMsg {
     Kind(usize),
     Width(f64),
