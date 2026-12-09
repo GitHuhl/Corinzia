@@ -1,7 +1,7 @@
 use super::*;
 
 fn note(on: f64, len: f64, key: f64, lyric: Option<(&str, bool)>) -> Note {
-    Note { on, off: on + len, key, velocity: 0.6, lyric: lyric.map(|(t, h)| Word { text: t.into(), hyphen: h }) }
+    Note { on, off: on + len, key, velocity: 0.6, lyric: lyric.map(|(t, h)| Word { text: t.into(), hyphen: h, lang: Default::default() }) }
 }
 
 #[test]
@@ -69,4 +69,20 @@ fn a_section_is_more_than_one_singer() {
     let two = sing_line(&notes, Body::Female, 2, 48_000.0);
     assert_eq!(two.len(), 2);
     assert!(!Arc::ptr_eq(&two[0].samples, &two[1].samples) && two[0].start != two[1].start);
+}
+
+/// Lyrics are read by the language their staff sings in: "jo" is [dʒoʊ]
+/// in English, [jo] in Finnish, [ʒo] in Turkish; "hy" a Finnish [y].
+#[test]
+fn lyrics_are_read_in_their_language() {
+    let read_as = |w: &str, h: bool, lang: LyricLanguage| {
+        let n = [Note { on: 0.0, off: 0.5, key: 60.0, velocity: 0.6, lyric: Some(Word { text: w.into(), hyphen: h, lang }) }];
+        let s = syllables(&n).remove(0);
+        (s.onset.iter().map(|x| x.ipa.to_string()).collect::<Vec<_>>().concat(), s.nucleus.ipa.to_string())
+    };
+    assert_eq!(read_as("jo", false, LyricLanguage::English), ("dʒ".into(), "oʊ".into()));
+    assert_eq!(read_as("jo", false, LyricLanguage::Finnish), ("j".into(), "o".into()));
+    assert_eq!(read_as("jo", false, LyricLanguage::Turkish), ("ʒ".into(), "o".into()));
+    assert_eq!(read_as("hy", true, LyricLanguage::Finnish).1, "y");
+    assert_ne!(read_as("vää", false, LyricLanguage::Finnish).1, read_as("vää", false, LyricLanguage::English).1);
 }

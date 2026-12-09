@@ -6,7 +6,7 @@ use std::sync::Arc;
 fn sample() -> Project {
     let mut p = Project { title: "Serenade".into(), composer: "Anon.".into(), sample_rate: 48000.0, next_id: 100, ..Default::default() };
     p.tracks.push(Track { id: 1, name: "Flute".into(), instrument_node: None, note_port: 0, output_bus: None, midi_channel: 0, gain_db: -3.0, pan: 0.0, mute: false, solo: false, inserts: vec![], sends: vec![], dynamics_cc: None, program: None, bank: None, techniques: vec![], color: None, folder: String::new(), audio: false, clips: vec![] });
-    p.instruments.push(Instrument { id: 3, player: 2, name: "Flute".into(), engraver_name: "Fl.".into(), transposition: corinzia_model::Interval::default(), clef: "treble".into(), track: Some(1), drums: vec![], tuning: vec![], kind: None, players: None });
+    p.instruments.push(Instrument { id: 3, player: 2, name: "Flute".into(), engraver_name: "Fl.".into(), transposition: corinzia_model::Interval::default(), clef: "treble".into(), track: Some(1), drums: vec![], tuning: vec![], kind: None, players: None, lyrics: Default::default() });
     p.players.push(Player { id: 2, name: "Player 1".into(), instruments: vec![3] });
     let ev = |id, s, d, step, tie| Event {
         id,
@@ -437,5 +437,25 @@ fn the_room_is_saved_with_the_project() {
     p.room = None;
     save(&p, &path).unwrap();
     assert_eq!(load(&path).unwrap().room, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The language a staff's lyrics are sung in is kept; projects saved
+/// before it (and staves left in English) read as English.
+#[test]
+fn the_lyrics_language_is_saved_and_older_projects_sing_english() {
+    let dir = std::env::temp_dir().join(format!("corinzia-lyrics-lang-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("song.corinzia");
+    let mut p = sample();
+    assert_eq!(p.instruments[0].lyrics, LyricLanguage::English);
+    save(&p, &path).unwrap();
+    assert_eq!(load(&path).unwrap().instruments[0].lyrics, LyricLanguage::English);
+    p.instruments[0].lyrics = LyricLanguage::Finnish;
+    save(&p, &path).unwrap();
+    assert_eq!(load(&path).unwrap().instruments[0].lyrics, LyricLanguage::Finnish);
+    assert_eq!(LyricLanguage::parse("suomi"), Some(LyricLanguage::Finnish));
+    assert_eq!(LyricLanguage::parse("TR"), Some(LyricLanguage::Turkish));
+    assert_eq!(LyricLanguage::parse("Klingon"), None);
     let _ = std::fs::remove_dir_all(&dir);
 }

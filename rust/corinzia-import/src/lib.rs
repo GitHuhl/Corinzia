@@ -746,7 +746,7 @@ fn add_part(mut r: PartReader, pi: usize, pinfo: Option<&PartInfo>, movement: &m
     let scored = pinfo.map(|i| i.instruments.clone()).unwrap_or_default();
     let drums = if percussion { drum_sounds(&r.sounds, &scored, &name) } else { vec![] };
     let (kind, players) = Instrument::kind_from_name(&name);
-    p.instruments.push(Instrument { id: inst, player, name: name.clone(), engraver_name: abbr, transposition: r.to_concert.inverse(), clef: clef.clone(), track: Some(track), drums, tuning, kind, players });
+    p.instruments.push(Instrument { id: inst, player, name: name.clone(), engraver_name: abbr, transposition: r.to_concert.inverse(), clef: clef.clone(), track: Some(track), drums, tuning, kind, players, lyrics: Default::default() });
     let mut held = vec![inst];
     let mut changes = Vec::new();
     if !percussion && scored.len() > 1 {
@@ -818,7 +818,7 @@ fn instrument_changes(r: &mut PartReader, scored: &[(String, String, Option<u8>)
                 let iname = scored.iter().find(|x| x.0 == *iid).map(|x| x.1.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| iid.clone());
                 let id = p.allocate_id();
                 let (kind, players) = Instrument::kind_from_name(&iname);
-                p.instruments.push(Instrument { id, player, name: iname, engraver_name: String::new(), transposition: r.to_concert.inverse(), clef: clef.to_string(), track, drums: vec![], tuning: vec![], kind, players });
+                p.instruments.push(Instrument { id, player, name: iname, engraver_name: String::new(), transposition: r.to_concert.inverse(), clef: clef.to_string(), track, drums: vec![], tuning: vec![], kind, players, lyrics: Default::default() });
                 held.push(id);
                 ids.insert(iid.clone(), id);
                 id

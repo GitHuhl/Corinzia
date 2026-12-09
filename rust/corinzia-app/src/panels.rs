@@ -433,6 +433,7 @@ pub fn structure(ed: &Editor, all_movements: bool) -> Element<'_, Action> {
         wide("Lyrics, verse 1…", false, "Ctrl+L: space moves on, - hyphen, _ extender", Action::Lyrics(1)),
         wide("Lyrics, verse 2…", false, "Ctrl+Shift+L", Action::Lyrics(2)),
         wide("Lyrics, verse 3…", false, "Verse 3", Action::Lyrics(3)),
+        pop("Lyrics language…", PopoverKind::LyricsLanguage, "English, Turkish or Finnish: how the staff's lyrics are sung"),
         pop("Chord symbol…", PopoverKind::Chord, "Ctrl+K: space moves to the next beat"),
         pop("Chord diagram…", PopoverKind::Fret, "A chord symbol with its guitar diagram: G, Am7; or the frets, Cadd9 x32030"),
         heading("Analysis and figures"),

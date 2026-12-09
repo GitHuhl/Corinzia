@@ -248,7 +248,7 @@ fn add_instrument(p: &mut Project, player: Id, spec: &InstrumentSpec) -> Id {
     let gain_db = if p.room.is_some() { corinzia_model::Room::DIRECT_MIC_DB } else { 0.0 };
     p.tracks.push(Track { id: track, name: spec.name.clone(), instrument_node: None, note_port: 0, output_bus: None, midi_channel, gain_db, pan: 0.0, mute: false, solo: false, inserts: vec![], sends: vec![], dynamics_cc: None, program: None, bank: None, techniques: vec![], color: None, folder: String::new(), audio: false, clips: vec![] });
     let clef = spec.clef.split('+').next().unwrap_or("treble").to_string();
-    p.instruments.push(Instrument { id: inst, player, name: spec.name.clone(), engraver_name: spec.abbr.clone(), transposition: spec.transposition, clef, track: Some(track), drums, tuning: spec.kind.map(|k| k.default_tuning()).unwrap_or_default(), kind: spec.kind, players: spec.players });
+    p.instruments.push(Instrument { id: inst, player, name: spec.name.clone(), engraver_name: spec.abbr.clone(), transposition: spec.transposition, clef, track: Some(track), drums, tuning: spec.kind.map(|k| k.default_tuning()).unwrap_or_default(), kind: spec.kind, players: spec.players, lyrics: Default::default() });
     inst
 }
 
@@ -759,6 +759,8 @@ pub enum PopoverKind {
     Filter,
     /// Notes added to the chord by interval: "3 5", "-8", "m3".
     Intervals,
+    /// The language a staff's lyrics are sung in.
+    LyricsLanguage,
     /// A Byzantine chant's syllables, typed as a stream.
     ChantLyric,
     /// A Byzantine chant's mode.
@@ -823,6 +825,7 @@ impl PopoverKind {
             PopoverKind::Transpose => "Transpose",
             PopoverKind::Filter => "Select only",
             PopoverKind::Intervals => "Add to chord",
+            PopoverKind::LyricsLanguage => "Lyrics language",
             PopoverKind::GoTo => "Go to",
             PopoverKind::ChantLyric => "Syllables",
             PopoverKind::ChantMode => "Mode (ἦχος)",
@@ -856,6 +859,7 @@ impl PopoverKind {
             PopoverKind::Composer => "J. S. Bach",
             PopoverKind::Instrument => "Piccolo, Clarinet in A, Flute…; empty removes",
             PopoverKind::Transpose => "up M2, down P5, -m3, octave; to Eb",
+            PopoverKind::LyricsLanguage => "English, Turkish or Finnish: how this staff's lyrics are sung",
             PopoverKind::Intervals => "3 5 (a triad), -8, m3, P5, M6: from the lowest note",
             PopoverKind::Filter => "top, bottom, voice 2, above C5, F#, staccato, tied, rests, dynamics mf, lyrics",
             PopoverKind::ChantLyric => "Syllable; space = next neume, - = the word goes on",

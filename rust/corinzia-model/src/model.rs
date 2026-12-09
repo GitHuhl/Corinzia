@@ -705,6 +705,48 @@ pub struct Instrument {
     /// of the usual size in an orchestral score, else one player; see
     /// [`Instrument::players_in`]).
     pub players: Option<u8>,
+    /// The language its lyrics are sung in (Latin script is read by this
+    /// language's rules; Cyrillic, kana, Hangul, pinyin and Chinese
+    /// characters are recognised whatever it is).
+    pub lyrics: LyricLanguage,
+}
+
+/// The language lyrics in Latin script are sung in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LyricLanguage {
+    #[default]
+    English,
+    Turkish,
+    Finnish,
+}
+
+impl LyricLanguage {
+    pub const ALL: [LyricLanguage; 3] = [LyricLanguage::English, LyricLanguage::Turkish, LyricLanguage::Finnish];
+    /// Its code in project files: "en", "tr", "fi".
+    pub fn code(self) -> &'static str {
+        match self {
+            LyricLanguage::English => "en",
+            LyricLanguage::Turkish => "tr",
+            LyricLanguage::Finnish => "fi",
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            LyricLanguage::English => "English",
+            LyricLanguage::Turkish => "Turkish",
+            LyricLanguage::Finnish => "Finnish",
+        }
+    }
+    /// From its code or its name, in English or in itself ("fi", "Finnish",
+    /// "suomi").
+    pub fn parse(s: &str) -> Option<LyricLanguage> {
+        Some(match s.trim().to_lowercase().as_str() {
+            "en" | "english" => LyricLanguage::English,
+            "tr" | "turkish" | "türkçe" | "turkce" => LyricLanguage::Turkish,
+            "fi" | "finnish" | "suomi" => LyricLanguage::Finnish,
+            _ => return None,
+        })
+    }
 }
 
 /// E2 A2 D3 G3 B3 E4 and E1 A1 D2 G2.

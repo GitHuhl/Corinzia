@@ -16,7 +16,7 @@ use chimera::phonetics::sing::{plan_song, SongOptions, SungNote};
 use chimera::phonetics::syllables::{lyrics_in, Lang};
 use chimera::phonetics::Syllable;
 use chimera::voice::human_voice::{HumanVoice, SourcePatch};
-use corinzia_model::{Id, Movement, Project};
+use corinzia_model::{Id, LyricLanguage, Movement, Project};
 use corinzia_perform::Performance;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -65,6 +65,8 @@ pub struct Word {
     pub text: String,
     /// The word goes on to the next syllable.
     pub hyphen: bool,
+    /// The language its Latin script is read in.
+    pub lang: LyricLanguage,
 }
 
 /// A note to sing: seconds from the movement's start, its key (MIDI,
@@ -108,10 +110,15 @@ fn dictionaries() -> &'static (EnglishG2P, MandarinLexicon) {
     })
 }
 
-/// Lyrics -> CHIMERA's syllables.
-fn read(text: &str) -> Vec<Syllable> {
+/// Lyrics -> CHIMERA's syllables, Latin script read in `lang`.
+fn read(text: &str, lang: LyricLanguage) -> Vec<Syllable> {
     let (g, zh) = dictionaries();
-    lyrics_in(text, g, zh, Lang::En)
+    let lang = match lang {
+        LyricLanguage::English => Lang::En,
+        LyricLanguage::Turkish => Lang::Tr,
+        LyricLanguage::Finnish => Lang::Fi,
+    };
+    lyrics_in(text, g, zh, lang)
 }
 
 /// A syllable holding the one before's vowel on (a melisma).
@@ -150,14 +157,15 @@ pub fn syllables(notes: &[Note]) -> Vec<Syllable> {
             }
         }
         let texts: Vec<String> = parts.iter().map(|&k| clean(&notes[k].lyric.as_ref().map(|w| w.text.clone()).unwrap_or_default())).collect();
-        let whole = read(&texts.concat());
+        let lang = notes[i].lyric.as_ref().map(|w| w.lang).unwrap_or_default();
+        let whole = read(&texts.concat(), lang);
         if whole.len() == parts.len() {
             for (k, s) in parts.iter().zip(whole) {
                 out[*k] = Some(s);
             }
         } else {
             for (k, t) in parts.iter().zip(&texts) {
-                let mut s = read(t);
+                let mut s = read(t, lang);
                 if !s.is_empty() {
                     // A syllable read as two: its sounds as one.
                     let mut first = s.remove(0);
@@ -182,7 +190,7 @@ pub fn syllables(notes: &[Note]) -> Vec<Syllable> {
             None => match &prev {
                 Some(p) => held(p),
                 None => {
-                    let ah = read("ah").into_iter().next().unwrap_or_default();
+                    let ah = read("ah", LyricLanguage::English).into_iter().next().unwrap_or_default();
                     prev = Some(ah.clone());
                     ah
                 }
@@ -428,7 +436,7 @@ pub fn lines(project: &Project, m: &Movement, perf: &Performance, track: Id) -> 
                 // (Its own verse, else the first.)
                 let ly = lyrics.get(&n.element).and_then(|l| l.iter().find(|x| x.verse as usize == pass).or_else(|| l.iter().find(|x| x.verse <= 1)));
                 let on = n.on_sec(&perf.tempo);
-                Note { on, off: n.off_sec(&perf.tempo).max(on + 0.05), key: *key, velocity: n.velocity, lyric: ly.filter(|l| !l.text.trim().is_empty()).map(|l| Word { text: l.text.clone(), hyphen: l.hyphen }) }
+                Note { on, off: n.off_sec(&perf.tempo).max(on + 0.05), key: *key, velocity: n.velocity, lyric: ly.filter(|l| !l.text.trim().is_empty()).map(|l| Word { text: l.text.clone(), hyphen: l.hyphen, lang: project.instrument(n.instrument).map(|i| i.lyrics).unwrap_or_default() }) }
             })
             .collect();
         let lane = (g.1 >> 8) as usize;
