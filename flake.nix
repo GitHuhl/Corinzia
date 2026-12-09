@@ -22,7 +22,7 @@
 
       # CHIMERA, the singing voice: a git dependency (our fork, pinned to a
       # commit; see docs/CHIMERA.md). Its source's hash: update with the pin.
-      chimeraHashes = { "chimera-0.2.1" = "sha256-LanL0Z9BaI4gt1G5hcnnP5koSaYhU7gFpxy56RDvMEA="; };
+      chimeraHashes = { "chimera-0.2.2" = "sha256-6Lb+g2rurFMoBrOZw42rvjfOjCWHSgwHmRgHZwUv1I4="; };
 
       corinzia = pkgs: pkgs.rustPlatform.buildRustPackage {
         pname = "corinzia";
@@ -87,6 +87,9 @@
         buildPhase = ''
           runHook preBuild
           export HOME=$TMPDIR ZIG_GLOBAL_CACHE_DIR=$TMPDIR/zig-cache
+          # SQLite built in (the portable feature): nixpkgs' cargo hook asks
+          # for the system's through pkg-config, and there is none to link.
+          export LIBSQLITE3_SYS_USE_PKG_CONFIG=0
           cd rust
           # libpipewire from Nix refers to a newer glibc than the target's;
           # the system's own libpipewire is the one loaded at run time.
@@ -155,6 +158,8 @@
         buildPhase = ''
           runHook preBuild
           cd rust
+          # SQLite built in (the portable feature), not the system's.
+          export LIBSQLITE3_SYS_USE_PKG_CONFIG=0
           export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
           export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
           # Static C runtime; winpthreads for the standard library.

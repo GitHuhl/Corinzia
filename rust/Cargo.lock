@@ -574,8 +574,8 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "chimera"
-version = "0.2.1"
-source = "git+https://github.com/GitHuhl/chimera-vocal-synth?rev=3bcba2f0276c6c182e4f14b33b661cbb425c56a1#3bcba2f0276c6c182e4f14b33b661cbb425c56a1"
+version = "0.2.2"
+source = "git+https://github.com/GitHuhl/chimera-vocal-synth?rev=ea1e935c3eda32424215d3104dd6d6cc9c187b93#ea1e935c3eda32424215d3104dd6d6cc9c187b93"
 dependencies = [
  "libm",
  "serde",
@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-app"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "corinzia-audio",
  "corinzia-byz",
@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-audio"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "clap-sys",
  "corinzia-ensemble",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-byz"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "corinzia-score",
  "serde",
@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-edit"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "corinzia-model",
  "corinzia-score",
@@ -875,7 +875,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-editor"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "corinzia-byz",
  "corinzia-edit",
@@ -888,21 +888,21 @@ dependencies = [
 
 [[package]]
 name = "corinzia-ensemble"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "clap-sys",
 ]
 
 [[package]]
 name = "corinzia-export"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "corinzia-score",
 ]
 
 [[package]]
 name = "corinzia-import"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "corinzia-edit",
  "corinzia-layout",
@@ -915,7 +915,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-layout"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "corinzia-byz",
  "corinzia-score",
@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-model"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "corinzia-byz",
  "corinzia-score",
@@ -941,7 +941,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-perform"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "corinzia-edit",
  "corinzia-export",
@@ -951,11 +951,11 @@ dependencies = [
 
 [[package]]
 name = "corinzia-score"
-version = "0.3.51"
+version = "0.3.52"
 
 [[package]]
 name = "corinzia-sing"
-version = "0.3.51"
+version = "0.3.52"
 dependencies = [
  "chimera",
  "corinzia-model",

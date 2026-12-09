@@ -305,3 +305,33 @@ fn the_score_is_drawn_again_only_when_what_it_shows_changes() {
     let _ = a.score_view();
     assert!((a.score.drawn_px.get() - a.score.zoom * score_view::BASE_PX).abs() < 1e-4, "drawn again at the new scale");
 }
+
+/// The Lyrics language popover sets the language the staff at the caret
+/// sings in (one undo step), and the sung lines carry it to the voice.
+#[test]
+fn a_staff_sings_its_lyrics_in_the_language_chosen() {
+    use corinzia_model::LyricLanguage;
+    let mut a = app(View::Page);
+    let _ = a.update(Message::OpenDemo(2));
+    let inst = a.editor.project.instruments[0].id;
+    let track = a.editor.project.instruments[0].track.unwrap();
+    let words_lang = |a: &App| {
+        let m = &a.editor.project.movements[0];
+        let perf = corinzia_perform::perform_with(m, corinzia_perform::Style::of(&a.editor.project));
+        let lines = corinzia_sing::lines(&a.editor.project, m, &perf, track);
+        let langs: Vec<LyricLanguage> = lines.iter().flat_map(|l| l.2.iter().filter_map(|n| n.lyric.as_ref().map(|w| w.lang))).collect();
+        assert!(!langs.is_empty(), "the song has words");
+        langs
+    };
+    assert!(words_lang(&a).iter().all(|l| *l == LyricLanguage::English));
+    assert_eq!(a.editor.lyrics_language(), Some(LyricLanguage::English));
+    let rev = a.editor.music_revision;
+    a.editor.apply_popover(PopoverKind::LyricsLanguage, "Finnish").unwrap();
+    assert_eq!(a.editor.project.instrument(inst).unwrap().lyrics, LyricLanguage::Finnish);
+    assert!(a.editor.music_revision > rev, "the singers are rendered again");
+    assert!(words_lang(&a).iter().all(|l| *l == LyricLanguage::Finnish));
+    assert_eq!(a.editor.undo_label(), Some("Lyrics language"));
+    assert!(a.editor.apply_popover(PopoverKind::LyricsLanguage, "Klingon").is_err());
+    a.editor.undo();
+    assert_eq!(a.editor.lyrics_language(), Some(LyricLanguage::English));
+}

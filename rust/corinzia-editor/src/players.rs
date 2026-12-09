@@ -129,6 +129,37 @@ impl Editor {
         Ok(())
     }
 
+    /// The language the staff's instrument (at the selection or caret)
+    /// sings its lyrics in: "English", "Turkish", "Finnish" (or "en",
+    /// "tr", "fi"). One undo step.
+    pub fn set_lyrics_language(&mut self, text: &str) -> Result<(), String> {
+        let lang = corinzia_model::LyricLanguage::parse(text).ok_or("A language: English, Turkish or Finnish")?;
+        let inst = self.instrument_here().ok_or("No instrument here")?;
+        let name = self.project.instrument(inst).map(|i| i.name.clone()).unwrap_or_default();
+        if self.project.instrument(inst).is_some_and(|i| i.lyrics == lang) {
+            self.status = format!("{name} sings in {} already", lang.name());
+            return Ok(());
+        }
+        let before = self.snapshot();
+        if let Some(i) = self.project.instruments.iter_mut().find(|i| i.id == inst) {
+            i.lyrics = lang;
+        }
+        self.commit(before, "Lyrics language");
+        self.status = format!("{name} sings in {}", lang.name());
+        Ok(())
+    }
+
+    /// The language the staff's instrument at the selection or caret sings in.
+    pub fn lyrics_language(&self) -> Option<corinzia_model::LyricLanguage> {
+        self.instrument_here().and_then(|i| self.project.instrument(i)).map(|i| i.lyrics)
+    }
+
+    /// The instrument playing the staff at the selection or caret, there.
+    fn instrument_here(&self) -> Option<Id> {
+        let (lane, at) = self.structure_target()?;
+        self.movement()?.lanes.get(lane)?.instrument_at(at)
+    }
+
     /// An instrument change at the caret, the selection's start or the
     /// selected bar, on its player's staves: to an instrument the player
     /// holds, or one added as a doubling (with a track). The clef follows

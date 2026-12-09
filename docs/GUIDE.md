@@ -503,7 +503,11 @@ the output), automation playback and saving plugin settings.
   a choir's lines go by their staff's clef (bass clef and the tenor's
   octave treble: men). A choir is three singers on each line, a voice
   with a section size set that many (up to four); the notes of a chord are
-  separate lines. The voices are rendered in the background, phrases side
+  separate lines. Lyrics are sung in English unless the staff's
+  **Lyrics language** (Score panel, or `language Finnish` in a script) is
+  Turkish or Finnish: then their letters are read by that language's
+  rules. Russian, Japanese kana, Korean, Mandarin pinyin with tone
+  numbers and Chinese characters are recognised in any of them. The voices are rendered in the background, phrases side
   by side on every core, as soon as a score is opened (the status bar says
   so, then "The singers are ready"; the score can be read, edited and
   played meanwhile, without them). They are kept, so playback has no

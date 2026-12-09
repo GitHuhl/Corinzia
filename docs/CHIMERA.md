@@ -26,11 +26,11 @@ it, what changed upstream since, and how to move to a newer version.
 
 | Field | Value |
 |---|---|
-| Commit | `3bcba2f0276c6c182e4f14b33b661cbb425c56a1` |
-| Commit date | 2026-11-30 12:25 UTC ("Merge pull request #195 from Willt125/lyrics/lone-hold-before-punct") |
-| Workspace version | 0.2.1 (`Cargo.toml`); latest tag `plugin-v0.2.1` |
-| Pinned on | 2026-12-01 |
-| From | our fork (`GitHuhl/chimera-vocal-synth`), whose `main` is at this commit: no changes of ours yet |
+| Commit | `ea1e935c3eda32424215d3104dd6d6cc9c187b93` |
+| Commit date | 2026-12-09 00:43 UTC ("Merge pull request #225 from jamesondh/t3/plugin-0.2.2") |
+| Workspace version | 0.2.2 (`Cargo.toml`) |
+| Pinned on | 2026-12-09 |
+| From | our fork (`GitHuhl/chimera-vocal-synth`), synced with upstream `main` at this commit: no changes of ours yet |
 | How | a git dependency on the fork's `chimera` crate at that exact `rev` (not a branch) in `rust/corinzia-sing/Cargo.toml`, so a build never moves on its own |
 
 When the pin moves, update this table and add a line to the review log below.
@@ -55,7 +55,7 @@ The API surface we depend on (pinned commit; `crates/chimera-cli/src/render.rs`
 - `chimera::init()`: parse the embedded tables up front (never on the audio thread).
 - `voice::human_voice::HumanVoice::new(rate, body, …)`, `set_source(&SourcePatch { f0, voiced, pressure, tension, .. })`, `schedule(&gestures)`, `render(&mut [f32])` (blocks of 128).
 - `phonetics::sing::{plan_song, SungNote { midi, beats, syl }, SongOptions { body, bpm, t0, vibrato, .. }}`: a phrase of notes, each with its syllable, planned into gestures. With `bpm: 60.0`, `beats` are seconds, so our performed timeline (tempo, rubato, fermatas) maps straight on.
-- `phonetics::syllables::{Syllable, read_lyrics, FrontEnd}` and the language front ends (`english.rs` with the CMU dictionary, `turkish.rs`, `korean.rs`, `japanese.rs`, `russian.rs`, `mandarin.rs`): lyrics to syllables (IPA onset, nucleus, coda). `Syllable.melisma = Some(true)` carries the vowel on to further notes; the coda waits for the last.
+- `phonetics::syllables::{Syllable, lyrics_in, Lang}` and the language front ends (`english.rs` with the CMU dictionary, `turkish.rs`, `finnish.rs`, `korean.rs`, `japanese.rs`, `russian.rs`, `mandarin.rs`): lyrics to syllables (IPA onset, nucleus, coda). `Lang` (English, Turkish, Finnish) is how Latin script is read: each instrument's **Lyrics language** in Corinzia. `Syllable.melisma = Some(true)` carries the vowel on to further notes; the coda waits for the last.
 - Bodies: `male`, `female`, `child` (`BodyMix`).
 
 Anything else we start calling goes in this list.
@@ -147,6 +147,7 @@ What we read upstream, and what it means for us. Newest first.
 
 | Date | Upstream range | Notes |
 |---|---|---|
+| 2026-12-09 | `3bcba2f` → `ea1e935` (#225; 42 commits) | Fork synced with upstream. Finnish front end (`Lang::Fi`): now offered as a staff's lyrics language, with Turkish (there before, never offered). English: regular suffixes stripped before the letter-to-sound fallback, so inflected words missing from the dictionary read better. Sung vibrato depth reaches a held note (`Engine::set_sung_vibrato`; live playing, not used by us). Scored pitch glide settable (`score_glide`, at least 30 ms; the default is the 30 ms we had), pitch-bend glide, and the plugin's mouth parameters: live playing and the plugin, not used by us. No API we use changed. |
 | 2026-12-01 | `3bcba2f` | Built in (`corinzia-sing`). The model's level varies with body and pitch (a male tract about 6 dB over a female one here), so each phrase is normalised to one RMS before its dynamics. |
 | 2026-12-01 | start → `3bcba2f` (#195) | Fork made at this commit. First read. Engine API as listed above. Bodies male/female/child. Lyric front ends: English, Turkish, Korean, Japanese (kana), Russian, Mandarin. Not built upstream yet (and not needed by us): two-mass vocal folds, sung Mandarin tones, kanji. Plugin marked "early". |
 

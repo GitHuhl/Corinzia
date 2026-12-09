@@ -34,7 +34,7 @@ pub(crate) const HELP: &[(&str, &str)] = &[
     ("duration whole|half|quarter|eighth|16th|32nd|64th | dot", "The duration (of the selection, or for input)"),
     ("note <A-G> [chord] | rest", "Enter a note (at the caret, in note input) or a rest"),
     ("pitch <A-G> | sharp | flat | natural", "Change the selected notes"),
-    ("key|time|tempo|clef|barline|text|technique|expression|dynamic|ending|rehearsal|ornament|tuplet|instrument|transpose|lyrics|chord <text>", "The popover of that name: key Eb, time 6/8, transpose \"up M2\""),
+    ("key|time|tempo|clef|barline|text|technique|expression|dynamic|ending|rehearsal|ornament|tuplet|instrument|transpose|intervals|language|lyrics|chord <text>", "The popover of that name: key Eb, time 6/8, transpose \"up M2\", intervals \"3 5\", language Finnish"),
     ("title|composer <text>", "The score's title or composer"),
     ("motif add \"<name>\" [as <role>,<role>…] [tags <tag>,<tag>…] | motif delete <n>", "The passage selected on one staff into the motif bank, named and tagged (roles: melody, countermelody, bass, inner voice, pad, accompaniment, arpeggio, ostinato, riff, hook, call, response, fill, groove, pedal, intro, cadence, transition); or remove motif n (from 1). get motifs lists the bank"),
     ("panel notes|structure|motifs | tab score|mix|explore", "The side panel's page, or the tab shown"),
@@ -85,7 +85,7 @@ fn variant<T: serde::de::DeserializeOwned>(name: &str, all: &[&str]) -> Option<T
 }
 
 const POPOVERS: &[&str] = &[
-    "Key", "Time", "Clef", "Barline", "Tempo", "Expression", "Technique", "Ending", "Rehearsal", "Ornament", "Lyrics", "Chord", "Tuplet", "MovementTitle", "Fingering", "Dynamic", "Title", "Composer", "Instrument", "Transpose", "Filter", "Intervals", "ChantLyric", "ChantMode", "ChantTitle", "GoTo", "Frame", "Fret", "Figures", "Roman", "Harp",
+    "Key", "Time", "Clef", "Barline", "Tempo", "Expression", "Technique", "Ending", "Rehearsal", "Ornament", "Lyrics", "Chord", "Tuplet", "MovementTitle", "Fingering", "Dynamic", "Title", "Composer", "Instrument", "Transpose", "Filter", "Intervals", "LyricsLanguage", "ChantLyric", "ChantMode", "ChantTitle", "GoTo", "Frame", "Fret", "Figures", "Roman", "Harp",
 ];
 const NEUMES: &[&str] = &[
     "Ison", "Oligon", "Petasti", "Kentimata", "Kentima", "OligonKentimaAbove", "OligonYpsiliRight", "OligonYpsiliLeft", "Apostrofos", "Elafron", "ElafronApostrofos", "Chamili", "Yporroi", "OligonKentimataBelow", "OligonIsonKentimata",
@@ -383,9 +383,10 @@ impl App {
             "sharp" => self.run_action(Action::Accidental(1)),
             "flat" => self.run_action(Action::Accidental(-1)),
             "natural" => self.run_action(Action::Accidental(0)),
-            v @ ("key" | "time" | "tempo" | "clef" | "barline" | "text" | "technique" | "expression" | "dynamic" | "ending" | "rehearsal" | "ornament" | "tuplet" | "instrument" | "transpose" | "intervals" | "lyrics" | "chord" | "title" | "composer" | "fingering") => {
+            v @ ("key" | "time" | "tempo" | "clef" | "barline" | "text" | "technique" | "expression" | "dynamic" | "ending" | "rehearsal" | "ornament" | "tuplet" | "instrument" | "transpose" | "intervals" | "language" | "lyrics" | "chord" | "title" | "composer" | "fingering") => {
                 let name = match v {
                     "text" => "Expression",
+                    "language" => "LyricsLanguage",
                     other => other,
                 };
                 let kind: PopoverKind = variant(name, POPOVERS).ok_or("No such popover")?;

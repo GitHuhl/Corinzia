@@ -302,6 +302,9 @@ impl Editor {
         if kind == PopoverKind::Intervals {
             return self.add_intervals(&text);
         }
+        if kind == PopoverKind::LyricsLanguage {
+            return self.set_lyrics_language(&text);
+        }
         if kind == PopoverKind::GoTo {
             return self.go_to(&text);
         }
@@ -541,7 +544,7 @@ impl Editor {
                 };
                 return self.enter_lyric(verse, word.trim_end(), hyphen, extend).map(|_| ());
             }
-            PopoverKind::Ornament | PopoverKind::Tuplet | PopoverKind::MovementTitle | PopoverKind::Fingering | PopoverKind::Dynamic | PopoverKind::Title | PopoverKind::Composer | PopoverKind::Instrument | PopoverKind::Transpose | PopoverKind::Filter | PopoverKind::Intervals | PopoverKind::ChantLyric | PopoverKind::ChantMode | PopoverKind::ChantTitle | PopoverKind::GoTo => unreachable!(),
+            PopoverKind::Ornament | PopoverKind::Tuplet | PopoverKind::MovementTitle | PopoverKind::Fingering | PopoverKind::Dynamic | PopoverKind::Title | PopoverKind::Composer | PopoverKind::Instrument | PopoverKind::Transpose | PopoverKind::Filter | PopoverKind::Intervals | PopoverKind::LyricsLanguage | PopoverKind::ChantLyric | PopoverKind::ChantMode | PopoverKind::ChantTitle | PopoverKind::GoTo => unreachable!(),
         };
         self.transact(&label, |m, ids| {
             change(m, ids);
