@@ -125,7 +125,7 @@
         '';
       };
       # Windows (x86-64): a zip with corinzia.exe and its fonts. Built with
-      # the official Rust 1.95 binaries that nixpkgs carries for
+      # the official Rust binaries that nixpkgs carries for
       # bootstrapping, the matching official Windows standard library, and
       # nixpkgs' mingw-w64 GCC as linker. Audio through WASAPI.
       windows = pkgs: let
@@ -134,7 +134,9 @@
         target = "x86_64-pc-windows-gnu";
         rustStd = pkgs.fetchurl {
           url = "https://static.rust-lang.org/dist/rust-std-${prebuilt.rustc.version}-${target}.tar.xz";
-          hash = "sha256-9X4EUBagQTASX7QyldlfmtK+vClhUOrbAx2/UWetEr0=";
+          # For Rust 1.99.1 (nixpkgs 26.11): update with nixpkgs, as the
+          # version above follows it (rust-lang.org publishes the .sha256).
+          hash = "sha256-sX47yWL/JLO8R6dQ2Dje/thbKAdGJQ46OtAp5sGindc=";
         };
         # The compiler's own sysroot plus the Windows standard library.
         sysroot = pkgs.runCommand "rust-sysroot-windows" { nativeBuildInputs = [ prebuilt.rustc ]; } ''
