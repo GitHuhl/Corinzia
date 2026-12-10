@@ -1033,16 +1033,30 @@ impl AudioClip {
         Some(i)
     }
 
-    /// Marker `i` moved to `played` (kept between its neighbours).
+    /// Marker `i` moved to `played`: kept between its neighbours, and the
+    /// sound on either side stretched or squeezed at most [`MAX_STRETCH`]
+    /// times (past the last marker the clip plays at the last stretch, so
+    /// a marker dragged far off would otherwise make it hours long).
     pub fn move_marker(&mut self, i: usize, played: f64) {
         const GAP: f64 = 0.01;
-        let lo = if i == 0 { GAP } else { self.warp[i - 1].played + GAP };
-        let hi = self.warp.get(i + 1).map_or(f64::INFINITY, |m| m.played - GAP);
-        if let Some(m) = self.warp.get_mut(i) {
-            m.played = played.max(lo).min(hi.max(lo));
+        let Some(&m) = self.warp.get(i) else { return };
+        let prev = if i == 0 { WarpMarker { file: 0.0, played: 0.0 } } else { self.warp[i - 1] };
+        let df = m.file - prev.file;
+        let mut lo = (prev.played + GAP).max(prev.played + df / MAX_STRETCH);
+        let mut hi = prev.played + df * MAX_STRETCH;
+        if let Some(next) = self.warp.get(i + 1) {
+            let dn = next.file - m.file;
+            lo = lo.max(next.played - dn * MAX_STRETCH);
+            hi = hi.min(next.played - GAP).min(next.played - dn / MAX_STRETCH);
+        }
+        if lo <= hi && played.is_finite() {
+            self.warp[i].played = played.clamp(lo, hi);
         }
     }
 }
+
+/// The most a stretch marker stretches or squeezes the sound beside it.
+pub const MAX_STRETCH: f64 = 8.0;
 
 /// Seconds into a stretched sound -> seconds into its file, for these
 /// markers (see [`AudioClip::file_at`]).
@@ -1469,6 +1483,25 @@ mod warp_tests {
         // Markers stay in order.
         c.move_marker(1, 1.0);
         assert!(c.warp[1].played > c.warp[0].played);
+    }
+
+    #[test]
+    fn a_marker_stretches_at_most_eight_times() {
+        let mut c = AudioClip::new(1, "a", "a.wav", 1, 0.0);
+        c.add_marker(1.0);
+        // Dragged far off: a 3-minute file would play for hours.
+        c.move_marker(0, 100.0);
+        assert!((c.warp[0].played - MAX_STRETCH).abs() < 1e-9, "{:?}", c.warp);
+        assert!(c.played_length(180.0) <= 180.0 * MAX_STRETCH + 1e-6);
+        c.move_marker(0, 0.0);
+        assert!((c.warp[0].played - 1.0 / MAX_STRETCH).abs() < 1e-9);
+        // Between two markers, the sound after is limited too.
+        c.move_marker(0, 1.0);
+        c.add_marker(2.0);
+        c.move_marker(0, 1.95);
+        assert!((2.0 - c.warp[0].played) * MAX_STRETCH >= 1.0 - 1e-9, "{:?}", c.warp);
+        c.move_marker(0, f64::NAN);
+        assert!(c.warp[0].played.is_finite());
     }
 
     #[test]

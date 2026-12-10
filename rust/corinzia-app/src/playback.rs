@@ -60,6 +60,11 @@ pub struct Playback {
     /// Playing the selection or a part only: the tracks that sound (the
     /// rest are silenced in the engine for this run, the project untouched).
     only: Option<std::collections::HashSet<Id>>,
+    /// The plan's clips read from disk (start, frame offset, frames, the
+    /// sound), read ahead of the playhead; and where that was last asked.
+    reads: Vec<(i64, usize, usize, std::sync::Arc<corinzia_audio::media::AudioData>)>,
+    read_ahead: corinzia_audio::media::ReadAhead,
+    read_at: Option<i64>,
 }
 
 impl Playback {
@@ -118,7 +123,32 @@ impl Playback {
             only: None,
             singing: None,
             notice: None,
+            reads: Vec::new(),
+            read_ahead: corinzia_audio::media::ReadAhead::new(),
+            read_at: None,
         }
+    }
+
+    /// The clips' sound from timeline sample `at` on for some seconds: the
+    /// first moment read here (`now`, before playing starts), the rest on
+    /// the read-ahead thread.
+    fn read_ahead_from(&mut self, at: i64, now: bool) {
+        let ahead = |secs: f64| {
+            let end = at + (secs * self.sample_rate) as i64;
+            self.reads
+                .iter()
+                .filter(|(start, _, len, _)| *start < end && start + *len as i64 > at)
+                .map(|(start, offset, len, d)| (d.clone(), offset + (at - start).max(0) as usize..offset + ((end - start) as usize).min(*len)))
+                .collect::<Vec<_>>()
+        };
+        if self.reads.is_empty() {
+            return;
+        }
+        if now {
+            corinzia_audio::media::touch(&ahead(0.5));
+        }
+        self.read_ahead.request(ahead(8.0));
+        self.read_at = Some(at);
     }
 
     /// Keeps the plan in step: rebuild on music changes, else send the mixer.
@@ -154,6 +184,8 @@ impl Playback {
             self.plan_buses = snap.buses.iter().map(|b| b.id).collect();
             self.timeline = snap.timeline();
             self.clip_errors = snap.clip_errors.clone();
+            self.reads = snap.nodes.iter().flat_map(|n| &n.clips).filter(|c| c.data.on_disk()).map(|c| (c.start, c.offset, c.len, c.data.clone())).collect();
+            self.read_at = None;
             self.handle.swap(snap);
             // Its samples move with the plan.
             self.send_cycle();
@@ -315,6 +347,7 @@ impl Playback {
         self.peak_load = 0.0;
         if let Some(s) = self.timeline.sample_of(movement, written_quarter) {
             self.handle.seek(s);
+            self.read_ahead_from(s, true);
         }
         self.handle.play();
     }
@@ -464,6 +497,14 @@ impl Playback {
         }
         self.handle.collect();
         self.pool.idle();
+        // Clips on disk read a few seconds ahead (again each second played,
+        // or after a jump).
+        if self.is_playing() && !self.reads.is_empty() {
+            let at = self.handle.position();
+            if self.read_at.is_none_or(|r| at < r || at - r > self.sample_rate as i64) {
+                self.read_ahead_from(at, false);
+            }
+        }
     }
 
     /// Plugin editors are open, or plugins have timers or descriptors to

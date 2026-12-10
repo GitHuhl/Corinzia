@@ -338,8 +338,8 @@ fn play_clips(clips: &[crate::snapshot::ScheduledClip], at: i64, left: &mut [f32
         if from >= to {
             continue;
         }
-        let l = &c.data.channels[0];
-        let r = c.data.channels.get(1).unwrap_or(l);
+        let l = c.data.channel(0);
+        let r = if c.data.channel_count() > 1 { c.data.channel(1) } else { l };
         for t in from..to {
             let k = (t - c.start) as usize;
             let g = c.gain_at(k);

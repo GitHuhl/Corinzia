@@ -97,6 +97,15 @@
             cargo zigbuild --offline --release -p corinzia-app --features portable --target ${target}.${glibc}
           zig cc -shared -fPIC -O2 -target x86_64-linux-gnu.${glibc} -Wl,-soname,libpipewire-0.3.so.0 \
             -o libpipewire-0.3.so.0 ../packaging/pipewire-stub.c
+          # Every PipeWire function the binary calls must be in the stand-in,
+          # or Corinzia cannot start where there is no PipeWire.
+          missing=$(comm -23 \
+            <(nm -D --undefined-only target/${target}/release/corinzia | awk '{print $2}' | grep -E '^(pw|spa)_' | sort -u) \
+            <(nm -D --defined-only libpipewire-0.3.so.0 | awk '{print $3}' | sort -u))
+          if [ -n "$missing" ]; then
+            echo "packaging/pipewire-stub.c lacks: $missing" >&2
+            exit 1
+          fi
           cd ..
           runHook postBuild
         '';

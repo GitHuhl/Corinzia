@@ -18,6 +18,8 @@ corinzia-perform.workspace = true
 corinzia-ensemble.workspace = true
 corinzia-sing.workspace = true
 rubato = "0.16"
+# Decoded sound read from the cache folder as it plays, not held in memory.
+memmap2 = "0.9"
 # WavPack (lossless, compressed) audio export: pure Rust, MIT/Apache-2.0.
 # (0.2 needs a newer Rust than ours.)
 # MP3 (lossy) audio export: LAME, built from its source (LGPL).

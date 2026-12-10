@@ -503,15 +503,16 @@ pub fn singers(project: &Project, track: Id) -> u8 {
 /// A sung phrase's sound as the engine's audio (kept with it, so a rebuild
 /// does not copy it again).
 fn sung_data(samples: &Arc<Vec<f32>>, sample_rate: f64) -> Arc<AudioData> {
-    type Kept = Vec<(std::sync::Weak<Vec<f32>>, Arc<AudioData>)>;
+    // Used as they are (not copied); kept while a plan plays them.
+    type Kept = Vec<(std::sync::Weak<Vec<f32>>, std::sync::Weak<AudioData>)>;
     static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(Vec::new());
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    kept.retain(|(w, _)| w.strong_count() > 0);
-    if let Some((_, d)) = kept.iter().find(|(w, _)| w.upgrade().is_some_and(|s| Arc::ptr_eq(&s, samples))) {
-        return d.clone();
+    kept.retain(|(s, d)| s.strong_count() > 0 && d.strong_count() > 0);
+    if let Some(d) = kept.iter().find(|(s, _)| s.upgrade().is_some_and(|s| Arc::ptr_eq(&s, samples))).and_then(|(_, d)| d.upgrade()) {
+        return d;
     }
-    let d = Arc::new(AudioData::from_channels(vec![samples.to_vec()], sample_rate));
-    kept.push((Arc::downgrade(samples), d.clone()));
+    let d = Arc::new(AudioData::from_shared(samples.clone(), sample_rate));
+    kept.push((Arc::downgrade(samples), Arc::downgrade(&d)));
     d
 }
 

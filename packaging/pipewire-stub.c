@@ -24,3 +24,4 @@ int pw_stream_connect(void *s, int dir, unsigned id, int flags, const void **par
 void *pw_stream_dequeue_buffer(void *s) { (void)s; return NULL; }
 int pw_stream_queue_buffer(void *s, void *b) { (void)s; (void)b; return -1; }
 void pw_stream_destroy(void *s) { (void)s; }
+void pw_proxy_destroy(void *proxy) { (void)proxy; }
