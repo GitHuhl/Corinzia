@@ -63,6 +63,15 @@
         url = "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64";
         hash = "sha256-L8qLRDySUQ8Ug6iD9gBhrQm0a5eLJjHIB82HOkfsJg0=";
       };
+      # X11 keyboard handling (libxkbcommon-x11 and what it needs), for
+      # systems without it: Ubuntu 20.04's builds (MIT), which ask for no
+      # newer C library than glibc 2.17. AppRun uses them (together: the
+      # two libxkbcommons only work as a pair) where the system has none.
+      xkbDebs = pkgs: map (d: pkgs.fetchurl { url = "http://archive.ubuntu.com/ubuntu/pool/main/${d.path}"; inherit (d) hash; }) [
+        { path = "libx/libxkbcommon/libxkbcommon0_0.10.0-1_amd64.deb"; hash = "sha256-twTOF1Hdk4AluIqExAVNTzZlFmHkc+/rPajtOarwWGg="; }
+        { path = "libx/libxkbcommon/libxkbcommon-x11-0_0.10.0-1_amd64.deb"; hash = "sha256-kp1eTuiNb187CeI4/65g1mfkycRzGgIQInsJL8V4xqw="; }
+        { path = "libx/libxcb/libxcb-xkb1_1.14-2_amd64.deb"; hash = "sha256-MAwgXPYRzhz66J+0kMeu7Cl66gzLguoV2ZQQeKCYguM="; }
+      ];
 
       # A portable build for other distributions: compiled with cargo-zigbuild
       # against glibc 2.31 (Ubuntu 20.04, Debian 11 and newer), SQLite
@@ -116,6 +125,15 @@
             $app/usr/share/applications $app/usr/share/icons/hicolor/scalable/apps
           install -m755 rust/target/${target}/release/corinzia $app/usr/bin/corinzia
           install -m755 rust/libpipewire-0.3.so.0 $app/usr/lib/no-pipewire/
+          mkdir -p $TMPDIR/xkb $app/usr/lib/xkb $app/usr/share/corinzia/licenses
+          for d in ${pkgs.lib.concatStringsSep " " (xkbDebs pkgs)}; do ${pkgs.dpkg}/bin/dpkg-deb -x $d $TMPDIR/xkb; done
+          lib=$TMPDIR/xkb/usr/lib/x86_64-linux-gnu
+          install -m755 $lib/libxkbcommon.so.0.0.0 $app/usr/lib/xkb/libxkbcommon.so.0
+          install -m755 $lib/libxkbcommon-x11.so.0.0.0 $app/usr/lib/xkb/libxkbcommon-x11.so.0
+          install -m755 $lib/libxcb-xkb.so.1.0.0 $app/usr/lib/xkb/libxcb-xkb.so.1
+          for p in libxkbcommon0 libxkbcommon-x11-0 libxcb-xkb1; do
+            install -m644 $TMPDIR/xkb/usr/share/doc/$p/copyright $app/usr/share/corinzia/licenses/$p.copyright
+          done
           install -m644 ${textFont pkgs} $app/usr/share/corinzia/DejaVuSerif.ttf
           install -m644 ${pkgs.dejavu_fonts}/share/fonts/truetype/LICENSE $app/usr/share/corinzia/DejaVu-LICENSE 2>/dev/null || true
           install -m644 assets/fonts/bravura/OFL.txt $app/usr/share/corinzia/Bravura-OFL.txt

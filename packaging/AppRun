@@ -31,4 +31,13 @@ if needs_stand_in; then
     export LD_LIBRARY_PATH
 fi
 
+# Keyboard handling for the window on X11 (libxkbcommon-x11): the
+# system's, else the copy in the AppImage (some systems, minimal installs
+# among them, have none). The copy comes with its own libxkbcommon: the two
+# only work as a matched pair.
+if ! { ldconfig -p 2>/dev/null || /sbin/ldconfig -p 2>/dev/null; } | grep -q '^[[:space:]]*libxkbcommon-x11\.so\.0 (.*x86-64'; then
+    LD_LIBRARY_PATH="$HERE/usr/lib/xkb${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export LD_LIBRARY_PATH
+fi
+
 exec "$HERE/usr/bin/corinzia" "$@"
