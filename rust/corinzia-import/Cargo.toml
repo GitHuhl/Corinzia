@@ -13,6 +13,7 @@ roxmltree = "0.20"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+corinzia-export.workspace = true
 corinzia-perform.workspace = true
-corinzia-layout.workspace = true
+corinzia-layout = { workspace = true, features = ["raster"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }

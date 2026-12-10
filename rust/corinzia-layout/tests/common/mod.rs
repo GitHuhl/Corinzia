@@ -127,7 +127,7 @@ pub fn lilypond_side(text: &str) -> Side {
                 let when = f[3].parse::<f64>().unwrap() / f[4].parse::<f64>().unwrap();
                 let class = f[2].to_string();
                 let (pid, eid): (u64, u64) = (f[11].parse().unwrap_or(0), f[12].parse().unwrap_or(0));
-                let id = if matches!(class.as_str(), "NoteHead" | "Accidental") && pid != 0 { pid } else { eid };
+                let id = if matches!(class.as_str(), "NoteHead" | "Accidental" | "Tie") && pid != 0 { pid } else { eid };
                 let text = f[13..].join(" ").replace('_', " ");
                 side.objs.push(Obj { class, system: f[1].parse::<usize>().unwrap() - 1, bx: [num(7), num(9), num(8), num(10)], id, text, when, grace: f[5] == "1", col: num(6) });
             }
@@ -147,10 +147,25 @@ pub fn lilypond_side(text: &str) -> Side {
     }
     side.columns.sort_by(|a, b| a.partial_cmp(b).unwrap());
     side.columns.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+    // Bar rests are rests (their column is the bar's, not a note's).
+    for o in &mut side.objs {
+        if o.class == "MultiMeasureRest" {
+            o.class = "Rest".into();
+        }
+    }
     // Not compared: the staves themselves, ledger lines (LilyPond draws a
     // staff's as one object), span bars (ours are the barlines'), and the
     // spacer voices' empty chords.
     side.objs.retain(|o| !matches!(o.class.as_str(), "StaffSymbol" | "LedgerLineSpanner" | "VerticalAxisGroup" | "SpanBar"));
+    // A clef's 8 is part of ours.
+    let (modifiers, mut objs): (Vec<Obj>, Vec<Obj>) = std::mem::take(&mut side.objs).into_iter().partition(|o| o.class == "ClefModifier");
+    for m in modifiers {
+        match objs.iter_mut().find(|o| o.class == "Clef" && o.system == m.system && touches(o.bx, m.bx, 0.5)) {
+            Some(c) => c.bx = union(c.bx, m.bx),
+            None => objs.push(m),
+        }
+    }
+    side.objs = objs;
     side
 }
 
@@ -161,6 +176,8 @@ fn glyph_names() -> BTreeMap<u32, &'static str> {
 /// What LilyPond calls the thing we drew (None: not compared).
 fn class_of(item: &Item, name: &str, by_id: &BTreeMap<u64, &'static str>) -> Option<&'static str> {
     let id = item.id();
+    // Ties are known by their heads' ids, which other things carry too.
+    let marked = by_id.get(&id).copied().filter(|&c| c != "Tie");
     if ids::as_lyric(id).is_some() {
         return Some("LyricText");
     }
@@ -190,10 +207,11 @@ fn class_of(item: &Item, name: &str, by_id: &BTreeMap<u64, &'static str>) -> Opt
             "augmentationDot" => "Dots",
             n if n.starts_with("rest") => "Rest",
             "repeatDot" | "repeatDots" => "BarLine",
-            _ if by_id.get(&id).is_some() => by_id[&id],
+            _ if marked.is_some() => return marked,
             "segno" => "SegnoMark",
             "coda" => "CodaMark",
             n if n.starts_with("tuplet") => "TupletNumber",
+            n if n.starts_with("tremolo") || n.starts_with("buzzRoll") => "StemTremolo",
             n if n.starts_with("breathMark") || n.starts_with("caesura") => "BreathingSign",
             n if n.starts_with("metNote") => "MetronomeMark",
             n if n.starts_with("csym") => "ChordName",
@@ -204,7 +222,7 @@ fn class_of(item: &Item, name: &str, by_id: &BTreeMap<u64, &'static str>) -> Opt
             _ => return None,
         },
         Item::Text { text, .. } => {
-            if let Some(c) = by_id.get(&id) {
+            if let Some(c) = marked {
                 return Some(c);
             }
             match text.trim() {
@@ -217,7 +235,7 @@ fn class_of(item: &Item, name: &str, by_id: &BTreeMap<u64, &'static str>) -> Opt
             }
         }
         Item::Line { from, to, .. } => {
-            if let Some(c) = by_id.get(&id) {
+            if let Some(c) = marked {
                 return Some(c);
             }
             let vertical = (from.x - to.x).abs() < 1e-3;
@@ -235,6 +253,8 @@ fn class_of(item: &Item, name: &str, by_id: &BTreeMap<u64, &'static str>) -> Opt
         Item::Crescent { .. } => {
             if id == 0 {
                 "SystemStartBrace"
+            } else if by_id.get(&id) == Some(&"Tie") {
+                "Tie"
             } else {
                 "Slur"
             }
@@ -266,6 +286,14 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
                     _ => "TextSpanner",
                 },
             );
+        }
+        // Ties carry the id of the head they leave.
+        for v in &p.voices {
+            for e in &v.events {
+                for q in e.pitches.iter().chain(e.graces.iter().flat_map(|g| &g.pitches)) {
+                    by_id.insert(q.id, "Tie");
+                }
+            }
         }
         for c in &p.chords {
             by_id.insert(c.id, "ChordName");
@@ -347,7 +375,10 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
                 if class == "BarLine" && (from.x - to.x).abs() < 1e-3 {
                     let on: Vec<_> = staves.iter().filter(|st| b[1] < st.top + st.height() - 0.1 && b[3] > st.top + 0.1).collect();
                     let left = on.first().is_some_and(|st| (from.x - st.left).abs() < 0.3);
-                    if left && on.len() > 1 {
+                    let before = on.first().is_some_and(|st| from.x < st.left - 0.3);
+                    if before {
+                        class = "SystemStartBracket"; // the bracket's stroke
+                    } else if left && on.len() > 1 {
                         class = "SystemStartBar";
                     } else if on.is_empty() {
                         class = "Loose"; // a bracket's hook or a box's side
@@ -364,7 +395,14 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
                 let sys = base + if above && first_of_system { below.unwrap().system as usize } else { system_at(y) };
                 let staff = side.staff_of(sys, (bx[1] + bx[3]) / 2.0);
                 // One object per item: noteheads, stems, beams and the like.
-                let single = matches!(class, "NoteHead" | "Stem" | "Slur" | "LyricText" | "LyricHyphen" | "Accidental" | "Flag" | "Script" | "Fingering" | "Dots" | "SustainPedal");
+                let single = matches!(class, "NoteHead" | "Rest" | "Stem" | "Slur" | "LyricText" | "LyricHyphen" | "Accidental" | "Flag" | "Script" | "Fingering" | "Dots" | "SustainPedal");
+                // A head's dots are one object (LilyPond's Dots).
+                if class == "Dots" {
+                    if let Some(o) = groups.iter_mut().rev().take(8).find(|o| o.class == "Dots" && o.id == id && o.system == sys && (o.bx[1] - bx[1]).abs() < 0.1 && touches(o.bx, bx, 0.5)) {
+                        o.bx = union(o.bx, bx);
+                        continue;
+                    }
+                }
                 if !single && id != 0 {
                     let key = (class.to_string(), id, sys, staff);
                     if let Some(&g) = keyed.get(&key) {
@@ -446,6 +484,15 @@ pub struct Comparison {
 }
 
 impl Comparison {
+    /// One line: how many objects paired, how far off on average, how many
+    /// either side lacks.
+    pub fn summary(&self, name: &str) -> String {
+        let n = self.pairs.len().max(1) as f32;
+        let dx = self.pairs.iter().map(|p| p.dx.abs()).sum::<f32>() / n;
+        let dy = self.pairs.iter().map(|p| p.dy.abs()).sum::<f32>() / n;
+        format!("{name}: {} paired (mean |dx| {dx:.2}, |dy| {dy:.2}); LilyPond's we lack {}, ours LilyPond lacks {}", self.pairs.len(), self.missing.len(), self.extra.len())
+    }
+
     /// Per class: (pairs, mean |dx|, mean |dy|, mean |dw|, mean |dh|).
     pub fn by_class(&self) -> BTreeMap<String, (usize, f32, f32, f32, f32)> {
         let mut m: BTreeMap<String, Vec<&Pair>> = BTreeMap::new();
@@ -560,6 +607,15 @@ fn report(name: &str, c: &Comparison, ly: &Side, us: &Side) -> String {
     for l in &c.complaints {
         r += &format!("LilyPond: {l}\n");
     }
+    // Systems must start at the same moments for the rest to compare.
+    let first = |side: &Side, sys: usize| side.columns.iter().filter(|c| c.0 == sys).map(|c| c.1).reduce(f64::min);
+    let n = ly.staves.len().max(us.staves.len());
+    let differ: Vec<String> = (0..n).filter(|&k| first(ly, k).map(|t| (t * 64.0).round()) != first(us, k).map(|t| (t * 64.0).round())).map(|k| format!("  system {}: ours from {:?}, LilyPond's from {:?}\n", k + 1, first(us, k), first(ly, k))).collect();
+    r += &format!("Systems: ours {}, LilyPond's {}; starting elsewhere: {}\n", us.staves.len(), ly.staves.len(), differ.len());
+    for d in differ.iter().take(10) {
+        r += d;
+    }
+    r += "\n";
     r += "Columns (x from the system's first note; ours, LilyPond, difference):\n";
     for sys in 0..ly.staves.len() {
         let lcols: Vec<_> = ly.columns.iter().filter(|c| c.0 == sys).collect();

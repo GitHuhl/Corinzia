@@ -16,7 +16,7 @@
 
 use crate::doc::*;
 use corinzia_score::frac::Frac;
-use corinzia_score::values::{decompose, NoteValue};
+use corinzia_score::values::{decompose, decompose_rest, NoteValue};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -79,6 +79,7 @@ pub const REPORT: &str = r#"#(define cz-system 0)
            ((> depth 2) (cons 0 0))
            (else
             (let loop ((next (list (and (ly:spanner? g) (ly:spanner-bound g LEFT))
+                                   (and (ly:spanner? g) (ly:grob-original g))
                                    (ly:grob-object g 'stem #f)
                                    (let ((a (ly:grob-object g 'stems #f))) (and (ly:grob-array? a) (> (ly:grob-array-length a) 0) (ly:grob-array-ref a 0)))
                                    (let ((a (ly:grob-object g 'note-heads #f))) (and (ly:grob-array? a) (> (ly:grob-array-length a) 0) (ly:grob-array-ref a 0)))
@@ -531,7 +532,12 @@ impl Writer<'_> {
         let slurs: Vec<(usize, &Slur)> = s.slurs.iter().enumerate().filter(|(_, x)| here.contains(&x.from) && here.contains(&x.to)).collect();
         let mut tremolo_left = 0;
         let events = &v.events;
+        let (beams_off, beams_after) = hand_beams(s, v);
+        let whole: Vec<(Frac, Frac)> = bars(s).iter().filter(|b| b.3 == Frac::ZERO).map(|b| (b.0, b.1)).collect();
         for (k, e) in events.iter().enumerate() {
+            if beams_off.contains(&k) {
+                out.push_str("\\autoBeamOff ");
+            }
             // Close tuplets that ended, fill the gap, open new tuplets.
             while open.last().is_some_and(|t| e.start >= t.start + t.length) {
                 let t = open.pop().unwrap();
@@ -543,7 +549,11 @@ impl Writer<'_> {
                 out.push_str("} ");
             }
             if e.start > now {
-                let _ = write!(out, "s{} ", length((e.start - now) * ratio(&open)));
+                if open.is_empty() {
+                    out.push_str(&gap(v, &whole, now, e.start));
+                } else {
+                    let _ = write!(out, "s{} ", length((e.start - now) * ratio(&open)));
+                }
             }
             for t in v.tuplets.iter().filter(|t| t.start == e.start) {
                 let _ = write!(out, "\\tuplet {}/{} {{ ", t.actual, t.normal);
@@ -566,6 +576,11 @@ impl Writer<'_> {
                 out.push_str(&self.event(p, e, &slurs, Some(unit)));
                 out.push_str(&self.event(p, &events[k + 1], &slurs, Some(unit)));
                 out.push_str("} ");
+                for j in [k, k + 1] {
+                    if let Some(b) = beams_after.get(&j) {
+                        out.push_str(b);
+                    }
+                }
                 tremolo_left = 1;
                 now = e.start + e.dur;
                 if cross.is_some() {
@@ -603,7 +618,22 @@ impl Writer<'_> {
                 }
                 out.push_str("} ");
             }
-            out.push_str(&self.event_in(p, e, &slurs, r));
+            let mut text = self.event_in(p, &ties_kept(e, events.get(k + 1)), &slurs, r);
+            // A rest filling whole bars: bar rests, centred.
+            if e.pitches.is_empty() && open.is_empty() {
+                if let Some(i) = whole.iter().position(|b| b.0 == e.start) {
+                    let len = whole[i].1;
+                    let n = whole[i..].iter().take_while(|b| b.1 == len && b.0 < e.start + e.dur).count() as i64;
+                    if let ([v], true) = (&decompose(len)[..], e.dur == len * Frac::int(n)) {
+                        let dur = if n > 1 { format!("{}*{n}", value(*v)) } else { value(*v) };
+                        text = self.body(p, e, &dur, true, true, &slurs).replacen(&format!("r{dur}"), &format!("R{dur}"), 1);
+                    }
+                }
+            }
+            out.push_str(&text);
+            if let Some(b) = beams_after.get(&k) {
+                out.push_str(b);
+            }
             now = e.start + e.dur;
             if cross.is_some() {
                 let _ = write!(out, "\\change Staff = {} ", quote(&staff_names[pi]));
@@ -616,6 +646,9 @@ impl Writer<'_> {
                 now = end;
             }
             out.push_str("} ");
+        }
+        if s.length > now {
+            out.push_str(&gap(v, &whole, now, s.length));
         }
         out
     }
@@ -634,7 +667,13 @@ impl Writer<'_> {
 
     /// An event at its written length (`ratio`: written over sounding).
     fn event_in(&self, p: &Part, e: &Event, slurs: &[(usize, &Slur)], ratio: Frac) -> String {
-        let values = decompose(e.dur * ratio);
+        // Rests split on the beats, as ours.
+        // Notes across barlines split there, rests on the beats, as ours.
+        let values = match (e.pitches.is_empty(), ratio == Frac::int(1)) {
+            (true, true) => rest_values(&bars(self.s), e),
+            (false, true) => note_values(&bars(self.s), e),
+            _ => decompose(e.dur * ratio),
+        };
         let mut out = String::new();
         let cue = e.art & art::CUE != 0;
         if cue {
@@ -752,9 +791,6 @@ impl Writer<'_> {
         if e.spans & span::LET_RING != 0 {
             out.push_str("\\laissezVibrer");
         }
-        if e.spans & (span::BEAM_BREAK | span::NO_BEAM) != 0 {
-            out.push_str("\\noBeam");
-        }
         for (n, sl) in slurs.iter().filter(|(_, x)| x.from == e.id) {
             let dir = match sl.dir {
                 1 => "^",
@@ -779,7 +815,8 @@ impl Writer<'_> {
         for (k, (e, l)) in syl.iter().enumerate() {
             let end = syl.get(k + 1).map_or(e.start + e.dur, |n| n.0.start);
             let _ = write!(out, "{}{}{} ", self.tweak(ids::lyric(e.id, verse)), quote(&l.text), length(end - e.start));
-            if l.hyphen {
+            // (A hyphen into nothing: LilyPond drops it.)
+            if l.hyphen && k + 1 < syl.len() {
                 out.push_str("-- ");
             }
             if l.extend {
@@ -937,9 +974,143 @@ impl Writer<'_> {
             ly.push_str(close);
             k = group_end;
         }
-        ly.push_str("  >>\n  \\layout { }\n}\n");
+        // Notes across a barline are split there and tied, as ours are.
+        ly.push_str("  >>\n  \\layout { \\context { \\Voice \\remove Note_heads_engraver \\consists Completion_heads_engraver \\remove Rest_engraver \\consists Completion_rest_engraver } }\n}\n");
         ly
     }
+}
+
+/// The event with only the ties LilyPond can write: a tie needs the same
+/// pitch in the next note (a tie into another pitch, or into nothing, is
+/// left out).
+/// Nothing in a voice from `from` to `to`: spacers, but voice 1's empty
+/// bars have a bar rest, as ours do.
+fn gap(v: &Voice, whole: &[(Frac, Frac)], from: Frac, to: Frac) -> String {
+    let mut out = String::new();
+    let mut now = from;
+    if v.index == 1 {
+        for &(start, len) in whole.iter().filter(|b| b.0 >= from && b.0 + b.1 <= to) {
+            if let [nv] = decompose(len)[..] {
+                if start > now {
+                    let _ = write!(out, "s{} ", length(start - now));
+                }
+                let _ = write!(out, "R{} ", value(nv));
+                now = start + len;
+            }
+        }
+    }
+    if to > now {
+        let _ = write!(out, "s{} ", length(to - now));
+    }
+    out
+}
+
+/// A rest's written values: in each bar it covers, split on the beats.
+fn rest_values(bars: &[(Frac, Frac, &Meter, Frac)], e: &Event) -> Vec<NoteValue> {
+    let end = e.start + e.dur;
+    let mut out = Vec::new();
+    let mut t = e.start;
+    for &(start, len, m, phase) in bars.iter().filter(|b| b.0 + b.1 > e.start && b.0 < end) {
+        let b = end.min(start + len);
+        let beat = if m.den >= 8 && m.num % 3 == 0 && m.num > 3 { Frac::new(3, m.den) } else { Frac::new(1, m.den.max(1)) };
+        out.extend(decompose_rest(t - start + phase, b - t, beat));
+        t = b;
+    }
+    if t < end || out.is_empty() {
+        out.extend(decompose(end - t));
+    }
+    out
+}
+
+/// A note's written values: in each bar it covers, tied across.
+fn note_values(bars: &[(Frac, Frac, &Meter, Frac)], e: &Event) -> Vec<NoteValue> {
+    let end = e.start + e.dur;
+    let mut out = Vec::new();
+    let mut t = e.start;
+    for &(start, len, _, _) in bars.iter().filter(|b| b.0 + b.1 > e.start && b.0 < end) {
+        let b = end.min(start + len);
+        out.extend(decompose(b - t));
+        t = b;
+    }
+    if t < end || out.is_empty() {
+        out.extend(decompose(end - t));
+    }
+    out
+}
+
+/// The bars: start, length, the signature they are grouped by, and where
+/// in that signature's bar they start (a pickup's phase).
+fn bars(s: &Score) -> Vec<(Frac, Frac, &Meter, Frac)> {
+    let mut out = Vec::new();
+    for (i, m) in s.meter.iter().enumerate() {
+        let end = s.meter.get(i + 1).map_or(s.length, |n| n.at);
+        let len = Frac::new(m.num, m.den);
+        if len <= Frac::ZERO {
+            continue;
+        }
+        if m.pickup {
+            let sig = s.meter.get(i + 1).unwrap_or(m);
+            out.push((m.at, len, sig, Frac::new(sig.num, sig.den) - len));
+            continue;
+        }
+        let mut t = m.at;
+        while t < end {
+            out.push((t, len, m, Frac::ZERO));
+            t = t + len;
+        }
+    }
+    out
+}
+
+/// Beams set by hand: in a bar of a voice with any, the engraver's groups
+/// written out (see `corinzia_score::beams`) with automatic beams off.
+/// The event indices to turn them off before, and what follows events.
+fn hand_beams(s: &Score, v: &Voice) -> (Vec<usize>, BTreeMap<usize, String>) {
+    use corinzia_score::beams::{groups, BeamNote};
+    let (mut off, mut after) = (Vec::new(), BTreeMap::<usize, String>::new());
+    if v.events.iter().all(|e| e.spans & span::BEAMS == 0) {
+        return (off, after);
+    }
+    for (start, len, m, phase) in bars(s) {
+        let idx: Vec<usize> = (0..v.events.len()).filter(|&k| v.events[k].start >= start && v.events[k].start < start + len).collect();
+        if idx.iter().all(|&k| v.events[k].spans & span::BEAMS == 0) {
+            continue;
+        }
+        let notes: Vec<BeamNote> = idx
+            .iter()
+            .map(|&k| {
+                let e = &v.events[k];
+                let mut around: Vec<(usize, &Tuplet)> = v.tuplets.iter().enumerate().filter(|(_, t)| e.start >= t.start && e.start < t.start + t.length).collect();
+                around.sort_by(|a, b| a.1.start.cmp(&b.1.start).then(b.1.length.cmp(&a.1.length)));
+                let r = around.iter().fold(Frac::int(1), |r, t| r * Frac::new(t.1.actual, t.1.normal));
+                let base = decompose(e.dur * r).first().map_or(4, |nv| nv.base);
+                let beams = match base {
+                    8 => 1,
+                    16 => 2,
+                    32 => 3,
+                    b if b >= 64 => 4,
+                    _ => 0,
+                };
+                let trem = e.spans & span::TREM_PAIR != 0 || k > 0 && v.events[k - 1].spans & span::TREM_PAIR != 0;
+                BeamNote { rel: e.start - start + phase, beams: if trem { 0 } else { beams }, rest: e.pitches.is_empty(), hand: e.spans & span::BEAMS, tuplet: around.last().map(|a| a.0) }
+            })
+            .collect();
+        off.push(idx[0]);
+        for g in groups(m.num, m.den, &m.beams, &notes) {
+            after.entry(idx[g[0]]).or_default().push_str("[ ");
+            after.entry(idx[g[g.len() - 1]]).or_default().push_str("] ");
+        }
+        after.entry(idx[idx.len() - 1]).or_default().push_str("\\autoBeamOn ");
+    }
+    (off, after)
+}
+
+fn ties_kept(e: &Event, next: Option<&Event>) -> Event {
+    let mut e = e.clone();
+    for q in e.pitches.iter_mut().filter(|q| q.tie) {
+        q.tie = next.is_some_and(|n| n.start == e.start + e.dur && n.pitches.iter().any(|o| (o.step, o.alter, o.octave) == (q.step, q.alter, q.octave)));
+    }
+    e
 }
 
 /// A MIDI key as a LilyPond pitch (sharps).

@@ -906,6 +906,7 @@ name = "corinzia-import"
 version = "0.3.56"
 dependencies = [
  "corinzia-edit",
+ "corinzia-export",
  "corinzia-layout",
  "corinzia-model",
  "corinzia-perform",
