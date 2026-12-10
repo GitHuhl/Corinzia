@@ -1,6 +1,6 @@
 [package]
 name = "corinzia-export"
-description = "Corinzia score export: Standard MIDI Files and MusicXML"
+description = "Corinzia score export: Standard MIDI Files, MusicXML and LilyPond"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
