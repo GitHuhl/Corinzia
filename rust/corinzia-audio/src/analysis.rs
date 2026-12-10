@@ -31,16 +31,16 @@ pub struct Onsets {
 }
 
 /// How strongly each frame starts something (≥ 0).
-pub fn onset_strength(channels: &[Vec<f32>], sample_rate: f64) -> Onsets {
+pub fn onset_strength(channels: &[impl AsRef<[f32]>], sample_rate: f64) -> Onsets {
     let sr = if sample_rate.is_finite() && sample_rate > 1000.0 { sample_rate } else { 48_000.0 };
     let n = ((sr * 0.012) as usize).clamp(64, 8192).next_power_of_two();
     let hop = n / 4;
-    let len = channels.iter().map(Vec::len).max().unwrap_or(0);
+    let len = channels.iter().map(|c| c.as_ref().len()).max().unwrap_or(0);
     let out = |strength| Onsets { strength, hop: hop as f64 / sr, offset: n as f64 * 0.5 / sr };
     if len < n || channels.is_empty() {
         return out(vec![]);
     }
-    let ch: Vec<&Vec<f32>> = channels.iter().take(8).collect();
+    let ch: Vec<&[f32]> = channels.iter().take(8).map(|c| c.as_ref()).collect();
     let nch = ch.len() as f32;
     let bands = log_bands(n, sr as f32);
     let fft = FftPlanner::<f32>::new().plan_fft_forward(n);
@@ -104,7 +104,7 @@ fn log_bands(n: usize, sr: f32) -> Vec<Vec<(usize, f32)>> {
 /// The beats of a recording, in seconds from its start. `guess`: about
 /// how long a beat is (seconds), from the score; without one, about half a
 /// second (120 a minute). Empty when there is too little to go on.
-pub fn track_beats(channels: &[Vec<f32>], sample_rate: f64, guess: Option<f64>) -> Vec<f64> {
+pub fn track_beats(channels: &[impl AsRef<[f32]>], sample_rate: f64, guess: Option<f64>) -> Vec<f64> {
     let o = onset_strength(channels, sample_rate);
     beats_from(&o, guess)
 }
@@ -205,13 +205,13 @@ fn beat_period(env: &[f64], fps: f64, guess: Option<f64>) -> f64 {
 /// peak passes `threshold_db` (dBFS), split by silences of `min_silence`
 /// seconds or more, each widened by `pad` seconds (and merged where that
 /// makes them meet). Measured on 10 ms windows.
-pub fn sounding(channels: &[Vec<f32>], sample_rate: f64, threshold_db: f64, min_silence: f64, pad: f64) -> Vec<(f64, f64)> {
+pub fn sounding(channels: &[impl AsRef<[f32]>], sample_rate: f64, threshold_db: f64, min_silence: f64, pad: f64) -> Vec<(f64, f64)> {
     let sr = if sample_rate.is_finite() && sample_rate > 0.0 { sample_rate } else { 48_000.0 };
-    let len = channels.iter().map(Vec::len).max().unwrap_or(0);
+    let len = channels.iter().map(|c| c.as_ref().len()).max().unwrap_or(0);
     let win = ((sr * 0.01) as usize).max(1);
     let level = 10f64.powf(threshold_db / 20.0) as f32;
     let loud: Vec<bool> = (0..len.div_ceil(win))
-        .map(|w| channels.iter().any(|c| c[(w * win).min(c.len())..((w + 1) * win).min(c.len())].iter().any(|v| v.is_finite() && v.abs() > level)))
+        .map(|w| channels.iter().map(|c| c.as_ref()).any(|c| c[(w * win).min(c.len())..((w + 1) * win).min(c.len())].iter().any(|v| v.is_finite() && v.abs() > level)))
         .collect();
     let gap = ((min_silence / 0.01).round() as usize).max(1);
     let total = len as f64 / sr;
@@ -323,6 +323,6 @@ mod tests {
     #[test]
     fn silence_has_no_beats() {
         assert!(track_beats(&[vec![0.0; 44_100 * 3]], 44_100.0, None).is_empty());
-        assert!(track_beats(&[], 44_100.0, None).is_empty());
+        assert!(track_beats(&[] as &[Vec<f32>], 44_100.0, None).is_empty());
     }
 }

@@ -843,6 +843,7 @@ dependencies = [
  "cpal",
  "libc",
  "libloading",
+ "memmap2",
  "mp3lame-encoder",
  "pipewire",
  "rtrb",

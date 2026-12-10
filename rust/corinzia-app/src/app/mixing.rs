@@ -558,7 +558,7 @@ impl App {
         // The sound the clip plays (stretched, if it is).
         let sr = data.sample_rate;
         let (sound, a, n) = corinzia_audio::stretch::clip_sound(&c, &data);
-        let part: Vec<Vec<f32>> = sound.channels.iter().map(|ch| ch[a.min(ch.len())..(a + n).min(ch.len())].to_vec()).collect();
+        let part: Vec<&[f32]> = sound.channels().into_iter().map(|ch| &ch[a.min(ch.len())..(a + n).min(ch.len())]).collect();
         let style = corinzia_perform::Style::of(&self.editor.project);
         let tempo = corinzia_perform::perform_with(&m, style.clone()).tempo;
         let q = tempo.quarter_at(c.at);
@@ -593,7 +593,7 @@ impl App {
         let played = arrange::clip_length(&c, Some(&data));
         let sr = data.sample_rate;
         let (sound, a, n) = corinzia_audio::stretch::clip_sound(&c, &data);
-        let part: Vec<Vec<f32>> = sound.channels.iter().map(|ch| ch[a.min(ch.len())..(a + n).min(ch.len())].to_vec()).collect();
+        let part: Vec<&[f32]> = sound.channels().into_iter().map(|ch| &ch[a.min(ch.len())..(a + n).min(ch.len())]).collect();
         let pieces = corinzia_audio::analysis::sounding(&part, sr, -50.0, 0.25, 0.01);
         match pieces.as_slice() {
             [] => self.editor.status = format!("\"{}\" is silent throughout", c.name),
@@ -627,7 +627,7 @@ impl App {
         let played = arrange::clip_length(&c, Some(&data));
         let (f0, f1) = (c.file_at(c.offset).max(0.0), c.file_at(c.offset + played).min(data.seconds()));
         let (a, b) = ((f0 * sr) as usize, (f1 * sr) as usize);
-        let part: Vec<Vec<f32>> = data.channels.iter().map(|ch| ch[a.min(ch.len())..b.min(ch.len())].to_vec()).collect();
+        let part: Vec<&[f32]> = data.channels().into_iter().map(|ch| &ch[a.min(ch.len())..b.min(ch.len())]).collect();
         let sec = self.movement_section().cloned();
         let sec = sec.as_ref();
         let q_at = |file: f64| arrange::quarter_of(sec, c.at + c.played_at(file) - c.offset);

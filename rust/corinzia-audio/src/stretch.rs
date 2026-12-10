@@ -5,7 +5,7 @@
 //! the main thread when a snapshot is built and kept, so playback and
 //! export only read samples.
 
-use crate::media::AudioData;
+use crate::media::{AudioData, Spill};
 use corinzia_model::{AudioClip, WarpMode};
 use std::sync::{Arc, Mutex};
 
@@ -14,16 +14,36 @@ const GRAIN_48K: usize = 2048;
 
 /// `played` seconds [from, to) of a clip's stretched sound: frame k is
 /// what plays `from + k / rate` seconds into it. `file_at` maps seconds
-/// into the stretched sound to seconds into `data`.
+/// into the stretched sound to seconds into `data`. Long sound is written
+/// to disk as it is made (see [`crate::media`]), short kept in memory.
 pub fn render(data: &AudioData, file_at: impl Fn(f64) -> f64, from: f64, to: f64, mode: WarpMode) -> AudioData {
     let sr = data.sample_rate;
     let frames = ((to - from).max(0.0) * sr).round() as usize;
-    let channels = match mode {
-        WarpMode::Varispeed => data.channels.iter().map(|ch| (0..frames).map(|k| sample(ch, file_at(from + k as f64 / sr) * sr)).collect()).collect(),
-        WarpMode::KeepPitch => wsola(data, &file_at, from, frames),
+    let channels = data.channel_count();
+    let into = |spill: &mut Spill| match mode {
+        WarpMode::Varispeed => varispeed(data, &file_at, from, frames, spill),
+        WarpMode::KeepPitch => wsola(data, &file_at, from, frames, spill),
     };
-    AudioData::from_channels(channels, sr)
+    if frames * channels * 4 > ON_DISK_BYTES {
+        if let Some(base) = crate::media::temporary_base() {
+            let on_disk = Spill::files(channels, sr, &base, true).and_then(|mut s| {
+                into(&mut s)?;
+                s.finish()
+            });
+            match on_disk {
+                Ok(d) => return d,
+                Err(e) => eprintln!("stretched audio: {e} (kept in memory)"),
+            }
+        }
+    }
+    let mut s = Spill::memory(channels, sr);
+    // In memory nothing fails.
+    let _ = into(&mut s);
+    s.finish().unwrap_or_else(|_| AudioData::from_channels(vec![], sr))
 }
+
+/// Stretched sound longer than this goes to disk (about 20 s of stereo).
+const ON_DISK_BYTES: usize = 8 << 20;
 
 /// `ch` at fractional frame `x` (linear; silence outside).
 fn sample(ch: &[f32], x: f64) -> f32 {
@@ -37,20 +57,62 @@ fn sample(ch: &[f32], x: f64) -> f32 {
     a + (b - a) * t
 }
 
-fn wsola(data: &AudioData, file_at: &impl Fn(f64) -> f64, from: f64, frames: usize) -> Vec<Vec<f32>> {
+fn varispeed(data: &AudioData, file_at: &impl Fn(f64) -> f64, from: f64, frames: usize, spill: &mut Spill) -> Result<(), String> {
+    const BLOCK: usize = 16_384;
+    let sr = data.sample_rate;
+    let chs = data.channels();
+    let mut k0 = 0;
+    while k0 < frames {
+        let k1 = (k0 + BLOCK).min(frames);
+        let block: Vec<Vec<f32>> = chs.iter().map(|ch| (k0..k1).map(|k| sample(ch, file_at(from + k as f64 / sr) * sr)).collect()).collect();
+        spill.push(&block.iter().map(Vec::as_slice).collect::<Vec<_>>())?;
+        k0 = k1;
+    }
+    Ok(())
+}
+
+/// The frames before `upto` (output frames, from `base`) are done: out.
+fn flush(out: &mut [Vec<f32>], base: &mut i64, upto: i64, spill: &mut Spill) -> Result<(), String> {
+    let n = (upto - *base).max(0) as usize;
+    if n == 0 {
+        return Ok(());
+    }
+    for ch in out.iter_mut() {
+        if ch.len() < n {
+            ch.resize(n, 0.0);
+        }
+    }
+    spill.push(&out.iter().map(|c| &c[..n]).collect::<Vec<_>>())?;
+    for ch in out.iter_mut() {
+        ch.drain(..n);
+    }
+    *base += n as i64;
+    Ok(())
+}
+
+fn wsola(data: &AudioData, file_at: &impl Fn(f64) -> f64, from: f64, frames: usize, spill: &mut Spill) -> Result<(), String> {
     let sr = data.sample_rate;
     let n = ((GRAIN_48K as f64 * sr / 48_000.0).round() as usize).max(64) & !1;
     let hop = n / 2;
     let tolerance = (n / 4) as i64;
     // A periodic Hann window: at half overlap the grains sum to one.
     let window: Vec<f32> = (0..n).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos()).collect();
-    let mono: Vec<f32> = match data.channels.len() {
-        0 => vec![],
-        1 => data.channels[0].clone(),
-        _ => data.channels[0].iter().zip(&data.channels[1]).map(|(a, b)| 0.5 * (a + b)).collect(),
+    let chs = data.channels();
+    // The channels together, where grains are matched.
+    let at = |k: i64| -> f32 {
+        if k < 0 {
+            return 0.0;
+        }
+        let v = |c: usize| chs[c].get(k as usize).copied().unwrap_or(0.0);
+        match chs.len() {
+            0 => 0.0,
+            1 => v(0),
+            _ => 0.5 * (v(0) + v(1)),
+        }
     };
-    let at = |k: i64| if k < 0 { 0.0 } else { mono.get(k as usize).copied().unwrap_or(0.0) };
-    let mut out = vec![vec![0.0f32; frames + n]; data.channels.len()];
+    // The output not yet done, from output frame `base`.
+    let mut out: Vec<Vec<f32>> = vec![Vec::new(); chs.len()];
+    let mut base = 0i64;
     // Grain g is laid at output frame g*hop - hop (so the first one's
     // second half starts the clip); `prev` is where the last was taken.
     let mut prev: Option<i64> = None;
@@ -60,6 +122,8 @@ fn wsola(data: &AudioData, file_at: &impl Fn(f64) -> f64, from: f64, frames: usi
         if o >= frames as i64 {
             break;
         }
+        // No later grain reaches before this one's start.
+        flush(&mut out, &mut base, o.min(frames as i64), spill)?;
         // Where the grain's centre should come from.
         let centre = from + (o + hop as i64) as f64 / sr;
         let ideal = (file_at(centre) * sr).round() as i64 - hop as i64;
@@ -98,12 +162,16 @@ fn wsola(data: &AudioData, file_at: &impl Fn(f64) -> f64, from: f64, frames: usi
                 best.1
             }
         };
-        for (ch, dst) in data.channels.iter().zip(out.iter_mut()) {
+        let need = (o + n as i64 - base).max(0) as usize;
+        for (ch, dst) in chs.iter().zip(out.iter_mut()) {
+            if dst.len() < need {
+                dst.resize(need, 0.0);
+            }
             for (i, w) in window.iter().enumerate() {
                 let (oi, si) = (o + i as i64, take + i as i64);
-                if oi >= 0 && si >= 0 {
-                    if let (Some(d), Some(&v)) = (dst.get_mut(oi as usize), ch.get(si as usize)) {
-                        *d += v * w;
+                if oi >= base && si >= 0 {
+                    if let Some(&v) = ch.get(si as usize) {
+                        dst[(oi - base) as usize] += v * w;
                     }
                 }
             }
@@ -111,10 +179,7 @@ fn wsola(data: &AudioData, file_at: &impl Fn(f64) -> f64, from: f64, frames: usi
         prev = Some(take);
         g += 1;
     }
-    for ch in &mut out {
-        ch.truncate(frames);
-    }
-    out
+    flush(&mut out, &mut base, frames as i64, spill)
 }
 
 /// What a clip plays from its file: the stretched part of it when it has
@@ -148,10 +213,10 @@ pub fn clip_sound(c: &AudioClip, data: &Arc<AudioData>) -> (Arc<AudioData>, usiz
     let out = Arc::new(render(data, |t| c.file_at(t), from, to, c.warp_mode));
     cache.push((key, data.clone(), out.clone()));
     // The most recent few (a drag renders each place it lets go), within a
-    // budget: each is a whole clip's sound, tens of megabytes for minutes.
+    // budget for those in memory (long ones are on disk).
     const KEEP: usize = 24;
     const BUDGET: usize = 256 << 20;
-    let bytes = |r: &Rendered| r.2.channels.iter().map(|ch| ch.len() * 4).sum::<usize>();
+    let bytes = |r: &Rendered| r.2.resident_bytes();
     let mut used: usize = cache.iter().map(bytes).sum();
     while cache.len() > 1 && (cache.len() > KEEP || used > BUDGET) {
         used -= bytes(&cache[0]);
@@ -202,26 +267,26 @@ mod tests {
         // Twice as long.
         let out = render(&d, |t| t / 2.0, 0.0, 4.0, WarpMode::KeepPitch);
         assert_eq!(out.frames(), (4.0 * SR) as usize);
-        let f = freq(&out.channels[0]);
+        let f = freq(out.channel(0));
         assert!((f - 440.0).abs() < 5.0, "{f} Hz");
-        assert!((rms(&out.channels[0]) - rms(&d.channels[0])).abs() < 0.05, "level kept");
+        assert!((rms(out.channel(0)) - rms(d.channel(0))).abs() < 0.05, "level kept");
         // Half as long.
         let out = render(&d, |t| t * 2.0, 0.0, 1.0, WarpMode::KeepPitch);
-        assert!((freq(&out.channels[0]) - 440.0).abs() < 5.0);
+        assert!((freq(out.channel(0)) - 440.0).abs() < 5.0);
     }
 
     #[test]
     fn varispeed_changes_pitch_like_tape() {
         let d = tone(440.0, 2.0);
         let out = render(&d, |t| t / 2.0, 0.0, 4.0, WarpMode::Varispeed);
-        assert!((freq(&out.channels[0]) - 220.0).abs() < 3.0);
+        assert!((freq(out.channel(0)) - 220.0).abs() < 3.0);
     }
 
     #[test]
     fn unstretched_sound_comes_through_as_it_was() {
         let d = tone(330.0, 1.0);
         let out = render(&d, |t| t, 0.0, 1.0, WarpMode::KeepPitch);
-        let err = out.channels[0][4000..40_000].iter().zip(&d.channels[0][4000..40_000]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        let err = out.channel(0)[4000..40_000].iter().zip(&d.channel(0)[4000..40_000]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
         assert!(err < 1e-3, "{err}");
     }
 
@@ -251,5 +316,21 @@ mod tests {
         c.warp = vec![corinzia_model::WarpMarker { file: 1e-300, played: 1.0 }];
         let (_, _, len) = clip_sound(&c, &d);
         assert!(len as f64 <= 2.0 * corinzia_model::MAX_STRETCH * SR + 1.0, "{len}");
+    }
+
+    #[test]
+    fn long_stretched_sound_is_written_to_disk() {
+        let d = tone(440.0, 30.0);
+        let out = render(&d, |t| t / 2.0, 0.0, 60.0, WarpMode::KeepPitch);
+        assert_eq!(out.frames(), (60.0 * SR) as usize);
+        assert!(crate::media::cache_folder().is_none() || out.on_disk(), "{out:?}");
+        let f = freq(out.channel(0));
+        assert!((f - 440.0).abs() < 5.0, "{f} Hz");
+        let short = render(&d, |t| t / 2.0, 0.0, 4.0, WarpMode::KeepPitch);
+        assert!(!short.on_disk());
+        // The same sound either way.
+        assert!(short.channel(0).iter().zip(out.channel(0)).all(|(a, b)| (a - b).abs() < 1e-6));
+        let v = render(&d, |t| t / 2.0, 0.0, 60.0, WarpMode::Varispeed);
+        assert!((freq(v.channel(0)) - 220.0).abs() < 3.0);
     }
 }

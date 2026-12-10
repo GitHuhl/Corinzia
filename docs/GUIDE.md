@@ -353,7 +353,13 @@ the output), automation playback and saving plugin settings.
   pointer and any others each on a new track there; dropped anywhere
   else, each goes on a new track at the caret. While you drag, the
   arrange view highlights the lane and beat it will land on ("New audio
-  track" over empty space), and anywhere else the window is outlined. Clips sit at fixed times (seconds after their movement's start: tempo
+  track" over empty space), and anywhere else the window is outlined.
+  Sound files are decoded once into a cache folder
+  (`~/.cache/corinzia/audio`, or `%LOCALAPPDATA%\Corinzia\audio` on
+  Windows) and played from disk, not held in memory, so long recordings
+  and many takes need little RAM; a project opens faster the second
+  time. Entries unused for a month are removed; the folder can be
+  emptied at any time. Clips sit at fixed times (seconds after their movement's start: tempo
   changes do not move them). In the arrange view, drag a clip to move it
   (snapping to the beat; Shift for none), its edges to trim, its top
   corners to fade; Ctrl+drag copies, Delete removes. S (or "Split" by
