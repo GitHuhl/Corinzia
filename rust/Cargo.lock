@@ -919,6 +919,7 @@ name = "corinzia-layout"
 version = "0.3.56"
 dependencies = [
  "corinzia-byz",
+ "corinzia-export",
  "corinzia-score",
  "image",
  "miniz_oxide 0.8.9",
