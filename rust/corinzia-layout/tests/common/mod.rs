@@ -534,6 +534,7 @@ pub fn compare(name: &str, s: &Score, page: &PageSpec) -> Option<Comparison> {
         report: true,
         page: Some(lilypond::Page { width: page.width, height: page.height, margin_x: page.margin_x, margin_y: page.margin_y, space_mm: space_mm(page) }),
         systems: Some(system_starts(&pages)),
+        ..Default::default()
     };
     let ly = lilypond::score(s, &o);
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("engraving");
@@ -545,10 +546,7 @@ pub fn compare(name: &str, s: &Score, page: &PageSpec) -> Option<Comparison> {
         let _ = pm.save_png(dir.join(format!("{name}-ours.png")));
     }
     let lys = lilypond_side(&text);
-    if lys.objs.is_empty() {
-        eprintln!("LilyPond reported nothing for {name}");
-        return None;
-    }
+    assert!(!lys.objs.is_empty(), "LilyPond engraved nothing for {name}:\n{}", complaints.join("\n"));
     let us = our_side(s, &pages, Font::bravura());
     let mut c = pair_up(&lys, &us);
     c.complaints = complaints;

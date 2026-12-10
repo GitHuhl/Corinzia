@@ -9,190 +9,87 @@ use corinzia_layout::font::Glyph;
 use corinzia_layout::notation::score;
 use corinzia_layout::{layout_line, layout_line_at, Options};
 use corinzia_score::score::{Event, Score};
-use corinzia_score::values::decompose;
 use corinzia_score::Frac;
 use std::collections::HashMap;
-use std::fmt::Write;
 
-/// LilyPond pitch name: c' = C4.
-fn ly_pitch(step: u8, alter: i8, octave: i8) -> String {
-    let mut s = String::from(["c", "d", "e", "f", "g", "a", "b"][step as usize]);
-    for _ in 0..alter.max(0) {
-        s.push_str("is");
-    }
-    for _ in 0..(-alter).max(0) {
-        s.push_str("es");
-    }
-    let marks = octave as i32 - 3;
-    for _ in 0..marks.max(0) {
-        s.push('\'');
-    }
-    for _ in 0..(-marks).max(0) {
-        s.push(',');
-    }
-    s
-}
+mod common;
 
-/// `ratio`: sounding to written time (the tuplets around the event).
-/// `slur`: (slurs starting here, slurs ending here).
-fn ly_event(e: &Event, ratio: Frac, slur: (bool, bool)) -> String {
-    let values = decompose(e.dur * ratio);
-    let mut out = String::new();
-    for (k, v) in values.iter().enumerate() {
-        let mut d = format!("{}", v.base);
-        for _ in 0..v.dots {
-            d.push('.');
-        }
-        let tag = |id: u64| if k == 0 { format!("\\tweak details.cz-id {id} ") } else { String::new() };
-        let body = if e.pitches.is_empty() {
-            format!("{}r{d}", tag(e.id))
-        } else if e.pitches.len() == 1 {
-            let p = &e.pitches[0];
-            format!("{}{}{d}", tag(p.id), ly_pitch(p.step, p.alter, p.octave))
-        } else {
-            let heads: Vec<String> = e.pitches.iter().map(|p| format!("{}{}", tag(p.id), ly_pitch(p.step, p.alter, p.octave))).collect();
-            format!("<{}>{d}", heads.join(" "))
-        };
-        let tie = k + 1 < values.len() || e.pitches.iter().any(|p| p.tie);
-        // Slurs open on the first piece and close on the last.
-        let slur = match (k == 0 && slur.0, k + 1 == values.len() && slur.1) {
-            (true, true) => ")(",
-            (true, false) => "(",
-            (false, true) => ")",
-            _ => "",
-        };
-        // Dynamics and hairpins go on the first piece.
-        let mut marks = String::new();
-        if k == 0 {
-            use corinzia_score::score::span;
-            if let Some(d) = &e.dynamic {
-                let _ = write!(marks, "\\{d}");
-            } else if e.spans & span::HAIRPIN_END != 0 {
-                marks.push_str("\\!");
-            }
-            if e.spans & span::CRESC_START != 0 {
-                marks.push_str("\\<");
-            } else if e.spans & span::DIM_START != 0 {
-                marks.push_str("\\>");
-            }
-        }
-        let _ = write!(out, "{body}{}{slur}{marks} ", if tie && !e.pitches.is_empty() { "~" } else { "" });
-        if v.triplet {
-            out = format!("\\tuplet 3/2 {{ {out}}} ");
-        }
-    }
-    out
-}
-
-/// The score as LilyPond input that reports every notehead's and rest's
-/// position; on one ragged line, or justified to `line_mm`.
+/// The score as LilyPond input (the exporter's, reporting every object): on
+/// one ragged line, or justified to `line_mm`; LilyPond's 20-point staff.
 fn to_ly(s: &Score, line_mm: Option<f32>) -> String {
-    let mut ly = String::from(
-        r#"\version "2.24.0"
-#(define (report grob)
-   (let* ((sys (ly:grob-system grob))
-          (x (ly:grob-relative-coordinate grob sys X))
-          (y (ly:grob-relative-coordinate grob sys Y))
-          (id (ly:assoc-get 'cz-id (ly:grob-property grob 'details) 0)))
-     (if (> id 0) (format #t "NH ~a ~a ~,4f ~,4f\n" id 0 x y))
-     (let ((st (ly:grob-object grob 'stem)))
-       (if (and (> id 0) (ly:grob? st) (not (equal? (ly:grob-extent st sys Y) '(+inf.0 . -inf.0))))
-           (let ((dir (ly:grob-property st 'direction)) (ext (ly:grob-extent st sys Y)))
-             (format #t "ST ~a ~a ~,4f ~,4f ~a\n" id dir y (if (> dir 0) (cdr ext) (car ext)) (if (ly:grob? (ly:grob-object st 'beam)) 1 0)))))))
-#(define (report-slur grob)
-   (let* ((sys (ly:grob-system grob))
-          (x (ly:grob-relative-coordinate grob sys X))
-          (y (ly:grob-relative-coordinate grob sys Y))
-          (cps (ly:grob-property grob 'control-points))
-          (left (ly:spanner-bound grob LEFT))
-          (heads (ly:grob-object left 'note-heads))
-          (hl (if (ly:grob-array? heads) (ly:grob-array->list heads) '()))
-          (ids (filter (lambda (i) (> i 0)) (map (lambda (h) (ly:assoc-get 'cz-id (ly:grob-property h 'details) 0)) hl))))
-     (format #t "SL ~a" (if (null? ids) 0 (car ids)))
-     (for-each (lambda (p) (format #t " ~,4f ~,4f" (+ x (car p)) (+ y (cdr p)))) cps)
-     (newline)))
-#(define (bound-id grob dir)
-   (let* ((b (ly:spanner-bound grob dir))
-          (heads (if (ly:grob? b) (ly:grob-object b 'note-heads) '()))
-          (hl (if (ly:grob-array? heads) (ly:grob-array->list heads) '()))
-          (ids (filter (lambda (i) (> i 0)) (map (lambda (h) (ly:assoc-get 'cz-id (ly:grob-property h 'details) 0)) hl))))
-     (if (null? ids) 0 (car ids))))
-#(define (report-hairpin grob)
-   (let* ((sys (ly:grob-system grob))
-          (xe (ly:grob-extent grob sys X))
-          (ye (ly:grob-extent grob sys Y)))
-     (format #t "HP ~a ~a ~,4f ~,4f ~,4f ~,4f\n" (bound-id grob LEFT) (bound-id grob RIGHT) (car xe) (cdr xe) (- (car ye)) (- (cdr ye)))))
-@PAPER@
-\layout { \context { \Voice
-  \override NoteHead.after-line-breaking = #report
-  \override Slur.after-line-breaking = #report-slur
-  \override Hairpin.after-line-breaking = #report-hairpin
-  \override Rest.after-line-breaking = #report } }
-"#,
-    );
     let paper = match line_mm {
-        None => "\\paper { indent = 0 ragged-right = ##t }".to_string(),
-        Some(mm) => format!("\\paper {{ indent = 0 ragged-right = ##f line-width = {mm}\\mm }}"),
+        None => "indent = 0 ragged-right = ##t".to_string(),
+        Some(mm) => format!("indent = 0 ragged-right = ##f line-width = {mm}\\mm"),
     };
-    ly = ly.replace("@PAPER@", &paper);
-    let key = s.keys.first().map(|k| k.fifths).unwrap_or(0);
-    const MAJOR: [&str; 15] = ["ces", "ges", "des", "aes", "ees", "bes", "f", "c", "g", "d", "a", "e", "b", "fis", "cis"];
-    let m = s.meter.first().map(|m| (m.num, m.den)).unwrap_or((4, 4));
-    ly.push_str("<<\n");
-    for p in &s.parts {
-        let clef = match p.clef.as_str() {
-            "bass" => "bass",
-            "alto" => "alto",
-            "tenor" => "tenor",
-            _ => "treble",
-        };
-        let _ = write!(ly, "\\new Staff {{ \\clef {clef} \\key {} \\major \\time {}/{} ", MAJOR[(key + 7) as usize], m.0, m.1);
-        let v = &p.voices[0];
-        let mut open: Vec<corinzia_score::score::Tuplet> = Vec::new();
-        for e in &v.events {
-            while open.last().is_some_and(|t| e.start >= t.start + t.length) {
-                open.pop();
-                ly.push_str("} ");
-            }
-            for t in v.tuplets.iter().filter(|t| t.start == e.start) {
-                let _ = write!(ly, "\\tuplet {}/{} {{ ", t.actual, t.normal);
-                open.push(*t);
-            }
-            let ratio = open.iter().fold(Frac::int(1), |r, t| r * Frac::new(t.actual, t.normal));
-            ly.push_str(&ly_event(e, ratio, (s.slurs.iter().any(|x| x.from == e.id), s.slurs.iter().any(|x| x.to == e.id))));
-        }
-        for _ in open {
-            ly.push_str("} ");
-        }
-        ly.push_str("}\n");
-    }
-    ly.push_str(">>\n");
-    ly
+    to_ly_with(s, &paper)
 }
 
-/// LilyPond's stdout for the input; None without LilyPond.
+fn to_ly_with(s: &Score, paper: &str) -> String {
+    corinzia_export::lilypond::score(s, &corinzia_export::lilypond::Options { report: true, staff_pt: Some(20.0), paper: paper.into(), ..Default::default() })
+}
+
+/// LilyPond's report for the input; None without LilyPond. LilyPond must
+/// read the export without complaint.
 fn run_lilypond(ly: &str) -> Option<String> {
-    static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("corinzia-ly-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).ok()?;
-    std::fs::write(dir.join("t.ly"), ly).ok()?;
-    let out = std::process::Command::new("lilypond").current_dir(&dir).args(["-dbackend=null", "-s", "t.ly"]).output().ok()?;
-    std::fs::remove_dir_all(&dir).ok();
-    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    let (text, complaints) = common::run(ly, None)?;
+    assert!(complaints.is_empty(), "LilyPond could not read the export:\n{}\n\n{ly}", complaints.join("\n"));
+    assert!(text.contains("GROB "), "LilyPond engraved nothing:\n{ly}");
+    Some(text)
 }
 
-/// Head id -> (stem up, head y, stem tip y, beamed) from LilyPond, y up.
-fn lilypond_stems(ly: &str) -> Option<HashMap<u64, (bool, f32, f32, bool)>> {
-    let text = run_lilypond(ly)?;
-    Some(
-        text.lines()
-            .filter_map(|l| {
-                let f: Vec<&str> = l.split_whitespace().collect();
-                (f.len() == 6 && f[0] == "ST").then(|| (f[1].parse().unwrap(), (f[2] == "1", f[3].parse().unwrap(), f[4].parse().unwrap(), f[5] == "1")))
+/// A reported object: (class, system from 0, box x0 x1 y0 y1 with y up,
+/// head id, object id).
+struct Grob {
+    class: String,
+    system: u32,
+    x: (f32, f32),
+    y: (f32, f32),
+    head: u64,
+    object: u64,
+}
+
+fn grobs(text: &str) -> Vec<Grob> {
+    text.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split(' ').collect();
+            (f.len() >= 13 && f[0] == "GROB").then(|| {
+                let n = |i: usize| f[i].parse::<f32>().unwrap();
+                Grob { class: f[2].into(), system: f[1].parse::<u32>().unwrap() - 1, x: (n(7), n(8)), y: (n(9), n(10)), head: f[11].parse().unwrap(), object: f[12].parse().unwrap() }
             })
-            .collect(),
-    )
+        })
+        .collect()
+}
+
+/// Head (and rest) id -> (system, x, y): y up, at the head's middle.
+fn heads(text: &str) -> HeadsAt {
+    let mut map: HeadsAt = HashMap::new();
+    for g in grobs(text) {
+        let id = match g.class.as_str() {
+            "NoteHead" => g.head,
+            "Rest" => g.object,
+            _ => continue,
+        };
+        if id == 0 {
+            continue;
+        }
+        // A chord's heads share a column; keep the leftmost.
+        let e = map.entry(id).or_insert((g.system, g.x.0, (g.y.0 + g.y.1) / 2.0));
+        e.1 = e.1.min(g.x.0);
+    }
+    map
+}
+
+/// Event id -> (stem up, head y, stem tip y), y up, from LilyPond.
+fn lilypond_stems(ly: &str) -> Option<HashMap<u64, (bool, f32, f32)>> {
+    let text = run_lilypond(ly)?;
+    let hs = heads(&text);
+    let mut out = HashMap::new();
+    for g in grobs(&text).into_iter().filter(|g| g.class == "Stem") {
+        let Some(&(_, _, hy)) = hs.get(&g.head) else { continue };
+        let up = g.y.1 - hy > hy - g.y.0;
+        out.insert(g.object, (up, hy, if up { g.y.1 } else { g.y.0 }));
+    }
+    Some(out)
 }
 
 /// Noteheads from LilyPond by id: (system, x, y).
@@ -204,18 +101,8 @@ type HairpinAt = (u64, u64, f32, f32, f32, f32);
 
 /// id -> (system, x, y) from LilyPond; None without LilyPond.
 fn lilypond_positions(ly: &str) -> Option<HeadsAt> {
-    let text = run_lilypond(ly)?;
-    let mut map: HeadsAt = HashMap::new();
-    for l in text.lines() {
-        let f: Vec<&str> = l.split_whitespace().collect();
-        if f.len() == 5 && f[0] == "NH" {
-            let (id, sys, x, y): (u64, u32, f32, f32) = (f[1].parse().unwrap(), f[2].parse().unwrap(), f[3].parse().unwrap(), f[4].parse().unwrap());
-            // A chord's heads share a column; keep the leftmost.
-            let e = map.entry(id).or_insert((sys, x, y));
-            e.1 = e.1.min(x);
-        }
-    }
-    assert!(!map.is_empty(), "LilyPond reported nothing:\n{ly}");
+    let map = heads(&run_lilypond(ly)?);
+    assert!(!map.is_empty(), "LilyPond reported no heads:\n{ly}");
     Some(map)
 }
 
@@ -335,21 +222,21 @@ fn spacing_against_lilypond() {
 
 /// Bars that start each system, LilyPond's and ours, for one line width.
 fn breaks(s: &Score, line_sp: f32) -> Option<(Vec<i64>, Vec<i64>)> {
-    // LilyPond's default staff space: 20 pt staff / 4 = 1.7638 mm.
-    let lily = lilypond_positions(&to_ly(s, Some(line_sp * 1.7638)).replace("ragged-right = ##f", "ragged-right = ##f ragged-last = ##f"))?;
+    // LilyPond's 20-point staff space: 1.7638 mm.
+    let text = run_lilypond(&to_ly_with(s, &format!("indent = 0 ragged-right = ##f ragged-last = ##f line-width = {}\\mm", line_sp * 1.7638)))?;
+    let lily = heads(&text);
     let bar = s.meter.first().map(|m| Frac::new(m.num, m.den)).unwrap_or(Frac::int(1));
     let bar_of = |t: Frac| (t.num * bar.den) / (t.den * bar.num);
-    // A system starts where x falls back (LilyPond's System rank is not
-    // reachable from Scheme here).
+    // The bar of each system's first note.
     let mut ly: Vec<i64> = Vec::new();
-    let mut last_x = f32::INFINITY;
+    let mut last = u32::MAX;
     for e in &s.parts[0].voices[0].events {
         let id = e.pitches.first().map_or(e.id, |p| p.id);
-        if let Some(&(_, x, _)) = lily.get(&id) {
-            if x < last_x {
+        if let Some(&(sys, _, _)) = lily.get(&id) {
+            if sys != last {
                 ly.push(bar_of(e.start));
             }
-            last_x = x;
+            last = sys;
         }
     }
     let opt = Options { names: false, ..Options::default() };
@@ -448,7 +335,7 @@ fn stems_against_lilypond() {
         eprintln!("{name}:");
         for e in &s.parts[0].voices[0].events {
             let Some(p) = e.pitches.first() else { continue };
-            let (Some(&(lup, hy, tip, beamed)), Some(&(oup, olen))) = (lily.get(&p.id), ours.get(&p.id)) else { continue };
+            let (Some(&(lup, hy, tip)), Some(&(oup, olen))) = (lily.get(&e.id), ours.get(&p.id)) else { continue };
             let llen = tip - hy;
             n += 1;
             if lup == oup {
@@ -458,7 +345,7 @@ fn stems_against_lilypond() {
             }
             let name = ["c", "d", "e", "f", "g", "a", "b"][p.step as usize];
             let dir = |up: bool| if up { "up" } else { "dn" };
-            eprintln!("  {name}{}: lilypond {} {llen:5.2}  ours {} {olen:5.2}{}", p.octave, dir(lup), dir(oup), if beamed { "  (beamed)" } else { "" });
+            eprintln!("  {name}{}: lilypond {} {llen:5.2}  ours {} {olen:5.2}", p.octave, dir(lup), dir(oup));
         }
     }
     let mean = err_sum / dirs.max(1) as f32;
@@ -480,20 +367,20 @@ fn staff_distances_against_lilypond() {
     ];
     let mut worst = 0.0f32;
     for (top, bottom) in pairs {
-        let ly = format!(
-            r#"\version "2.24.0"
-\paper {{ indent = 0 ragged-right = ##t }}
-\layout {{ \context {{ \Staff \override StaffSymbol.after-line-breaking = #(lambda (g) (format #t "STAFF ~,4f\n" (ly:grob-relative-coordinate g (ly:grob-system g) Y))) }} }}
-<< \new Staff {{ {top} }} \new Staff {{ \clef bass {bottom} }} >>
-"#
-        );
-        let Some(text) = run_lilypond(&ly) else {
+        let s = score(&[("treble", &[top]), ("bass", &[bottom])], (4, 4), 0);
+        let Some(text) = run_lilypond(&to_ly(&s, None)) else {
             eprintln!("lilypond not found; skipping");
             return;
         };
-        let ys: Vec<f32> = text.lines().filter_map(|l| l.strip_prefix("STAFF ")).map(|v| v.trim().parse().unwrap()).collect();
+        let ys: Vec<f32> = text
+            .lines()
+            .filter_map(|l| l.strip_prefix("STAFF "))
+            .map(|v| {
+                let f: Vec<f32> = v.split(' ').map(|x| x.parse().unwrap()).collect();
+                (f[1] + f[2]) / 2.0
+            })
+            .collect();
         let lily = ys[0] - ys[1];
-        let s = score(&[("treble", &[top]), ("bass", &[bottom])], (4, 4), 0);
         let l = layout_line(&s, &Options { names: false, ..Options::default() });
         let ours = l.staves[1].top - l.staves[0].top;
         eprintln!("{top:20} / {bottom:20}: lilypond {lily:5.2}  ours {ours:5.2}");
@@ -507,16 +394,14 @@ fn staff_distances_against_lilypond() {
 fn lilypond_slurs(ly: &str) -> Option<(SlursAt, HeadsAt)> {
     let text = run_lilypond(ly)?;
     let mut slurs = HashMap::new();
-    let mut heads = HashMap::new();
     for l in text.lines() {
-        let f: Vec<&str> = l.split_whitespace().collect();
-        if f.len() == 10 && f[0] == "SL" {
-            let v: Vec<f32> = f[2..].iter().map(|x| x.parse().unwrap()).collect();
-            slurs.insert(f[1].parse().unwrap(), [(v[0], -v[1]), (v[2], -v[3]), (v[4], -v[5]), (v[6], -v[7])]);
-        } else if f.len() == 5 && f[0] == "NH" {
-            heads.insert(f[1].parse().unwrap(), (0, f[3].parse().unwrap(), -f[4].parse::<f32>().unwrap()));
+        let f: Vec<&str> = l.split(' ').collect();
+        if f.len() == 13 && f[0] == "CURVE" && f[2] == "Slur" {
+            let v: Vec<f32> = f[5..].iter().map(|x| x.parse().unwrap()).collect();
+            slurs.insert(f[3].parse().unwrap(), [(v[0], -v[1]), (v[2], -v[3]), (v[4], -v[5]), (v[6], -v[7])]);
         }
     }
+    let heads = heads(&text).into_iter().map(|(id, (s, x, y))| (id, (s, x, -y))).collect();
     Some((slurs, heads))
 }
 
@@ -596,16 +481,14 @@ fn slurs_against_lilypond() {
 fn lilypond_hairpins(ly: &str) -> Option<(Vec<HairpinAt>, HeadsAt)> {
     let text = run_lilypond(ly)?;
     let mut pins = vec![];
-    let mut heads = HashMap::new();
     for l in text.lines() {
-        let f: Vec<&str> = l.split_whitespace().collect();
-        if f.len() == 7 && f[0] == "HP" {
+        let f: Vec<&str> = l.split(' ').collect();
+        if f.len() == 11 && f[0] == "SPAN" && f[2] == "Hairpin" {
             let n = |i: usize| f[i].parse::<f32>().unwrap();
-            pins.push((f[1].parse().unwrap(), f[2].parse().unwrap(), n(3), n(4), n(6).min(n(5)), n(6).max(n(5))));
-        } else if f.len() == 5 && f[0] == "NH" {
-            heads.entry(f[1].parse().unwrap()).or_insert((0, f[3].parse().unwrap(), -f[4].parse::<f32>().unwrap()));
+            pins.push((f[3].parse().unwrap(), f[5].parse().unwrap(), n(7), n(8), -n(10), -n(9)));
         }
     }
+    let heads = heads(&text).into_iter().map(|(id, (s, x, y))| (id, (s, x, -y))).collect();
     Some((pins, heads))
 }
 

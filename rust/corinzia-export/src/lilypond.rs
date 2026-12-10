@@ -30,6 +30,11 @@ pub struct Options {
     pub page: Option<Page>,
     /// Systems start exactly at these times (and nowhere else).
     pub systems: Option<Vec<Frac>>,
+    /// The staff size in points without a `page` (LilyPond's default is 20;
+    /// 18 when None).
+    pub staff_pt: Option<f32>,
+    /// More `\paper` settings ("indent = 0 ragged-right = ##t").
+    pub paper: String,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -49,7 +54,13 @@ pub struct Page {
 /// ```
 ///
 /// in staff spaces relative to the system (y up); `when` in whole notes; the
-/// ids those of the export (0 for none).
+/// ids those of the export (0 for none). Spanners also give the notes they
+/// run between, and slurs and ties their control points:
+///
+/// ```text
+/// SPAN <system> <class> <left head id> <left object id> <right head id> <right object id> <x0> <x1> <y0> <y1>
+/// CURVE <system> <class> <left head id> <left object id> <x> <y> <x> <y> <x> <y> <x> <y>
+/// ```
 pub const REPORT: &str = r#"#(define cz-system 0)
 #(define (cz-text grob)
    (let ((t (ly:grob-property grob 'text #f)))
@@ -98,7 +109,18 @@ pub const REPORT: &str = r#"#(define cz-system 0)
                       (format #t "GROB ~a ~a ~a ~a ~a ~,3f ~,3f ~,3f ~,3f ~,3f ~a ~a ~a\n" cz-system (grob::name g)
                               (numerator m) (denominator m) (if (< gr 0) 1 0) cx
                               (car xe) (cdr xe) (car ye) (cdr ye) (car ids) (cdr ids)
-                              (string-map (lambda (c) (if (char-whitespace? c) #\_ c)) (cz-text g)))))))))
+                              (string-map (lambda (c) (if (char-whitespace? c) #\_ c)) (cz-text g)))
+                      (if (ly:spanner? g)
+                          (let ((l (cz-ids (ly:spanner-bound g LEFT) 0)) (r (cz-ids (ly:spanner-bound g RIGHT) 0)))
+                            (format #t "SPAN ~a ~a ~a ~a ~a ~a ~,3f ~,3f ~,3f ~,3f\n" cz-system (grob::name g)
+                                    (car l) (cdr l) (car r) (cdr r) (car xe) (cdr xe) (car ye) (cdr ye))))
+                      (if (memq (grob::name g) '(Slur Tie PhrasingSlur))
+                          (let ((l (cz-ids (ly:spanner-bound g LEFT) 0))
+                                (ox (ly:grob-relative-coordinate g sys X)) (oy (ly:grob-relative-coordinate g sys Y)))
+                            (format #t "CURVE ~a ~a ~a ~a" cz-system (grob::name g) (car l) (cdr l))
+                            (for-each (lambda (p) (format #t " ~,4f ~,4f" (+ ox (car p)) (+ oy (cdr p))))
+                                      (ly:grob-property g 'control-points))
+                            (newline)))))))))
       all)))
 \layout { \context { \Score
   \override System.stencil = #(grob-transformer 'stencil (lambda (g orig) (cz-report g) orig)) } }
@@ -819,9 +841,9 @@ impl Writer<'_> {
                 mm(pg.margin_y)
             );
         } else {
-            ly.push_str("#(set-global-staff-size 18)\n");
+            let _ = writeln!(ly, "#(set-global-staff-size {})", self.o.staff_pt.unwrap_or(18.0));
         }
-        ly.push_str("\\paper { tagline = ##f }\n");
+        let _ = writeln!(ly, "\\paper {{ tagline = ##f {} }}", self.o.paper);
         if self.o.systems.is_some() {
             ly.push_str("\\layout { \\context { \\Score \\override NonMusicalPaperColumn.line-break-permission = ##f } }\n");
         }
