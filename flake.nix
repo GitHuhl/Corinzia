@@ -122,7 +122,7 @@
           runHook preInstall
           app=$TMPDIR/Corinzia.AppDir
           mkdir -p $app/usr/bin $app/usr/lib/no-pipewire $app/usr/share/corinzia \
-            $app/usr/share/applications $app/usr/share/icons/hicolor/scalable/apps
+            $app/usr/share/applications $app/usr/share/metainfo $app/usr/share/icons/hicolor/scalable/apps
           install -m755 rust/target/${target}/release/corinzia $app/usr/bin/corinzia
           install -m755 rust/libpipewire-0.3.so.0 $app/usr/lib/no-pipewire/
           mkdir -p $TMPDIR/xkb $app/usr/lib/xkb $app/usr/share/corinzia/licenses
@@ -139,8 +139,9 @@
           install -m644 assets/fonts/bravura/OFL.txt $app/usr/share/corinzia/Bravura-OFL.txt
           install -m644 assets/fonts/neanes/OFL.txt $app/usr/share/corinzia/Neanes-OFL.txt
           install -m755 packaging/AppRun $app/AppRun
-          install -m644 packaging/corinzia.desktop $app/corinzia.desktop
-          install -m644 packaging/corinzia.desktop $app/usr/share/applications/
+          install -m644 packaging/io.github.githuhl.corinzia.desktop $app/io.github.githuhl.corinzia.desktop
+          install -m644 packaging/io.github.githuhl.corinzia.desktop $app/usr/share/applications/
+          install -m644 packaging/io.github.githuhl.corinzia.metainfo.xml $app/usr/share/metainfo/
           install -m644 packaging/corinzia.svg $app/corinzia.svg
           install -m644 packaging/corinzia.svg $app/usr/share/icons/hicolor/scalable/apps/
           ln -s corinzia.svg $app/.DirIcon
