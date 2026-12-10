@@ -197,9 +197,8 @@ the difference.
 
 Switch to the Mix tab and your score becomes a session. Each player is a
 track with Corinzia's own instrument or a plugin of yours, with effects,
-sends, buses and automation. Drop in recordings, shape how notes are played
-in the piano roll, and export the whole thing as a finished WAV, WavPack or
-MP3 file.
+sends, buses and automation. Drop in recordings, and export the whole thing
+as a finished WAV, WavPack or MP3 file.
 
 ![The Mix tab: the arrange view and the mixer](docs/screenshots/mix.png)
 

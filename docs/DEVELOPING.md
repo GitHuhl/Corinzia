@@ -30,6 +30,11 @@ cargo run -p corinzia-app                     # the app from source
 scripts/screenshot.sh out.png --keys "n c d e" # headless screenshot (Xvfb + lavapipe)
 ```
 
+The piano roll is set aside while it is reworked: releases cannot open
+it, but its code is still built and tested. To try it, build with the
+`piano-roll` feature (`cargo run -p corinzia-app --features piano-roll`)
+and double-click an instrument track's lane in the arrange view.
+
 The README's screenshots are remade by `scripts/readme-screenshots.sh`
 (headless at 1920x1080, with a private PipeWire session), from public-domain scores in
 the music21 corpus and the demo project.

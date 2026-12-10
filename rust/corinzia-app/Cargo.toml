@@ -43,3 +43,7 @@ default = ["audio-out"]
 audio-out = ["corinzia-audio/pipewire", "corinzia-audio/wasapi"]
 # A self-contained build for the AppImage: SQLite compiled in.
 portable = ["corinzia-model/bundled-sqlite"]
+# The piano roll (double-click a track's lane in the arrange view), set
+# aside while it is reworked: its code is built and tested either way,
+# only opening it needs this.
+piano-roll = []
