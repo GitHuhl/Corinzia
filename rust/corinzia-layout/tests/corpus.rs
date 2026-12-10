@@ -51,6 +51,7 @@ fn the_corpus_against_lilypond() {
         };
         assert!(c.complaints.is_empty(), "LilyPond could not read the export of {name}:\n{}", c.complaints.join("\n"));
         summaries.push(c.summary(name));
+        common::hold(&file, &c);
     }
     println!("{}", summaries.join("\n"));
 }

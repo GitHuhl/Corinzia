@@ -507,6 +507,99 @@ impl Comparison {
             })
             .collect()
     }
+
+    /// Per class: mean |dx| and |dy| of the pairs, how many LilyPond draws
+    /// that we do not, how many we draw that it does not.
+    pub fn standing(&self) -> BTreeMap<String, Standing> {
+        let mut out: BTreeMap<String, Standing> = BTreeMap::new();
+        for (c, (_, dx, dy, _, _)) in self.by_class() {
+            let s = out.entry(c).or_default();
+            (s.dx, s.dy) = (dx, dy);
+        }
+        let class = |l: &String| l.split_whitespace().next().unwrap_or("").to_string();
+        for l in &self.missing {
+            out.entry(class(l)).or_default().missing += 1;
+        }
+        for l in &self.extra {
+            out.entry(class(l)).or_default().extra += 1;
+        }
+        out
+    }
+
+    /// Holds the comparison to the standing recorded in the crate's
+    /// `tests/data/lilypond/{name}.txt`: worse fails, better is reported
+    /// (and recorded with `CORINZIA_RATCHET=update`). With no record yet
+    /// the standing is recorded.
+    pub fn ratchet(&self, name: &str) -> Result<Vec<String>, Vec<String>> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/lilypond");
+        let path = dir.join(format!("{name}.txt"));
+        let now = self.standing();
+        let write = |now: &BTreeMap<String, Standing>| {
+            let mut t = format!("# {name} against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.\n");
+            for (c, s) in now {
+                t += &format!("{c} {:.2} {:.2} {} {}\n", s.dx, s.dy, s.missing, s.extra);
+            }
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(&path, t).unwrap();
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            write(&now);
+            return Ok(vec![format!("{name}: standing recorded")]);
+        };
+        let mut was: BTreeMap<String, Standing> = BTreeMap::new();
+        for l in text.lines().filter(|l| !l.starts_with('#')) {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            if let [c, dx, dy, m, e] = f[..] {
+                was.insert(c.into(), Standing { dx: dx.parse().unwrap(), dy: dy.parse().unwrap(), missing: m.parse().unwrap(), extra: e.parse().unwrap() });
+            }
+        }
+        // Means may move by rounding and a little more; counts may not.
+        const SLACK: f32 = 0.02;
+        let (mut worse, mut better) = (Vec::new(), Vec::new());
+        for c in now.keys().chain(was.keys()).collect::<std::collections::BTreeSet<_>>() {
+            let (n, w) = (now.get(c).copied().unwrap_or_default(), was.get(c).copied().unwrap_or_default());
+            for (what, a, b) in [("mean |dx|", n.dx, w.dx), ("mean |dy|", n.dy, w.dy)] {
+                if a > b + SLACK {
+                    worse.push(format!("{name}: {c} {what} {b:.2} -> {a:.2}"));
+                } else if a < b - SLACK {
+                    better.push(format!("{name}: {c} {what} {b:.2} -> {a:.2}"));
+                }
+            }
+            for (what, a, b) in [("LilyPond's we lack", n.missing, w.missing), ("ours LilyPond lacks", n.extra, w.extra)] {
+                if a > b {
+                    worse.push(format!("{name}: {c} {what} {b} -> {a}"));
+                } else if a < b {
+                    better.push(format!("{name}: {c} {what} {b} -> {a}"));
+                }
+            }
+        }
+        if std::env::var("CORINZIA_RATCHET").is_ok_and(|v| v == "update") {
+            write(&now);
+            return Ok(better.into_iter().chain(worse).map(|l| format!("recorded: {l}")).collect());
+        }
+        if worse.is_empty() {
+            Ok(better.into_iter().map(|l| format!("better (record with CORINZIA_RATCHET=update): {l}")).collect())
+        } else {
+            Err(worse)
+        }
+    }
+}
+
+/// Fails when the comparison stands worse than recorded; prints what is better.
+pub fn hold(name: &str, c: &Comparison) {
+    match c.ratchet(name) {
+        Ok(better) => better.iter().for_each(|l| println!("{l}")),
+        Err(worse) => panic!("worse against LilyPond than recorded (reports in target/tmp/engraving):\n{}", worse.join("\n")),
+    }
+}
+
+/// How one class stands against LilyPond.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Standing {
+    pub dx: f32,
+    pub dy: f32,
+    pub missing: usize,
+    pub extra: usize,
 }
 
 /// Pairs LilyPond's objects with ours.

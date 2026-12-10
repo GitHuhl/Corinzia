@@ -1,0 +1,9 @@
+# corpus-grand-staff against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.
+BarLine 1.50 0.00 0 0
+Beam 0.00 0.00 0 0
+Clef 0.37 0.12 0 0
+InstrumentName 2.02 0.20 0 0
+NoteHead 0.00 0.00 0 0
+Stem 0.05 0.01 0 0
+SystemStartBar 0.37 0.00 0 0
+TimeSignature 0.18 0.00 0 0

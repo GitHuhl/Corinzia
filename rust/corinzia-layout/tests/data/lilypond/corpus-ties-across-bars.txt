@@ -1,0 +1,10 @@
+# corpus-ties-across-bars against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.
+BarLine 0.83 0.00 0 1
+Clef 0.51 0.24 0 0
+Dots 0.40 0.00 0 0
+InstrumentName 2.07 0.20 0 0
+NoteHead 0.00 0.00 0 0
+Rest 0.00 0.03 0 0
+Stem 0.00 0.04 0 0
+Tie 0.42 0.17 0 0
+TimeSignature 0.01 0.00 0 0

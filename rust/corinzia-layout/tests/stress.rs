@@ -246,4 +246,5 @@ fn the_stress_test_score_against_lilypond() {
     };
     println!("{}", c.report);
     assert!(c.complaints.is_empty(), "LilyPond could not read the export:\n{}", c.complaints.join("\n"));
+    common::hold("stress", &c);
 }

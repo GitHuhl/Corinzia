@@ -1,0 +1,23 @@
+# features against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.
+BarLine 1.32 0.02 0 0
+Beam 1.06 6.91 0 0
+ChordName 0.00 2.47 0 0
+Clef 1.14 0.19 0 0
+Dots 0.40 0.13 0 0
+DynamicText 0.33 1.22 0 0
+Hairpin 0.06 1.20 0 0
+InstrumentName 0.47 0.95 0 0
+KeySignature 1.03 0.06 0 0
+LyricHyphen 0.00 0.00 0 1
+LyricText 0.39 0.85 0 0
+MetronomeMark 6.39 4.09 0 0
+NoteHead 0.03 0.00 0 0
+Rest 0.00 0.72 0 0
+Script 0.05 0.11 0 0
+Slur 0.03 0.18 0 0
+Stem 0.53 1.55 0 0
+SystemStartBar 1.02 0.71 0 0
+SystemStartBrace 1.68 1.50 0 0
+Tie 0.16 0.65 0 0
+TimeSignature 1.33 0.00 0 0
+VoltaBracket 0.00 0.00 2 1

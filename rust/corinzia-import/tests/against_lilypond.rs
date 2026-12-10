@@ -1,7 +1,8 @@
 //! Real scores against LilyPond: the MusicXML test file and the demo
 //! pieces, imported, engraved by us and by LilyPond, and compared object by
 //! object (see corinzia-layout/tests/common). The reports go to
-//! target/tmp/engraving/<name>-vs-lilypond.txt; skipped without LilyPond.
+//! target/tmp/engraving/<name>-vs-lilypond.txt; how each stands is held
+//! to tests/data/lilypond/<name>.txt. Skipped without LilyPond.
 
 #[path = "../../corinzia-layout/tests/common/mod.rs"]
 mod common;
@@ -20,6 +21,7 @@ fn check(name: &str, xml: &str) {
         };
         eprintln!("{}", c.summary(&name));
         assert!(c.complaints.is_empty(), "LilyPond could not read the export of {name}:\n{}", c.complaints.join("\n"));
+        common::hold(&name, &c);
     }
 }
 
