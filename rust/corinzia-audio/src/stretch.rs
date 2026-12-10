@@ -128,9 +128,13 @@ pub fn clip_sound(c: &AudioClip, data: &Arc<AudioData>) -> (Arc<AudioData>, usiz
         let len = (data.frames() - offset).min(if c.length > 0.0 { frames(c.length) } else { usize::MAX });
         return (data.clone(), offset, len);
     }
+    // Markers saved before stretches were limited can map the file onto
+    // hours: never more than the most a marker may stretch it.
+    let most = data.seconds() * corinzia_model::MAX_STRETCH;
     let total = c.played_length(data.seconds());
+    let total = if total.is_finite() { total.clamp(0.0, most) } else { data.seconds() };
     let from = c.offset.clamp(0.0, total);
-    let to = if c.length > 0.0 { (from + c.length).min(total) } else { total };
+    let to = if c.length > 0.0 { (from + c.length).min(total) } else { total }.max(from);
     let key = Key { data: Arc::as_ptr(data) as usize, warp: c.warp.iter().flat_map(|m| [m.file.to_bits(), m.played.to_bits()]).collect(), mode: c.warp_mode, from: from.to_bits(), to: to.to_bits() };
     static CACHE: Mutex<Vec<Rendered>> = Mutex::new(Vec::new());
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -143,11 +147,15 @@ pub fn clip_sound(c: &AudioClip, data: &Arc<AudioData>) -> (Arc<AudioData>, usiz
     }
     let out = Arc::new(render(data, |t| c.file_at(t), from, to, c.warp_mode));
     cache.push((key, data.clone(), out.clone()));
-    // The most recent few (a drag renders each place it lets go).
+    // The most recent few (a drag renders each place it lets go), within a
+    // budget: each is a whole clip's sound, tens of megabytes for minutes.
     const KEEP: usize = 24;
-    if cache.len() > KEEP {
-        let extra = cache.len() - KEEP;
-        cache.drain(..extra);
+    const BUDGET: usize = 256 << 20;
+    let bytes = |r: &Rendered| r.2.channels.iter().map(|ch| ch.len() * 4).sum::<usize>();
+    let mut used: usize = cache.iter().map(bytes).sum();
+    while cache.len() > 1 && (cache.len() > KEEP || used > BUDGET) {
+        used -= bytes(&cache[0]);
+        cache.remove(0);
     }
     let n = out.frames();
     (out, 0, n)
@@ -229,5 +237,19 @@ mod tests {
         assert_eq!((off, len), (0, (3.0 * SR) as usize));
         let (b, ..) = clip_sound(&c, &d);
         assert!(Arc::ptr_eq(&a, &b), "rendered once");
+    }
+
+    #[test]
+    fn markers_saved_far_off_never_render_hours_of_sound() {
+        // A marker 1 s into the file pinned at 100 s (before stretches were
+        // limited): the 2-second file would play 200 s past it.
+        let d = Arc::new(tone(440.0, 2.0));
+        let mut c = AudioClip::new(1, "a", "a.wav", 1, 0.0);
+        c.warp = vec![corinzia_model::WarpMarker { file: 1.0, played: 100.0 }];
+        let (_, _, len) = clip_sound(&c, &d);
+        assert!(len as f64 <= 2.0 * corinzia_model::MAX_STRETCH * SR + 1.0, "{len}");
+        c.warp = vec![corinzia_model::WarpMarker { file: 1e-300, played: 1.0 }];
+        let (_, _, len) = clip_sound(&c, &d);
+        assert!(len as f64 <= 2.0 * corinzia_model::MAX_STRETCH * SR + 1.0, "{len}");
     }
 }

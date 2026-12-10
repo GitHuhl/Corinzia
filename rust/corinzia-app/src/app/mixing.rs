@@ -656,7 +656,9 @@ impl App {
         for (i, &file) in beats.iter().enumerate() {
             let q = first + i as f64 * step;
             let played = arrange::seconds_of(sec, q) - c.at + c.offset;
-            if warp.last().is_some_and(|w| played <= w.played + 0.01 || file <= w.file) {
+            let last = warp.last().copied().unwrap_or(corinzia_model::WarpMarker { file: 0.0, played: 0.0 });
+            let stretch = (played - last.played) / (file - last.file);
+            if warp.last().is_some_and(|w| played <= w.played + 0.01 || file <= w.file) || !(1.0 / corinzia_model::MAX_STRETCH..=corinzia_model::MAX_STRETCH).contains(&stretch) {
                 continue;
             }
             warp.push(corinzia_model::WarpMarker { file, played });
