@@ -240,9 +240,9 @@
       });
 
       apps = forAll (pkgs: {
-        default = { type = "app"; program = "${self.packages.${pkgs.system}.default}/bin/corinzia"; };
+        default = { type = "app"; program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/corinzia"; };
       });
 
-      checks = forAll (pkgs: { default = self.packages.${pkgs.system}.default; });
+      checks = forAll (pkgs: { default = self.packages.${pkgs.stdenv.hostPlatform.system}.default; });
     };
 }
