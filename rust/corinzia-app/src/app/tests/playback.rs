@@ -3,8 +3,9 @@
 use super::*;
 
 #[test]
-fn plays_the_score_and_follows_the_playhead() {
+fn plays_the_score_without_following_the_playhead() {
     let mut a = app(View::Page);
+    let pan = a.score.pan;
     let _ = a.update(Message::Act(Action::PlayStop));
     // (a flute speaks in about a fifth of a second)
     let level = render(&mut a, 9600);
@@ -16,6 +17,7 @@ fn plays_the_score_and_follows_the_playhead() {
     let (m, q) = a.playback.playhead().unwrap();
     assert_eq!(m, a.editor.project.movements[0].id);
     assert!((q - 2.24).abs() < 0.01, "playhead at {q}");
+    assert_eq!(a.score.pan, pan, "the score view does not follow the playhead");
     let _ = a.update(Message::Act(Action::PlayStop));
     render(&mut a, 9600); // the 150 ms release
     assert!(!a.playback.is_playing());

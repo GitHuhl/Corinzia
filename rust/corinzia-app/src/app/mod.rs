@@ -890,44 +890,6 @@ impl App {
         self.score.pan += Vector::new(shift(x0, x1, vp.width), shift(y0, y1, vp.height));
     }
 
-    /// While playing, the score follows the playhead: in Page view the
-    /// page turns (the view jumps to the page playing once the playhead
-    /// leaves the view); in Panorama the view jumps on to it the same way,
-    /// without scrolling along.
-    pub(crate) fn follow_playhead(&mut self) {
-        let Some((id, q)) = self.playback.playhead() else { return };
-        let Some(mi) = self.editor.project.movements.iter().position(|m| m.id == id) else { return };
-        if self.score.pages.is_empty() || !(self.score.all_movements || mi == self.editor.movement) {
-            return;
-        }
-        let origins = score_view::page_origins(&self.score.pages, self.page_column());
-        let Some((k, (x, top, bottom))) = self.pages_of(mi).filter(|&k| k < self.score.pages.len()).find_map(|k| score_view::playhead_spot(&self.score.pages[k], q).map(|s| (k, s))) else { return };
-        let px = self.score.zoom * score_view::BASE_PX;
-        let o = origins[k];
-        let (sx, sy0, sy1) = ((o.x + x) * px + self.score.pan.x, (o.y + top) * px + self.score.pan.y, (o.y + bottom) * px + self.score.pan.y);
-        let vp = self.viewport();
-        if sx >= 0.0 && sx <= vp.width && sy0 >= 0.0 && sy1 <= vp.height {
-            return;
-        }
-        if self.score.view == View::Page {
-            // Turn to the page: its corner where a page is shown.
-            self.score.pan = Vector::new(24.0 - o.x * px, 24.0 - o.y * px);
-            // A page taller than the view: its playing system in view.
-            let sy1 = (o.y + bottom) * px + self.score.pan.y;
-            if sy1 > vp.height {
-                self.score.pan.y -= sy1 - vp.height + 24.0;
-            }
-        } else {
-            let margin = 60.0;
-            if sx < 0.0 || sx > vp.width {
-                self.score.pan.x += margin - sx;
-            }
-            if sy0 < 0.0 || sy1 > vp.height {
-                self.score.pan.y += margin - sy0;
-            }
-        }
-    }
-
     /// Scrolls to the current movement's first page if none of its pages
     /// is in view (several movements shown).
     pub(crate) fn show_movement_pages(&mut self) {

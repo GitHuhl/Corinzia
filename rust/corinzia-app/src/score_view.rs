@@ -1018,24 +1018,6 @@ fn draw_ghost(f: &mut Frame, pages: &[DisplayList], origins: &[Vector], active: 
 }
 
 /// A line through the whole system at the playback position.
-/// Where the playhead stands on a page: (x, top, bottom) in page units,
-/// over the system playing.
-pub fn playhead_spot(page: &DisplayList, quarter: f64) -> Option<(f32, f32, f32)> {
-    let systems: std::collections::BTreeSet<u32> = page.staves.iter().map(|s| s.system).collect();
-    for sys in systems {
-        let cols: Vec<_> = page.columns.iter().filter(|c| c.system == sys).collect();
-        let (Some(first), Some(last)) = (cols.first(), cols.last()) else { continue };
-        if quarter < first.quarter || quarter >= last.quarter {
-            continue;
-        }
-        let Some(x) = column_x(page, sys, quarter) else { continue };
-        let staves: Vec<_> = page.staves.iter().filter(|s| s.system == sys).collect();
-        let (top, bottom) = (staves.first().map(|s| s.top).unwrap_or(0.0), staves.last().map(|s| s.top).unwrap_or(0.0));
-        return Some((x, top - 2.0, bottom + 6.0));
-    }
-    None
-}
-
 fn draw_playhead(frame: &mut Frame, page: &DisplayList, origin: Vector, quarter: f64, px: f32) {
     let systems: std::collections::BTreeSet<u32> = page.staves.iter().map(|s| s.system).collect();
     for sys in systems {
