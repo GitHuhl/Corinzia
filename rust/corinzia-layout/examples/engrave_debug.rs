@@ -23,7 +23,6 @@
 //! `CORINZIA_LILYPOND_TRACE` (the `lilypond` program to run).
 
 #[path = "../tests/common/mod.rs"]
-#[allow(dead_code)]
 mod common;
 
 use corinzia_export::lilypond;

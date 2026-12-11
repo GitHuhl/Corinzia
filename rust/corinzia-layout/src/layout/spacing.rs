@@ -71,19 +71,6 @@ pub(super) const STEM_LENGTH: f32 = 3.5;
 /// How far from the head's centre a stem's overlap starts counting.
 pub(super) const STEM_ATTACH: f32 = 0.193;
 
-/// The stretchability left of `x`, from the (x, stretchability) points of
-/// a line, interpolated between them.
-pub(super) fn stretch_at(breaks: &[(f32, f32)], x: f32) -> f32 {
-    let i = breaks.partition_point(|b| b.0 <= x);
-    match (i.checked_sub(1).map(|j| breaks[j]), breaks.get(i)) {
-        (None, _) => 0.0,
-        (Some(a), None) => a.1,
-        (Some(a), Some(b)) if b.0 > a.0 => a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0),
-        (Some(a), Some(_)) => a.1,
-    }
-}
-
-
 pub(super) fn overlap((l1, h1): (f32, f32), (l2, h2): (f32, f32)) -> f32 {
     (h1.min(h2) - l1.max(l2)).max(0.0)
 }

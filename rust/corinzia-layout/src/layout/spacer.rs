@@ -74,9 +74,6 @@ impl Spring {
             self.update_blocking();
         }
     }
-    pub(crate) fn ensure_min(&mut self, d: f64) {
-        self.set_min(d.max(self.min));
-    }
     pub(crate) fn set_inv_stretch(&mut self, f: f64) {
         if f.is_finite() && f >= 0.0 {
             self.inv_stretch = f;
@@ -106,14 +103,6 @@ impl Spring {
         self.update_blocking();
     }
 
-    /// `Spring::operator*=`: scaled, keeping its least distance.
-    pub(crate) fn scale(&mut self, r: f64) {
-        self.ideal = self.min.max(self.ideal * r);
-        self.inv_compress = (self.ideal - self.min).max(0.0);
-        self.inv_stretch *= r;
-        self.update_blocking();
-    }
-
     /// Its length under `force`.
     pub(crate) fn length(&self, f: f64) -> f64 {
         let force = f.max(self.blocking);
@@ -121,24 +110,6 @@ impl Spring {
         let force = if force.is_infinite() { 0.0 } else { force };
         self.min.max(self.ideal + force * inv_k)
     }
-}
-
-/// `merge_springs`: the springs' average, a little (0.3) over the largest
-/// least distance so that things are not cramped.
-pub(crate) fn merge_springs(springs: &[Spring]) -> Spring {
-    let n = springs.len().max(1) as f64;
-    let (mut dist, mut min, mut stretch, mut compress) = (0.0, 0.0f64, 0.0, 0.0);
-    for s in springs {
-        dist += s.ideal;
-        stretch += s.inv_stretch;
-        compress += 1.0 / s.inv_compress;
-        min = min.max(s.min);
-    }
-    let dist = (dist / n).max(min + 0.3);
-    let mut out = Spring::new(dist, min);
-    out.set_inv_stretch(stretch / n);
-    out.set_inv_compress(1.0 / (compress / n));
-    out
 }
 
 /// How a line came out: the force, and whether it fits at all.
@@ -162,10 +133,6 @@ impl Spacer {
 
     pub(crate) fn add_spring(&mut self, s: Spring) {
         self.springs.push(s);
-    }
-
-    pub(crate) fn springs(&self) -> &[Spring] {
-        &self.springs
     }
 
     fn range_len(&self, l: usize, r: usize, force: f64) -> f64 {

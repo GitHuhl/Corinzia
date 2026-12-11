@@ -234,11 +234,11 @@ pub(super) fn break_range(force: &impl Fn(usize, usize) -> f64, lo: usize, hi: u
     let mut best: Vec<Vec<(f64, usize)>> = Vec::new();
     for k in 0..n {
         let mut row = vec![(f64::INFINITY, 0usize); n + 1];
-        for b in k + 1..=n {
+        for (b, cell) in row.iter_mut().enumerate().skip(k + 1) {
             if k == 0 {
                 let f = line(0, b);
                 if f.is_finite() {
-                    row[b] = (f * f, 0);
+                    *cell = (2.0 * f * f, 0);
                 }
                 continue;
             }
@@ -255,8 +255,8 @@ pub(super) fn break_range(force: &impl Fn(usize, usize) -> f64, lo: usize, hi: u
                 }
                 let prev_f = line(prev_a, a);
                 let dem = prev_dem + f * f + (prev_f - f) * (prev_f - f);
-                if dem < row[b].0 {
-                    row[b] = (dem, a);
+                if dem < cell.0 {
+                    *cell = (dem, a);
                 }
             }
         }
