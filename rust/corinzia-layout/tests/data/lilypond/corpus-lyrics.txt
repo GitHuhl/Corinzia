@@ -3,7 +3,7 @@ BarLine 1.66 0.00 0 1
 Clef 0.06 0.03 0 0
 InstrumentName 1.25 0.20 0 0
 LyricHyphen 5.00 0.42 0 3
-LyricText 0.25 0.69 0 0
+LyricText 0.24 0.69 0 0
 NoteHead 0.00 0.00 0 0
 Stem 0.00 0.02 0 0
 TimeSignature 0.01 0.00 0 0

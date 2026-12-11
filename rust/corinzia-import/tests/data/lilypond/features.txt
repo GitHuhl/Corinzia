@@ -3,8 +3,8 @@ BarLine 1.60 0.02 0 0
 Beam 1.19 6.91 0 0
 ChordName 0.00 2.45 0 0
 Clef 0.44 0.10 0 0
-Dots 0.18 0.13 0 0
-DynamicText 0.27 1.31 0 0
+Dots 0.20 0.13 0 0
+DynamicText 0.28 1.31 0 0
 Hairpin 0.16 1.31 0 0
 InstrumentName 1.25 0.95 0 0
 KeySignature 0.04 0.04 0 0
@@ -13,7 +13,7 @@ LyricText 0.31 0.89 0 0
 MetronomeMark 5.33 4.35 0 0
 NoteHead 0.03 0.00 0 0
 Rest 0.09 0.67 0 0
-Script 0.03 0.07 0 0
+Script 0.02 0.07 0 0
 Slur 0.03 0.16 0 0
 Stem 0.54 1.57 0 0
 SystemStartBar 0.04 0.61 0 0
