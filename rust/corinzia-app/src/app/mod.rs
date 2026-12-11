@@ -262,6 +262,10 @@ pub(crate) struct MixView {
     pub(crate) arrange_clips: Vec<arrange::ClipBlock>,
     pub(crate) arrange: arrange::Content,
     pub(crate) arrange_cache: canvas::Cache,
+    /// The lanes' drawing (see `arrange::Layers`) and the scroll it was
+    /// made at.
+    pub(crate) arrange_body: canvas::Cache,
+    pub(crate) arrange_anchor: std::cell::Cell<f32>,
     /// A hash of the lanes, clips and curves (see `sync`) and of what the
     /// cached arrange drawing was made from (see `App::arrange_view`): the
     /// cache is cleared only when the latter changes.
@@ -586,6 +590,8 @@ impl App {
                 arrange_clips: Vec::new(),
                 arrange: arrange::Content::default(),
                 arrange_cache: canvas::Cache::new(),
+                arrange_body: canvas::Cache::new(),
+                arrange_anchor: std::cell::Cell::new(0.0),
                 arrange_hash: 0,
                 arrange_drawn: std::cell::Cell::new(0),
                 arrange_ppq: 40.0,

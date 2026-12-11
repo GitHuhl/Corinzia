@@ -857,10 +857,12 @@ impl App {
             self.prefs.layout.lane_height = h.clamp(arrange::LANE_HEIGHTS.0, arrange::LANE_HEIGHTS.1);
             self.mix.arrange_scroll_y = arrange::clamp_scroll_y(rows * self.prefs.layout.lane_height, &self.mix.arrange, self.prefs.layout.lane_height);
             self.mix.arrange_cache.clear();
+            self.mix.arrange_body.clear();
         }
         arrange::ArrangeEvent::HeaderWidth(w) => {
             self.prefs.layout.header_width = w.clamp(arrange::HEADER_WIDTHS.0, arrange::HEADER_WIDTHS.1);
             self.mix.arrange_cache.clear();
+            self.mix.arrange_body.clear();
         }
         arrange::ArrangeEvent::LayoutDone => self.save_prefs(),
         arrange::ArrangeEvent::Mute(t) => self.mix(mix::MixMsg::Mute(t)),
