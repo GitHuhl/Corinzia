@@ -160,6 +160,12 @@ pub(crate) enum RoomMsg {
     Reverb(f64),
     Bright(f64),
     TreeWidth(f64),
+    AddMics(corinzia_model::MicSet),
+    RemoveMic(usize),
+    MicPattern(usize, f64),
+    /// Degrees (0 at the stage, positive towards the right wall).
+    MicAim(usize, f64),
+    MicHeight(usize, f64),
     /// A slider let go: the next change is a new undo step.
     Released,
     ResetSeats,

@@ -25,7 +25,7 @@ fn every_project_is_a_session_with_a_room_and_its_tree() {
     // microphone).
     let s = snap(&a);
     let (_, mics) = s.room.as_ref().expect("the room heard");
-    for (k, m) in mics.iter().enumerate() {
+    for (k, (m, _)) in mics.iter().enumerate() {
         assert_eq!(s.buses[*m as usize].id, room.mics[k]);
     }
     assert_eq!(s.nodes.iter().filter(|n| n.room.is_some()).count(), a.editor.project.tracks.iter().filter(|t| !t.audio).count());
@@ -272,4 +272,46 @@ fn players_moved_together_are_one_step_to_undo() {
     assert_eq!(a.editor.undo_label(), Some("Move players"));
     a.editor.undo();
     assert!(a.editor.project.room.as_ref().unwrap().seats.is_empty(), "one undo puts them all back");
+}
+
+/// Microphones beyond the tree: each set adds its mics on channels of their
+/// own (panned to their sides), heard in the plan; one dragged or aimed is
+/// one undo step; removing its channel removes it; saved and loaded.
+#[test]
+fn outriggers_a_hall_pair_arrays_and_spots_join_the_tree() {
+    use corinzia_model::MicSet;
+    let mut a = App::new(crate::demo::demo(3).unwrap().0, None, View::Page, String::new());
+    a.room(RoomMsg::AddMics(MicSet::Outriggers));
+    a.room(RoomMsg::AddMics(MicSet::HallPair));
+    a.room(RoomMsg::AddMics(MicSet::Blumlein));
+    a.room(RoomMsg::AddMics(MicSet::SectionSpots));
+    let room = a.editor.project.room.clone().unwrap();
+    assert!(room.extra.len() >= 7, "{}", room.extra.len());
+    let bus = |id| a.editor.project.buses.iter().find(|b| b.id == id).unwrap().clone();
+    assert_eq!((bus(room.extra[0].bus).name.as_str(), bus(room.extra[0].bus).pan), ("Outrigger L", -1.0));
+    assert!(room.extra[2].y > room.tree.1 + 2.0, "the hall pair behind the tree");
+    let s = snap(&a);
+    assert_eq!(s.room.as_ref().unwrap().1.len(), 3 + room.extra.len());
+    assert!(s.nodes.iter().filter_map(|n| n.room.as_ref()).all(|p| p.taps.iter().any(|t| t.mic == 3)), "every player heard in the outrigger");
+    // Moved, aimed: one step each.
+    a.room(RoomMsg::Plan(RoomEvent::Mic { k: 2, x: 3.0, y: 20.0 }));
+    a.room(RoomMsg::MicAim(2, 90.0));
+    a.room(RoomMsg::MicAim(2, 100.0));
+    a.room(RoomMsg::Released);
+    let m = &a.editor.project.room.as_ref().unwrap().extra[2];
+    assert_eq!((m.x, m.y, m.aim.to_degrees().round()), (3.0, 20.0, 100.0));
+    a.editor.undo();
+    assert_eq!(a.editor.project.room.as_ref().unwrap().extra[2].x, 3.0);
+    // Removed with its channel.
+    let gone = room.extra[0].bus;
+    a.room(RoomMsg::RemoveMic(0));
+    assert!(a.editor.project.buses.iter().all(|b| b.id != gone));
+    assert_eq!(a.editor.project.room.as_ref().unwrap().extra.len(), room.extra.len() - 1);
+    // Saved and loaded.
+    let dir = std::env::temp_dir().join(format!("corinzia-mics-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("mics.project");
+    corinzia_model::store::save(&a.editor.project, &path).unwrap();
+    let back = corinzia_model::store::load(&path).unwrap();
+    assert_eq!(back.room.unwrap().extra, a.editor.project.room.as_ref().unwrap().extra);
 }

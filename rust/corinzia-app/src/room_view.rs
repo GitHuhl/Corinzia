@@ -18,6 +18,8 @@ pub enum RoomEvent {
     Seat { track: Id, x: f64, y: f64 },
     Seats(Vec<(Id, f64, f64)>),
     Tree { x: f64, y: f64 },
+    /// One of the microphones beyond the tree (its index among them).
+    Mic { k: usize, x: f64, y: f64 },
 }
 
 /// A player on the plan: its track, short name, colour and seat (metres).
@@ -65,6 +67,8 @@ pub struct State {
 #[derive(Clone)]
 struct Drag {
     tree: bool,
+    /// One of the other microphones (its index), not players.
+    mic: Option<usize>,
     from: (f64, f64),
     to: (f64, f64),
 }
@@ -84,7 +88,7 @@ impl Plan<'_> {
     /// kept on the floor.
     fn at(&self, state: &State, pl: &Player) -> (f64, f64) {
         match &state.drag {
-            Some(d) if !d.tree && state.selected.contains(&pl.track) => {
+            Some(d) if !d.tree && d.mic.is_none() && state.selected.contains(&pl.track) => {
                 let (dx, dy) = (d.to.0 - d.from.0, d.to.1 - d.from.1);
                 ((pl.at.0 + dx).clamp(0.5, self.room.width - 0.5), (pl.at.1 + dy).clamp(0.5, self.room.depth - 0.5))
             }
@@ -100,6 +104,10 @@ impl Plan<'_> {
         let x = ((p.x - o.x) / k) as f64;
         let y = ((p.y - o.y) / k) as f64;
         (x.clamp(0.5, self.room.width - 0.5), y.clamp(0.5, self.room.depth - 0.5))
+    }
+    /// Which of the other microphones is under `p`.
+    fn hit_mic(&self, size: Size, p: Point) -> Option<usize> {
+        self.room.extra.iter().rposition(|m| self.to_screen(size, (m.x, m.y)).distance(p) < 10.0)
     }
     /// What is under `p`: a player (by track), or the tree (None).
     fn hit(&self, size: Size, p: Point) -> Option<Option<Id>> {
@@ -125,6 +133,10 @@ impl canvas::Program<RoomEvent> for Plan<'_> {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
                 let at = self.to_room(size, p);
+                if let Some(k) = self.hit_mic(size, p) {
+                    state.drag = Some(Drag { tree: false, mic: Some(k), from: at, to: at });
+                    return Some(canvas::Action::request_redraw().and_capture());
+                }
                 match self.hit(size, p) {
                     Some(Some(track)) => {
                         // Shift: in or out of the selection; else a player
@@ -138,9 +150,9 @@ impl canvas::Program<RoomEvent> for Plan<'_> {
                         } else if !state.selected.contains(&track) {
                             state.selected = vec![track];
                         }
-                        state.drag = Some(Drag { tree: false, from: at, to: at });
+                        state.drag = Some(Drag { tree: false, mic: None, from: at, to: at });
                     }
-                    Some(None) => state.drag = Some(Drag { tree: true, from: at, to: at }),
+                    Some(None) => state.drag = Some(Drag { tree: true, mic: None, from: at, to: at }),
                     // The empty floor: a box.
                     None => {
                         if !state.shift {
@@ -176,6 +188,11 @@ impl canvas::Program<RoomEvent> for Plan<'_> {
                 let d = state.drag.take()?;
                 if d.from == d.to {
                     return Some(canvas::Action::request_redraw().and_capture());
+                }
+                if let Some(k) = d.mic {
+                    let m = &self.room.extra[k];
+                    let (x, y) = ((m.x + d.to.0 - d.from.0).clamp(0.5, self.room.width - 0.5), (m.y + d.to.1 - d.from.1).clamp(0.5, self.room.depth - 0.5));
+                    return Some(canvas::Action::publish(RoomEvent::Mic { k, x, y }).and_capture());
                 }
                 if d.tree {
                     return Some(canvas::Action::publish(RoomEvent::Tree { x: d.to.0, y: d.to.1 }).and_capture());
@@ -275,6 +292,23 @@ impl canvas::Program<RoomEvent> for Plan<'_> {
             f.fill(&Path::circle(p, 7.0), pal.accent);
             label(&mut f, name.into(), p + off, pal.accent, 12.0, true);
         }
+        // The other microphones: a dot, a line where each points (a
+        // figure-8 both ways), its name.
+        for (k, m) in self.room.extra.iter().enumerate() {
+            let (x, y) = match &state.drag {
+                Some(d) if d.mic == Some(k) => ((m.x + d.to.0 - d.from.0).clamp(0.5, self.room.width - 0.5), (m.y + d.to.1 - d.from.1).clamp(0.5, self.room.depth - 0.5)),
+                _ => (m.x, m.y),
+            };
+            let p = self.to_screen(size, (x, y));
+            let dir = Vector::new(m.aim.sin() as f32, -(m.aim.cos() as f32)) * 16.0;
+            let ink = Stroke::default().with_width(2.0).with_color(pal.accent);
+            f.stroke(&Path::line(p, p + dir), ink);
+            if m.pattern < 0.15 {
+                f.stroke(&Path::line(p, p - dir), ink);
+            }
+            f.fill(&Path::circle(p, 5.0), if m.pattern > 0.85 { pal.accent } else { pal.text });
+            label(&mut f, m.name.clone(), Point::new(p.x, p.y + 8.0), pal.accent, 10.0, true);
+        }
         label(&mut f, format!("three-mic tree · {:.1} m wide", room.tree_width), Point::new(c.x, l.y + 12.0), pal.accent, 11.0, true);
         // The box being drawn.
         if let Some((a, b)) = state.band {
@@ -292,9 +326,9 @@ impl canvas::Program<RoomEvent> for Plan<'_> {
         if state.band.is_some() {
             return mouse::Interaction::Crosshair;
         }
-        match cursor.position_in(bounds).and_then(|p| self.hit(bounds.size(), p)) {
-            Some(_) => mouse::Interaction::Grab,
-            None => mouse::Interaction::default(),
+        match cursor.position_in(bounds).map(|p| (self.hit_mic(bounds.size(), p).is_some(), self.hit(bounds.size(), p).is_some())) {
+            Some((true, _) | (_, true)) => mouse::Interaction::Grab,
+            _ => mouse::Interaction::default(),
         }
     }
 }

@@ -474,6 +474,29 @@ impl App {
             ]
             .spacing(2)
         };
+        // Sets to add (each mic on a channel of its own), then each one's
+        // pattern, aim and height.
+        let mic_sets = corinzia_model::MicSet::ALL.chunks(2).fold(column![].spacing(4), |c, pair| {
+            c.push(pair.iter().fold(row![].spacing(4), |r, set| r.push(button(text(set.name()).size(12)).width(Length::Fill).padding([4, 8]).style(theme::flat(false)).on_press(Message::Room(RoomMsg::AddMics(*set))))))
+        });
+        let mic_list = room.extra.iter().enumerate().fold(column![].spacing(10), |c, (k, m)| {
+            let line = |label: String, range: std::ops::RangeInclusive<f64>, v: f64, step: f64, msg: fn(usize, f64) -> RoomMsg| {
+                column![
+                    row![text(label).size(11), panels::spacer()],
+                    iced::widget::slider(range, v, move |x| Message::Room(msg(k, x))).step(step).on_release(Message::Room(RoomMsg::Released)),
+                ]
+                .spacing(1)
+            };
+            c.push(
+                column![
+                    row![text(m.name.clone()).size(12), panels::spacer(), button(text("Remove").size(11)).padding([2, 6]).style(theme::flat(false)).on_press(Message::Room(RoomMsg::RemoveMic(k)))],
+                    line(format!("Pattern: {}", corinzia_model::Mic::pattern_name(m.pattern)), 0.0..=1.0, m.pattern, 0.05, RoomMsg::MicPattern),
+                    line(format!("Aim: {:.0}°", m.aim.to_degrees()), -180.0..=180.0, m.aim.to_degrees(), 1.0, RoomMsg::MicAim),
+                    line(format!("Height: {:.1} m", m.height), 0.5..=12.0, m.height, 0.1, RoomMsg::MicHeight),
+                ]
+                .spacing(3),
+            )
+        });
         let crit = corinzia_audio::room::critical_distance(room);
         let absorb = 1.0 - corinzia_audio::room::reflection(room).powi(2);
         let panel = column![
@@ -489,6 +512,9 @@ impl App {
             slider("Brightness of the walls", 0.0..=1.0, room.brightness, "", 0.05, RoomMsg::Bright),
             heading("THREE-MIC TREE"),
             slider("Left to right microphone", 0.5..=6.0, room.tree_width, "m", 0.1, RoomMsg::TreeWidth),
+            heading("MORE MICROPHONES"),
+            mic_sets,
+            mic_list,
             text(format!("Walls absorb {:.0}% (Sabine). Direct sound and reverberation are equal {crit:.1} m from a player (the critical distance).", absorb * 100.0)).size(11).style(theme::dim),
             text("Drag a player or the tree on the plan (the players are seated as an orchestra is, until moved). In the mixer, Tree L, C and R are the tree's microphones; each instrument's own channel is its direct microphone. Sound takes 2.9 ms a metre.").size(11).style(theme::dim),
             button(text("Seat everyone again").size(12)).padding([4, 10]).style(theme::flat(false)).on_press(Message::Room(RoomMsg::ResetSeats)),

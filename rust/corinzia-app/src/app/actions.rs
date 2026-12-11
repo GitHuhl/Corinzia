@@ -213,6 +213,22 @@ impl App {
             RoomMsg::Reverb(v) => ed.edit_room("Reverberation time", |r| r.reverb_time = v),
             RoomMsg::Bright(v) => ed.edit_room("Brightness", |r| r.brightness = v),
             RoomMsg::TreeWidth(v) => ed.edit_room("Tree width", |r| r.tree_width = v),
+            RoomMsg::AddMics(set) => {
+                ed.end_gesture();
+                ed.add_mics(set);
+            }
+            RoomMsg::RemoveMic(k) => {
+                ed.end_gesture();
+                ed.remove_mic(k);
+            }
+            RoomMsg::MicPattern(k, v) => ed.edit_mic(k, "Microphone pattern", |m| m.pattern = v),
+            RoomMsg::MicAim(k, v) => ed.edit_mic(k, "Aim microphone", |m| m.aim = v.to_radians()),
+            RoomMsg::MicHeight(k, v) => ed.edit_mic(k, "Microphone height", |m| m.height = v),
+            RoomMsg::Plan(crate::room_view::RoomEvent::Mic { k, x, y }) => {
+                ed.end_gesture();
+                ed.edit_mic(k, "Move microphone", |m| (m.x, m.y) = (x, y));
+                ed.end_gesture();
+            }
             RoomMsg::Released => ed.end_gesture(),
             RoomMsg::ResetSeats => {
                 ed.end_gesture();

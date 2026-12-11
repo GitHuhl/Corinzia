@@ -412,7 +412,7 @@ fn frame<'a>(body: iced::widget::Column<'a, MixMsg>, selected: bool) -> Element<
 /// Whether bus `b` is one of the room's microphones (what reaches it is
 /// the room, not a track's output or send).
 fn is_mic(p: &Project, b: Id) -> bool {
-    p.room.as_ref().is_some_and(|r| r.mics.contains(&b))
+    p.room.as_ref().is_some_and(|r| r.mics.contains(&b) || r.extra.iter().any(|m| m.bus == b))
 }
 
 fn strip<'a>(p: &'a Project, play: &'a Playback, t: &'a corinzia_model::Track, selected: bool, fx: Option<Id>, shown: Option<corinzia_model::AutoTarget>) -> Element<'a, MixMsg> {

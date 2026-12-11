@@ -1225,8 +1225,100 @@ pub struct Room {
     /// The buses the left, centre and right microphones are heard on (the
     /// ensemble's sound comes out of them; see `Editor::set_room`).
     pub mics: [Id; 3],
+    /// The microphones beyond the tree: outriggers, a hall pair, other
+    /// main arrays, spots (each on a bus of its own).
+    pub extra: Vec<Mic>,
     /// Where the players sit; a track without a seat is placed by default.
     pub seats: Vec<Seat>,
+}
+
+/// A microphone beyond the tree: where it stands (metres, as seats) and
+/// how high, where it points on the plan (`aim`, radians: 0 at the stage,
+/// positive towards the right wall, π at the hall), its pickup pattern
+/// (`pattern`: the first-order p in p + (1 − p)·cos θ: 1 omni, 0.5
+/// cardioid, 0.25 hypercardioid, 0 figure-8), and its channel (bus).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mic {
+    pub name: String,
+    pub x: f64,
+    pub y: f64,
+    pub height: f64,
+    pub aim: f64,
+    pub pattern: f64,
+    pub bus: Id,
+}
+
+/// Sets of microphones beyond the tree that can be added to a room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MicSet {
+    /// Two omnis wide at the stage's edges, level with the tree.
+    Outriggers,
+    /// Two cardioids far back in the hall, facing away from the stage.
+    HallPair,
+    /// Two cardioids 17 cm apart, 110° between them (at the tree).
+    Ortf,
+    /// Two coincident cardioids, 90° between them.
+    Xy,
+    /// Two coincident figure-8s, 90° between them.
+    Blumlein,
+    /// A cardioid forward and a figure-8 sideways, decoded to left and
+    /// right (as a coincident pair of wide hypercardioid-like mics).
+    MidSide,
+    /// Two omnis 60 cm apart (A-B).
+    SpacedPair,
+    /// A cardioid over each section of players, pointing at it.
+    SectionSpots,
+}
+
+impl MicSet {
+    pub const ALL: [MicSet; 8] = [MicSet::Outriggers, MicSet::HallPair, MicSet::Ortf, MicSet::Xy, MicSet::Blumlein, MicSet::MidSide, MicSet::SpacedPair, MicSet::SectionSpots];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            MicSet::Outriggers => "Outriggers",
+            MicSet::HallPair => "Hall pair",
+            MicSet::Ortf => "ORTF pair",
+            MicSet::Xy => "XY pair",
+            MicSet::Blumlein => "Blumlein pair",
+            MicSet::MidSide => "Mid-side pair",
+            MicSet::SpacedPair => "Spaced pair (A-B)",
+            MicSet::SectionSpots => "Section spots",
+        }
+    }
+}
+
+impl Mic {
+    pub const OMNI: f64 = 1.0;
+    pub const CARDIOID: f64 = 0.5;
+    pub const FIGURE_8: f64 = 0.0;
+
+    /// The pattern's name.
+    pub fn pattern_name(p: f64) -> &'static str {
+        match p {
+            p if p > 0.85 => "omni",
+            p if p > 0.6 => "wide cardioid",
+            p if p > 0.4 => "cardioid",
+            p if p > 0.3 => "supercardioid",
+            p if p > 0.1 => "hypercardioid",
+            _ => "figure-8",
+        }
+    }
+
+    /// Its sensitivity to sound arriving from `dir` (any length; x across,
+    /// y into the hall, z up): negative behind a figure-8's null.
+    pub fn response(&self, dir: (f64, f64, f64)) -> f64 {
+        let (x, y, z) = dir;
+        let n = (x * x + y * y + z * z).sqrt().max(1e-9);
+        let cos = (x * self.aim.sin() - y * self.aim.cos()) / n;
+        self.pattern + (1.0 - self.pattern) * cos
+    }
+
+    /// The share of a diffuse field's energy it picks up (its random
+    /// energy efficiency): 1 for an omni, ⅓ for a cardioid or figure-8.
+    pub fn diffuse(&self) -> f64 {
+        let p = self.pattern;
+        p * p + (1.0 - p) * (1.0 - p) / 3.0
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1254,7 +1346,65 @@ impl Room {
     /// the tree over the podium in front of it.
     pub fn of_kind(k: usize) -> Room {
         let (_, width, depth, height, reverb_time, brightness) = Room::KINDS[k.min(Room::KINDS.len() - 1)];
-        Room { on: true, width, depth, height, reverb_time, brightness, tree: (width / 2.0, (depth * 0.4).min(16.0)), tree_width: 2.0, mics: [0; 3], seats: vec![] }
+        Room { on: true, width, depth, height, reverb_time, brightness, tree: (width / 2.0, (depth * 0.4).min(16.0)), tree_width: 2.0, mics: [0; 3], extra: vec![], seats: vec![] }
+    }
+
+    /// The microphones of `set` for this room (their buses still to be
+    /// made), each with the pan its channel starts with.
+    pub fn mic_set(&self, project: &Project, set: MicSet) -> Vec<(Mic, f64)> {
+        let (tx, ty) = self.tree;
+        let mic = |name: String, x: f64, y: f64, height: f64, aim_deg: f64, pattern: f64| Mic { name, x: x.clamp(0.5, self.width - 0.5), y: y.clamp(0.5, self.depth - 0.5), height, aim: aim_deg.to_radians(), pattern, bus: 0 };
+        let pair = |name: &str, half: f64, dy: f64, height: f64, angle: f64, pattern: f64| {
+            vec![(mic(format!("{name} L"), tx - half, ty + dy, height, -angle, pattern), -1.0), (mic(format!("{name} R"), tx + half, ty + dy, height, angle, pattern), 1.0)]
+        };
+        match set {
+            // Wide of the tree, out towards the stage's edges.
+            MicSet::Outriggers => pair("Outrigger", (self.width * 0.22).clamp(2.5, 7.0), -1.0, 3.5, 0.0, Mic::OMNI),
+            // Halfway from the tree to the back wall, facing away.
+            MicSet::HallPair => {
+                let dy = ((self.depth - ty) * 0.6).max(2.0);
+                let mut p = pair("Hall", (self.width * 0.15).clamp(1.5, 5.0), dy, 4.5, 180.0, Mic::CARDIOID);
+                // (Facing the back wall: its left is the hall's left still.)
+                for (m, _) in &mut p {
+                    m.aim = if m.x < tx { (-170f64).to_radians() } else { 170f64.to_radians() };
+                }
+                p
+            }
+            MicSet::Ortf => pair("ORTF", 0.085, 0.0, 3.4, 55.0, Mic::CARDIOID),
+            MicSet::Xy => pair("XY", 0.0, 0.0, 3.4, 45.0, Mic::CARDIOID),
+            MicSet::Blumlein => pair("Blumlein", 0.0, 0.0, 3.4, 45.0, Mic::FIGURE_8),
+            // M (cardioid, ½ + ½cos θ) ± S (figure-8 sideways, sin θ) is a
+            // first-order mic: ½ + 1.118·cos(θ ∓ 63.4°), here normalised.
+            MicSet::MidSide => pair("M-S", 0.0, 0.0, 3.4, 63.43, 0.5 / (0.5 + 1.25f64.sqrt())),
+            MicSet::SpacedPair => pair("A-B", 0.3, 0.0, 3.4, 0.0, Mic::OMNI),
+            MicSet::SectionSpots => {
+                let tracks: Vec<&Track> = project.tracks.iter().filter(|t| !t.audio).collect();
+                let kind_of = |t: &Track| project.instruments.iter().find(|i| i.track == Some(t.id)).and_then(|i| i.kind).map(|k| k.id).unwrap_or("");
+                let seats = self.seats_in(project);
+                // The sections: tracks sharing a place on the chart.
+                type Section = (Place, String, Vec<(f64, f64)>);
+                let mut groups: Vec<Section> = vec![];
+                for t in &tracks {
+                    let place = section_place(kind_of(t), &t.name);
+                    let Some((_, at)) = seats.iter().find(|(id, _)| *id == t.id) else { continue };
+                    match groups.iter_mut().find(|g| g.0 == place) {
+                        Some(g) => g.2.push(*at),
+                        None => groups.push((place, t.name.clone(), vec![*at])),
+                    }
+                }
+                groups
+                    .into_iter()
+                    .map(|(_, name, at)| {
+                        let n = at.len() as f64;
+                        let (x, y) = (at.iter().map(|a| a.0).sum::<f64>() / n, at.iter().map(|a| a.1).sum::<f64>() / n);
+                        // 1.5 m out from the section, towards the hall,
+                        // pointing back at it.
+                        let pan = ((x - tx) / (self.width / 2.0)).clamp(-1.0, 1.0);
+                        (mic(format!("{name} spot"), x, y + 1.5, 2.6, 0.0, Mic::CARDIOID), pan)
+                    })
+                    .collect()
+            }
+        }
     }
 
     /// Where every instrument track's player sits: their own seat (dragged

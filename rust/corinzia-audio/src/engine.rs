@@ -472,9 +472,11 @@ pub struct Engine {
     /// waiting for their moment on it (in order).
     clock: u64,
     live: Vec<LiveNote>,
-    /// The room: what its three microphones hear this block, what feeds its
+    /// The room: what its microphones hear this block, what feeds its
     /// reverberation, and the reverberation.
-    mics: [Vec<f32>; 3],
+    mics: Vec<Vec<f32>>,
+    /// How each microphone hears the reverberation (made before playback, kept).
+    mix: Vec<[f32; 8]>,
     room_in: Vec<f32>,
     reverb: Box<crate::room::Reverb>,
     /// The tree's level: 1 while playing; stopped, it fades out (50 ms)
@@ -539,7 +541,8 @@ pub fn with_workers(sample_rate: f64, max_frames: u32, workers: Workers) -> (Eng
         fx_auto: FxAuto { effects: Vec::with_capacity(MAX_NODES * 4), queue: Vec::with_capacity(EVENTS_PER_NODE) },
         clock: 0,
         live: Vec::with_capacity(MAX_LIVE),
-        mics: std::array::from_fn(|_| vec![0.0; max_frames as usize]),
+        mics: (0..crate::room::MAX_MICS).map(|_| vec![0.0; max_frames as usize]).collect(),
+        mix: Vec::with_capacity(crate::room::MAX_MICS),
         room_in: vec![0.0; max_frames as usize],
         reverb: Box::default(),
         room_level: 1.0,
@@ -1225,11 +1228,14 @@ impl Engine {
         // (both sides: the bus's pan places it).
         if let Some((space, mics)) = &snap.room {
             self.reverb.set(*space, self.sample_rate);
-            self.reverb.process(&self.room_in[..frames], &mut self.mics);
+            self.mix.clear();
+            self.mix.extend(mics.iter().map(|m| m.1));
+            let n = mics.len().min(self.mics.len());
+            self.reverb.process(&self.room_in[..frames], &self.mix[..n], &mut self.mics[..n]);
             let from = self.room_level;
             let to = if self.playing || self.counting.is_some() { 1.0 } else { (from - frames as f32 / (0.05 * self.sample_rate as f32)).max(0.0) };
             self.room_level = to;
-            for (k, &bus) in mics.iter().enumerate() {
+            for (k, &(bus, _)) in mics.iter().enumerate().take(n) {
                 if (bus as usize) < nb {
                     let bs = &mut self.buses[bus as usize];
                     mix_into(&mut bs.left[..frames], &self.mics[k][..frames], from, to);
