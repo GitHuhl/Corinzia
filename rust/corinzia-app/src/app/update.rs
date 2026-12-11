@@ -235,12 +235,10 @@ impl App {
                 if self.editor.chant.is_some() && self.playback.is_playing() {
                     self.follow_chant();
                 }
-                if self.playback.is_playing() {
-                    match self.tab {
-                        Tab::Score if self.editor.chant.is_none() => self.follow_playhead(),
-                        Tab::Mix => self.follow_arrange(),
-                        _ => {}
-                    }
+                // The score view stays put while playing: following the
+                // playhead proved more annoying than useful.
+                if self.playback.is_playing() && self.tab == Tab::Mix {
+                    self.follow_arrange();
                 }
                 self.bounce_step();
                 if let Some(t) = self.autosave() {
