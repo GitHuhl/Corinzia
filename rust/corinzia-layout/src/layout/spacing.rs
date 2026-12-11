@@ -47,6 +47,9 @@ pub(super) const COLUMN_PADDING: f32 = 0.1;
 /// PaperColumn's `skyline-vertical-padding`.
 pub(super) const SKYLINE_VERTICAL_PADDING: f32 = 0.08;
 /// `merge_springs` keeps a spring this much over its least distance.
+/// A spring into a grace column is scaled by 0.8 (`Spacing_spanner`).
+pub(super) const GRACE_SPRING_SCALE: f32 = 0.8;
+
 pub(super) const MERGED_SPRING_GAP: f32 = 0.3;
 /// Before a barline an up-stem gains, and a down-stem loses, this much per
 /// `STEM_LENGTH` inside the staff, unless it has a flag (NoteSpacing's
@@ -112,8 +115,9 @@ impl<'a> Engraver<'a> {
     pub(super) fn column_boxes(&self, col: &[&Note]) -> Vec<ColBox> {
         let d = self.font.defaults;
         let mut out = Vec::new();
-        let mut push = |part: usize, x0: f32, x1: f32, y0: f32, y1: f32, extra: (f32, f32)| out.push(ColBox { part, x0: x0 + extra.0, x1: x1 + extra.1, y0, y1 });
+        let mut push = |part: usize, x0: f32, x1: f32, y0: f32, y1: f32, extra: (f32, f32)| out.push(ColBox { part, x0: x0 + extra.0, x1: x1 + extra.1, y0, y1, grace: false });
         const DEFAULT: (f32, f32) = (-DEFAULT_EXTRA_SPACING, DEFAULT_EXTRA_SPACING);
+        let mut graces = Vec::new();
         for n in col {
             let part = n.part;
             let poly = self.notes.iter().any(|o| o.part == n.part && o.measure == n.measure && o.voice != n.voice && !o.whole_bar);
@@ -172,9 +176,10 @@ impl<'a> Engraver<'a> {
             if !n.graces.is_empty() {
                 let w = GRACE_TO_MAIN - GRACE_GAP + self.grace_widths(n).iter().sum::<f32>();
                 let acc = n.heads.iter().filter(|h| h.accidental.is_some()).map(|h| -h.acc_x).fold(0.0f32, f32::max);
-                push(part, n.col_shift - acc - w, n.col_shift - acc, -2.5, 2.5, DEFAULT);
+                graces.push(ColBox { part, x0: n.col_shift - acc - w - DEFAULT_EXTRA_SPACING, x1: n.col_shift - acc + DEFAULT_EXTRA_SPACING, y0: -2.5, y1: 2.5, grace: true });
             }
         }
+        out.extend(graces);
         out
     }
 
@@ -208,46 +213,6 @@ impl<'a> Engraver<'a> {
             return (left + 1.2, right);
         }
         (left, right)
-    }
-
-    /// The spring from a barline to the first column after it, ported
-    /// from LilyPond's `Staff_spacing::get_spacing` (lily/staff-spacing.cc)
-    /// with the BarLine's `next-note` space (`semi-fixed-space` 0.9) and
-    /// `merge_springs` (lily/spring.cc): (ideal distance from the
-    /// barline's x to the column's heads, stretchability, compressibility).
-    /// `right` is the barline's right extent, `boxes` the column's
-    /// outline (`column_boxes`), and `fills` whether a lone note fills
-    /// the bar (`full-measure-extra-space`).
-    pub(super) fn bar_spring(&self, right: f32, boxes: &[ColBox], here: &[&Note], fills: bool) -> (f32, f32, f32) {
-        // The least distance (`Paper_column::minimum_distance`, no
-        // padding): the column's outline against the barline's right
-        // edge, widened by its `extra-spacing-width` (0.1).
-        let min_dist = right + BAR_EXTRA_SPACING + boxes.iter().map(|b| -b.x0).fold(0.0f32, f32::max);
-        let stems = self.stems(here);
-        let staves = self.score.parts.iter().enumerate().filter(|(_, p)| !p.audio).map(|(pi, _)| pi).collect::<Vec<_>>();
-        let n = staves.len().max(1) as f32;
-        let (mut ideal_sum, mut compress_sum) = (0.0f32, 0.0f32);
-        for pi in staves.iter().copied().chain((staves.is_empty()).then_some(0)) {
-            // `semi-fixed-space`: half of it fixed, half stretchable.
-            let mut fixed = right + NEXT_NOTE_SPACE / 2.0;
-            let mut ideal = fixed + NEXT_NOTE_SPACE / 2.0;
-            if fills {
-                ideal += FULL_MEASURE_EXTRA_SPACE;
-            }
-            // `optical_correction`: a down-stem beside the barline.
-            let optical = stems.iter().filter(|s| s.part == pi && !s.up).map(|s| (s.in_staff() / 7.0).min(1.0) * STAFF_STEM_SPACING_CORRECTION).fold(0.0f32, f32::max);
-            fixed += optical;
-            ideal += optical;
-            // "ensure that the fixed distance will leave a gap of at least
-            // 0.3 ss"
-            fixed += (0.3 + min_dist - fixed).max(0.0);
-            let ideal = ideal.max(fixed);
-            ideal_sum += ideal;
-            compress_sum += if ideal > fixed { 1.0 / (ideal - fixed) } else { f32::INFINITY };
-        }
-        let ideal = (ideal_sum / n).max(min_dist + 0.3);
-        let compress = if compress_sum.is_finite() && compress_sum > 0.0 { 1.0 / (compress_sum / n) } else { 0.0 };
-        (ideal, NEXT_NOTE_SPACE / 2.0, compress)
     }
 
     /// How far the barline closing bar `mi` reaches left and right of its
@@ -347,9 +312,6 @@ impl<'a> Engraver<'a> {
 
     pub(super) fn space(&mut self) {
         let mut x = self.left;
-        // System start: clef, key, time.
-        let clef_w = self.score.parts.iter().map(|p| self.width(clef_glyph(&p.clef).0)).fold(0.0f32, f32::max);
-        x += 0.8 + clef_w + 0.8;
         let nms = self.ms.len();
         // Right edge of the last syllable per (part, verse), and whether it is hyphenated.
         // Per staff and verse: the right edge of the last syllable, whether a
@@ -377,33 +339,10 @@ impl<'a> Engraver<'a> {
             let m = self.ms[mi].clone();
             let bar_stretch = stretch;
             let bar_squeeze = squeeze;
-            // Key and time shown at this barline.
-            if let Some(k) = m.key {
-                // The widest staff's signature (transposing staves differ).
-                let prev_at = if mi == 0 { Frac::ZERO } else { self.ms[mi - 1].start };
-                let prev_global = if mi == 0 { 0 } else { key_at(self.score, prev_at) };
-                let count = (0..self.score.parts.len().max(1))
-                    .map(|pi| {
-                        let (now, prev) = (part_key(self.score, pi, k.fifths, m.start), part_key(self.score, pi, prev_global, prev_at));
-                        now.unsigned_abs().max(if mi > 0 { prev.unsigned_abs() } else { 0 })
-                    })
-                    .max()
-                    .unwrap_or(0);
-                if count > 0 || mi == 0 {
-                    x += count as f32 * 1.1 + if count > 0 { 0.8 } else { 0.0 };
-                }
-            }
-            if m.show_time {
-                x += self.time_width(&m) + 1.0;
-            }
-            // From the barline's right edge: a signature after it, or else
-            // the first note.
-            let signatures = (m.key.is_some() || m.show_time) && mi > 0;
-            let bar_right = if mi == 0 { self.opening_repeat_extent().unwrap_or(BAR_HALF_WIDTH) } else { self.bar_extent(mi - 1).1 };
-            if signatures {
-                x += (bar_right - BAR_HALF_WIDTH).max(0.0);
-            }
-            let bar_right = if signatures { BAR_HALF_WIDTH } else { bar_right };
+            // The clef, key and time here, placed by LilyPond's break
+            // alignment; the bar's music is measured from them.
+            let pre = self.prefatory(mi, x);
+            x = pre.x0;
             self.ms[mi].x0 = x;
             let end = m.start + m.len;
             let mut cols: Vec<Frac> = self.notes.iter().filter(|n| n.measure == mi).map(|n| n.start).collect();
@@ -460,14 +399,31 @@ impl<'a> Engraver<'a> {
                 // LilyPond): its width and padding before the staff's music.
                 for c in self.clef_changes.iter().filter(|c| c.1 == t) {
                     let x = boxes.iter().filter(|b| b.part == c.0).map(|b| b.x0).fold(-DEFAULT_EXTRA_SPACING, f32::min);
-                    boxes.push(ColBox { part: c.0, x0: x - self.clef_change_width() - 0.5, x1: x, y0: -2.5, y1: 2.5 });
+                    boxes.push(ColBox { part: c.0, x0: x - self.clef_change_width() - 0.5, x1: x, y0: -2.5, y1: 2.5, grace: false });
                 }
                 if j == 0 {
                     // From the barline: LilyPond's StaffSpacing
                     // (`Staff_spacing::get_spacing`), one spring per staff
                     // from the barline's right edge, merged as
                     // `merge_springs` merges them.
-                    let (spring, k, c) = self.bar_spring(bar_right, &boxes, &here, cols.len() == 1 && !here.is_empty() && here.iter().any(|n| n.dur + n.dur > m.len));
+                    let fills = cols.len() == 1 && !here.is_empty() && here.iter().any(|n| n.dur + n.dur > m.len);
+                    let main: Vec<ColBox> = boxes.iter().filter(|b| !b.grace).copied().collect();
+                    let (mut spring, mut k, mut c, _) = self.prefatory_spring(&pre.last, mi > 0, &main, &here, fills);
+                    // Grace notes first: the spring is to their column,
+                    // the heads that far after them.
+                    let graces = boxes.iter().filter(|b| b.grace).map(|b| b.x0 + DEFAULT_EXTRA_SPACING).fold(f32::INFINITY, f32::min);
+                    if graces.is_finite() {
+                        let own: Vec<ColBox> = boxes.iter().filter(|b| b.grace).map(|b| ColBox { x0: -DEFAULT_EXTRA_SPACING, x1: b.x1 - graces, ..*b }).collect();
+                        // "Correct for grace notes. Ugh. The 0.8 is
+                        // arbitrary" (`Spacing_spanner`; `Spring::operator*=`
+                        // keeps the least distance).
+                        let (g, gk, _, least) = self.prefatory_spring(&pre.last, mi > 0, &own, &[], false);
+                        let from = pre.x0 - pre.col;
+                        let g = ((g + from) * GRACE_SPRING_SCALE - from).max(least);
+                        if g - graces > spring {
+                            (spring, k, c) = (g - graces, gk * GRACE_SPRING_SCALE, g - least);
+                        }
+                    }
                     cx += spring;
                     if mi > 0 {
                         stretch += k;
@@ -549,7 +505,7 @@ impl<'a> Engraver<'a> {
                 .zip(&xs)
                 .map(|(o, &xk)| {
                     let parts = o.iter().map(|b| b.part).collect::<std::collections::BTreeSet<_>>();
-                    let bar: Vec<ColBox> = parts.into_iter().map(|part| ColBox { part, x0: -BAR_EXTRA_SPACING, x1: 0.0, y0: -2.0, y1: 2.0 }).collect();
+                    let bar: Vec<ColBox> = parts.into_iter().map(|part| ColBox { part, x0: -BAR_EXTRA_SPACING, x1: 0.0, y0: -2.0, y1: 2.0, grace: false }).collect();
                     xk + Self::box_distance(o, &bar, COLUMN_PADDING, 0.0)
                 })
                 .fold(f32::MIN, f32::max);

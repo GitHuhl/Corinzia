@@ -14,6 +14,7 @@
 
 mod music;
 mod spacing;
+mod prefatory;
 mod staff;
 mod notes;
 mod beams;
@@ -149,6 +150,9 @@ struct ColBox {
     x1: f32,
     y0: f32,
     y1: f32,
+    /// Grace notes before the column's heads (a column of their own in
+    /// LilyPond).
+    grace: bool,
 }
 
 /// A stem for the optical spacing corrections; y in spaces up from the

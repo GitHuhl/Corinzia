@@ -83,6 +83,7 @@ impl<'a> Engraver<'a> {
             if !audio {
                 let clef = self.clef_at(pi, self.range.0);
                 let (g, dy) = clef_glyph(&clef);
+                // (LeftEdge to clef: 0.8, as `prefatory` places it.)
                 self.push(Item::glyph(g, self.left + 0.8, top + dy, 0));
             }
             // A grand staff is named once, between its staves, left of its brace.
@@ -128,26 +129,13 @@ impl<'a> Engraver<'a> {
         }
     }
 
-    /// A key signature on a staff from `x` (naturals first, cancelling the
-    /// previous key where it has fewer or other accidentals); where it ends.
-    fn draw_key(&mut self, pi: usize, x: f32, fifths: i32, prev: Option<i32>, clef: &str) -> f32 {
-        let mut kx = x;
-        if let Some(prev) = prev.filter(|&p| p != 0 && (fifths == 0 || fifths.signum() != p.signum())) {
-            for (pos, _) in key_positions(prev, clef) {
-                let y = self.y(pi, pos);
-                self.push(Item::glyph(Glyph::Natural, kx, y, 0));
-                kx += 1.0;
-            }
-        }
-        for (pos, g) in key_positions(fifths, clef) {
+    /// A key signature's (or its cancellation's) glyphs on a staff from
+    /// `x`, as `key_row` set them.
+    fn draw_key_row(&mut self, pi: usize, x: f32, row: &[(f32, i32, Glyph)]) {
+        for &(dx, pos, g) in row {
             let y = self.y(pi, pos);
-            self.push(Item::glyph(g, kx, y, 0));
-            kx += self.width(g) + 0.1;
+            self.push(Item::glyph(g, x + dx, y, 0));
         }
-        if fifths != 0 {
-            kx += 0.7;
-        }
-        kx
     }
 
     /// A time signature on a staff from `x` (its marks carry its meter's
@@ -174,86 +162,55 @@ impl<'a> Engraver<'a> {
 
     /// The width a courtesy signature takes after the last barline.
     pub(super) fn courtesy_width(&self) -> f32 {
-        let Some(c) = &self.courtesy else { return 0.0 };
-        let Some(last) = self.ms.last() else { return 0.0 };
-        let mut w = 1.0;
-        if let Some(k) = c.key {
-            let count = (0..self.score.parts.len().max(1))
-                .map(|pi| part_key(self.score, pi, k.fifths, c.start).unsigned_abs().max(part_key(self.score, pi, key_at(self.score, last.start), last.start).unsigned_abs()))
-                .max()
-                .unwrap_or(0);
-            if count > 0 {
-                w += count as f32 * 1.1 + 0.8;
-            }
-        }
-        if c.show_time {
-            w += self.time_width(c) + 0.5;
-        }
-        w
+        self.courtesy.as_ref().map_or(0.0, |c| self.courtesy_layout(c).3)
     }
 
     /// The next system's new key or time, after this one's last barline
     /// (a courtesy signature: the players see it coming).
     pub(super) fn draw_courtesy(&mut self) {
         let (Some(c), Some(last)) = (self.courtesy.clone(), self.ms.last().cloned()) else { return };
-        for pi in 0..self.score.parts.len() {
+        let (cancel_x, key_x, time_x, _) = self.courtesy_layout(&c);
+        let keys = self.courtesy_keys(&c);
+        for (pi, k) in keys.iter().enumerate() {
             if self.score.parts[pi].audio {
                 continue;
             }
-            let mut x = last.x1 + 1.0;
-            let clef = self.clef_at(pi, c.start);
-            if let Some(k) = c.key.filter(|_| clef != "percussion" && !self.score.parts[pi].unpitched()) {
-                let now = part_key(self.score, pi, k.fifths, c.start);
-                let prev = part_key(self.score, pi, key_at(self.score, last.start), last.start);
-                if now != prev {
-                    x = self.draw_key(pi, x, now, Some(prev), &clef);
-                }
+            if let Some(k) = k {
+                self.draw_key_row(pi, last.x1 + cancel_x, &k.cancel.0);
+                self.draw_key_row(pi, last.x1 + key_x, &k.key.0);
             }
             if c.show_time {
-                self.draw_time(pi, x, &c);
+                self.draw_time(pi, last.x1 + time_x, &c);
             }
         }
     }
 
     pub(super) fn draw_measure_furniture(&mut self) {
         let d = self.font.defaults;
-        let clef_w = self.score.parts.iter().map(|p| self.width(clef_glyph(&p.clef).0)).fold(0.0f32, f32::max);
         for mi in 0..self.ms.len() {
             let m = self.ms[mi].clone();
-            // A signature after a barline starts past its right edge.
-            let mut x = if mi == 0 { self.left + 0.8 + clef_w + 0.8 } else { self.ms[mi - 1].x1 + 1.0 + (self.bar_extent(mi - 1).1 - BAR_HALF_WIDTH).max(0.0) };
-            // Keys first; the time signatures then share one column, after
-            // the widest key (as LilyPond aligns them: a staff with no key,
-            // or a transposing staff's shorter one, waits for the others).
-            let mut time_x = x;
-            for pi in 0..self.score.parts.len() {
-                // An audio staff: no key or time signature.
-                if self.score.parts[pi].audio {
-                    continue;
+            // Cancellation, key and time where the break alignment put them
+            // (all staves' alike in one column).
+            let bar_x = if mi == 0 { self.left } else { self.ms[mi - 1].x1 };
+            let pre = self.prefatory(mi, bar_x);
+            let keys = self.bar_keys(mi);
+            for (pi, k) in keys.iter().enumerate() {
+                if let Some(k) = k {
+                    self.draw_key_row(pi, pre.cancel, &k.cancel.0);
+                    self.draw_key_row(pi, pre.key, &k.key.0);
                 }
-                let mut kx = x;
-                let clef = self.clef_at(pi, m.start);
-                if let Some(k) = m.key.filter(|_| clef != "percussion" && !self.score.parts[pi].unpitched()) {
-                    let now = part_key(self.score, pi, k.fifths, m.start);
-                    let prev = (mi > 0).then(|| {
-                        let prev_at = self.ms[mi - 1].start;
-                        part_key(self.score, pi, key_at(self.score, prev_at), prev_at)
-                    });
-                    kx = self.draw_key(pi, kx, now, prev, &clef);
-                }
-                time_x = time_x.max(kx);
             }
             for pi in 0..self.score.parts.len() {
                 if self.score.parts[pi].audio {
                     continue;
                 }
-                let kx = time_x;
                 let id = m.meter.map_or(0, ids::meter);
                 if m.show_time {
-                    self.draw_time(pi, kx, &m);
+                    self.draw_time(pi, pre.time, &m);
                 } else if m.hidden_time && !self.score.parts[..pi].iter().any(|p| !p.audio) {
                     // A hidden signature: a small sign above the top staff,
                     // on screen only (it takes no room and is not printed).
+                    let kx = if pre.signatures || mi == 0 { pre.end + 0.5 } else { bar_x + 1.0 };
                     let top = self.top(pi);
                     let scale = 0.5;
                     let dw = self.width(Glyph::TimeSigDigit(4)) * scale;
@@ -266,8 +223,6 @@ impl<'a> Engraver<'a> {
                     }
                 }
             }
-            x = m.x0;
-            let _ = x;
             // Closing barline (all staves): kind from the score.
             let end = m.start + m.len;
             let kind = self.score.barlines.iter().find(|b| b.at == end).map(|b| b.kind);
