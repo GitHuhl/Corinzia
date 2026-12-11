@@ -290,6 +290,29 @@ impl<'a> Engraver<'a> {
         p
     }
 
+    /// Where a rehearsal mark opening the line starts: LilyPond aligns
+    /// its left edge with the key signature's right edge (the clef's,
+    /// without a key).
+    pub(super) fn line_start_mark_x(&self) -> f32 {
+        let Some(m) = self.ms.first() else { return self.left };
+        let p = self.prefatory_at(0, self.left, true);
+        let n = self.score.parts.len();
+        let key = (0..n)
+            .filter_map(|pi| {
+                let clef = self.clef_at(pi, m.start);
+                let now = part_key(self.score, pi, key_at(self.score, m.start), m.start);
+                self.key_rows(pi, now, None, &clef).map(|k| k.key.1).filter(|&w| w > 0.0)
+            })
+            .fold(None, |a: Option<f32>, w| Some(a.map_or(w, |a| a.max(w))));
+        match key {
+            Some(w) => p.key + w,
+            None => {
+                let clef = (0..n).filter(|&pi| !self.score.parts[pi].audio).map(|pi| self.width(clef_glyph(&self.clef_at(pi, m.start)).0)).fold(0.0f32, f32::max);
+                p.clef + clef
+            }
+        }
+    }
+
     /// The courtesy signatures after bar `mi`'s barline (the system's
     /// last): where their groups
     /// go (cancellation, key, time) and how far they reach with the room

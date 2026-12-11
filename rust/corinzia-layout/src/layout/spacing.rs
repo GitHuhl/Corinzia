@@ -222,7 +222,7 @@ impl<'a> Engraver<'a> {
         let dots = d.repeat_barline_dot_separation + self.width(Glyph::RepeatDot);
         let thin = d.thin_barline_thickness / 2.0;
         let left = match (kind, m.last) {
-            (Some(BarKind::Final), _) | (None, true) => d.thick_barline_thickness + d.barline_separation + thin,
+            (Some(BarKind::Final), _) | (None, true) => d.thick_barline_thickness + d.barline_separation + 2.0 * thin,
             (Some(BarKind::RepeatEnd | BarKind::RepeatBoth), _) => d.thick_barline_thickness + d.barline_separation + dots,
             (Some(BarKind::Double), _) if on_line => d.barline_separation + thin,
             (Some(BarKind::Double), _) => d.barline_separation + 2.0 * thin,

@@ -9,7 +9,7 @@ mod common;
 
 use corinzia_export::lilypond::{score as ly, Options};
 use corinzia_import::{lilypond_str, musicxml_str};
-use corinzia_score::score::{span, Score};
+use corinzia_score::score::{span, BarKind, Score};
 use corinzia_score::Frac;
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -86,7 +86,9 @@ fn differences(a: &Score, b: &Score) -> Vec<String> {
     if !a.tempo.is_empty() {
         same!("tempi", a.tempo.iter().map(|t| (frac(t.at), t.bpm.round() as i64, t.text.clone())).collect::<Vec<_>>(), b.tempo.iter().map(|t| (frac(t.at), t.bpm.round() as i64, t.text.clone())).collect::<Vec<_>>());
     }
-    same!("barlines", a.barlines.iter().map(|x| (frac(x.at), format!("{:?}", x.kind))).collect::<Vec<_>>(), b.barlines.iter().map(|x| (frac(x.at), format!("{:?}", x.kind))).collect::<Vec<_>>());
+    // (A final barline at the end is what Corinzia draws there anyway.)
+    let bars = |s: &Score| s.barlines.iter().filter(|x| !(x.at == s.length && matches!(x.kind, BarKind::Final))).map(|x| (frac(x.at), format!("{:?}", x.kind))).collect::<Vec<_>>();
+    same!("barlines", bars(a), bars(b));
     same!("endings", a.endings.iter().map(|e| (frac(e.from), frac(e.to), e.numbers.clone())).collect::<Vec<_>>(), b.endings.iter().map(|e| (frac(e.from), frac(e.to), e.numbers.clone())).collect::<Vec<_>>());
     same!("navigation", a.navigation.iter().map(|n| (frac(n.at), format!("{:?}", n.kind))).collect::<Vec<_>>(), b.navigation.iter().map(|n| (frac(n.at), format!("{:?}", n.kind))).collect::<Vec<_>>());
     same!("breaks", a.breaks, b.breaks);
