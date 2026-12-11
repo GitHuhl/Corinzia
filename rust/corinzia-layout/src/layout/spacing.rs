@@ -50,6 +50,9 @@ pub(super) const COLUMN_PADDING: f32 = 0.1;
 pub(super) const SKYLINE_VERTICAL_PADDING: f32 = 0.08;
 /// `merge_springs` keeps a spring this much over its least distance.
 /// A spring into a grace column is scaled by 0.8 (`Spacing_spanner`).
+/// GraceSpacing's `shortest-duration-space` and `spacing-increment`.
+pub(super) const GRACE_SHORTEST_DURATION_SPACE: f64 = 1.6;
+pub(super) const GRACE_SPACING_INCREMENT: f64 = 0.8;
 pub(super) const GRACE_SPRING_SCALE: f32 = 0.8;
 
 pub(super) const MERGED_SPRING_GAP: f32 = 0.3;
@@ -77,18 +80,47 @@ pub(super) fn overlap((l1, h1): (f32, f32), (l2, h2): (f32, f32)) -> f32 {
 
 impl<'a> Engraver<'a> {
     // ------------------------------------------------------------- spacing --
-    /// The width the grace notes before `n` take, right to left: each
-    /// grace's accidentals, head and gap.
-    pub(super) fn grace_widths(&self, n: &Note) -> Vec<f32> {
-        // A lone grace's flag sticks out to the right of its stem.
-        let flag = if n.graces.len() == 1 && n.voice % 2 == 1 { 0.55 } else { 0.0 };
-        n.graces
-            .iter()
-            .map(|g| {
-                let acc = g.heads.iter().filter_map(|h| h.accidental).map(|a| self.width(a) * GRACE_SCALE + 0.1).fold(0.0f32, f32::max);
-                acc + HEAD_W * GRACE_SCALE + GRACE_GAP + flag
-            })
-            .collect()
+    /// Where the grace notes before `n` go: each grace's head, from the
+    /// main note's heads (`n.x`), as LilyPond spaces grace columns
+    /// (GraceSpacing: `shortest-duration-space` 1.6, `spacing-increment`
+    /// 0.8, the group's shortest grace as the common shortest; each spring
+    /// measured from the left head's right edge, `Note_spacing::get_spacing`,
+    /// and kept 0.3 over the columns' least distance, `merge_springs`).
+    pub(super) fn grace_offsets(&self, n: &Note) -> Vec<f32> {
+        let s = GRACE_SCALE;
+        let head_w = self.width(Glyph::NoteheadBlack) * s;
+        let up = n.voice % 2 == 1;
+        // A lone grace's flag reaches right from its stem.
+        let flag = match n.graces.as_slice() {
+            [g] if up => (self.width(flag_glyph(g.base as i64, true)) * s - self.font.defaults.stem_thickness * s.max(0.8)).max(0.0),
+            _ => 0.0,
+        };
+        let dur = |g: &GraceGeom| 1.0 / g.base.max(1) as f64;
+        let shortest = n.graces.iter().map(dur).fold(f64::INFINITY, f64::min);
+        // Each column's left edge from its heads, with its
+        // `extra-spacing-width`: accidentals' (-0.2), or the heads' (-0.1).
+        let acc_left = |g: &GraceGeom| g.heads.iter().filter_map(|h| h.accidental).map(|a| self.width(a) * s + 0.1 + ACCIDENTAL_EXTRA_SPACING).fold(DEFAULT_EXTRA_SPACING, f32::max);
+        let main_left = n.heads.iter().map(|h| if h.accidental.is_some() { -h.acc_x + ACCIDENTAL_EXTRA_SPACING } else { -h.shift.min(0.0) + DEFAULT_EXTRA_SPACING }).fold(DEFAULT_EXTRA_SPACING, f32::max);
+        let mut out = vec![0.0f32; n.graces.len()];
+        let (mut next_x, mut next_left) = (0.0f32, main_left);
+        for (i, g) in n.graces.iter().enumerate().rev() {
+            let space = (GRACE_SHORTEST_DURATION_SPACE + (dur(g) / shortest).log2()) * GRACE_SPACING_INCREMENT;
+            let ideal = (space - GRACE_SPACING_INCREMENT) as f32 + head_w;
+            let right = head_w + if i + 1 == n.graces.len() { flag } else { 0.0 } + DEFAULT_EXTRA_SPACING;
+            let least = right + next_left;
+            out[i] = next_x - ideal.max(least + MERGED_SPRING_GAP);
+            (next_x, next_left) = (out[i], acc_left(g));
+        }
+        out
+    }
+
+    /// How far the grace notes before `n` reach left of its heads.
+    pub(super) fn grace_extent(&self, n: &Note) -> f32 {
+        let s = GRACE_SCALE;
+        match (self.grace_offsets(n).first(), n.graces.first()) {
+            (Some(&x), Some(g)) => -x + g.heads.iter().filter_map(|h| h.accidental).map(|a| self.width(a) * s + 0.1).fold(0.0f32, f32::max),
+            _ => 0.0,
+        }
     }
 
     /// A column's outline for the rods between columns: LilyPond's
@@ -160,9 +192,8 @@ impl<'a> Engraver<'a> {
             // Grace notes (LilyPond spaces them as columns of their own):
             // their width before the heads, over the whole staff.
             if !n.graces.is_empty() {
-                let w = GRACE_TO_MAIN - GRACE_GAP + self.grace_widths(n).iter().sum::<f32>();
                 let acc = n.heads.iter().filter(|h| h.accidental.is_some()).map(|h| -h.acc_x).fold(0.0f32, f32::max);
-                graces.push(ColBox { part, x0: n.col_shift - acc - w - DEFAULT_EXTRA_SPACING, x1: n.col_shift - acc + DEFAULT_EXTRA_SPACING, y0: -2.5, y1: 2.5, grace: true });
+                graces.push(ColBox { part, x0: n.col_shift - self.grace_extent(n) - DEFAULT_EXTRA_SPACING, x1: n.col_shift - acc + DEFAULT_EXTRA_SPACING, y0: -2.5, y1: 2.5, grace: true });
             }
         }
         out.extend(graces);
@@ -185,7 +216,7 @@ impl<'a> Engraver<'a> {
     pub(super) fn note_extents(&self, n: &Note) -> (f32, f32) {
         let mut left = n.heads.iter().map(|h| if h.accidental.is_some() { -h.acc_x } else { -h.shift.min(0.0) }).fold(0.0f32, f32::max);
         if !n.graces.is_empty() {
-            left += GRACE_TO_MAIN - GRACE_GAP + self.grace_widths(n).iter().sum::<f32>();
+            left = left.max(self.grace_extent(n));
         }
         let mut right = if n.rest { self.width(rest_glyph(n.value.base)) } else { self.width(n.head_glyph()) };
         right += n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max) + n.col_shift;
@@ -456,14 +487,39 @@ impl<'a> Engraver<'a> {
                     }
                 } else {
                     let (spring, k) = ideal(cols[j - 1], t - cols[j - 1], &prev_here).unwrap_or((0.0, 0.0));
-                    stretch += k;
                     let spring = spring + self.stem_correction(&prev_here, &here);
                     // `merge_springs`: at least 0.3 more than the notes'
                     // least distance (`Note_spacing::get_spacing`: their
                     // outlines, no padding, PaperColumn's
                     // `skyline-vertical-padding`).
                     let least = Self::box_distance(&outlines[j - 1], &boxes, 0.0, SKYLINE_VERTICAL_PADDING);
-                    let spring = spring.max(least + MERGED_SPRING_GAP);
+                    let note_spring = spring;
+                    let mut spring = spring.max(least + MERGED_SPRING_GAP);
+                    let mut k = k;
+                    // Grace notes before the column: LilyPond gives them a
+                    // column of their own. The note spring goes to it,
+                    // measured to its heads, scaled by 0.8 ("Ugh. 0.8 is
+                    // arbitrary", `Spacing_spanner::musical_column_spacing`;
+                    // `Spring::operator*=` keeps the least distance), and
+                    // the grace springs (`grace_offsets`) go on to the note;
+                    // each stretches by half GraceSpacing's increment.
+                    let span = here.iter().filter(|n| !n.graces.is_empty()).map(|n| -self.grace_offsets(n)[0] - n.col_shift).fold(f32::NAN, f32::max);
+                    if span.is_finite() {
+                        let count = here.iter().map(|n| n.graces.len()).max().unwrap_or(0);
+                        let grace_boxes: Vec<ColBox> = boxes.iter().filter(|b| b.grace).map(|b| ColBox { x0: b.x0 + span, x1: b.x0 + span, ..*b }).collect();
+                        let least_g = Self::box_distance(&outlines[j - 1], &grace_boxes, 0.0, SKYLINE_VERTICAL_PADDING);
+                        // The note spring is a staff's own: only where a
+                        // note of the graces' voice ends here. Else the
+                        // column gets the bare duration spring, with no
+                        // least distance (`musical_column_spacing` with no
+                        // spacing wish reaching the grace column).
+                        let wished = here.iter().filter(|n| !n.graces.is_empty()).any(|g| prev_here.iter().any(|p| (p.part, p.voice) == (g.part, g.voice) && p.start + p.dur == t));
+                        let to_grace = if wished { note_spring.max(least_g + MERGED_SPRING_GAP) } else { k + SPACING_INCREMENT as f32 * self.opt.spacing };
+                        spring = (to_grace * GRACE_SPRING_SCALE).max(if wished { least_g } else { 0.0 }) + span;
+                        crate::trace!("GRACE {}/{} span {span:.4} least {least_g:.4} to {to_grace:.4} spring {spring:.4}", t.num, t.den);
+                        k = k * GRACE_SPRING_SCALE + count as f32 * (GRACE_SPACING_INCREMENT / 2.0) as f32;
+                    }
+                    stretch += k;
                     // The rods (`set_column_rods`): clear of every earlier
                     // column of the bar by PaperColumn's padding.
                     let ci = sp.len();

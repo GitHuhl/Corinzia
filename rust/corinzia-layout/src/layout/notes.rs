@@ -83,11 +83,6 @@ pub(super) const GRACE_SCALE: f32 = 0.707;
 /// Cue notes: smaller than normal, larger than graces.
 pub(super) const CUE_SCALE: f32 = 0.75;
 
-/// Between grace notes, and from the last one to its main note.
-pub(super) const GRACE_GAP: f32 = 0.35;
-
-pub(super) const GRACE_TO_MAIN: f32 = 1.0;
-
 pub(super) fn place_accidentals(note: &mut Note) {
     const PADDING: f32 = 0.2;
     const RIGHT_PADDING: f32 = 0.15;
@@ -420,17 +415,13 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let up = n.voice % 2 == 1;
-            let main_left = n.heads.iter().map(|h| if h.accidental.is_some() { -h.acc_x } else { -h.shift.min(0.0) }).fold(0.0f32, f32::max);
-            let widths = self.grace_widths(&n);
-            let mut x = n.x - main_left - (GRACE_TO_MAIN - GRACE_GAP) - widths.iter().sum::<f32>();
+            let offsets = self.grace_offsets(&n);
             let st = d.stem_thickness * s.max(0.8);
             let head_w = HEAD_W * s;
             // (stem x, attach y, natural tip y) per grace.
             let mut stems: Vec<(f32, f32, f32)> = Vec::new();
-            let flag = if n.graces.len() == 1 && up { 0.55 } else { 0.0 };
-            for (g, w) in n.graces.iter().zip(&widths) {
-                let acc_w = w - head_w - GRACE_GAP - flag;
-                let hx = x + acc_w;
+            for (g, &dx) in n.graces.iter().zip(&offsets) {
+                let hx = n.x + dx;
                 for h in &g.heads {
                     let y = self.y(n.part, h.pos);
                     let ext = d.leger_line_extension * s;
@@ -459,7 +450,6 @@ impl<'a> Engraver<'a> {
                     (hx + st / 2.0, self.y(n.part, hi) + 0.12, self.y(n.part, lo) + stem)
                 };
                 stems.push((sx, attach, tip));
-                x += w;
             }
             let beamed = n.graces.len() > 1;
             let beams = |base: u8| match base {
