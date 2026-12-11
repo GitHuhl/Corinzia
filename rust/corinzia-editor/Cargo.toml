@@ -11,7 +11,7 @@ corinzia-score.workspace = true
 corinzia-model.workspace = true
 corinzia-edit.workspace = true
 corinzia-byz.workspace = true
+corinzia-import.workspace = true
 
 [dev-dependencies]
 corinzia-perform.workspace = true
-corinzia-import.workspace = true

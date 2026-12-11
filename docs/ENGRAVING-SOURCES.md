@@ -1,0 +1,98 @@
+# Where the engraver's rules come from
+
+Corinzia's engraver (`rust/corinzia-layout`) aims to follow GNU LilyPond's
+own rules, ported from its source (GPL-3.0-or-later, see
+`THIRD-PARTY-NOTICES.md`), while staying fast enough to re-engrave as you
+type. This chart tracks, part by part, how much of it is LilyPond's and how
+much is not yet.
+
+The glyphs are always the chosen music font's own, unscaled (Bravura by
+default): only the rules are LilyPond's, never its font's shapes or sizes.
+
+## Status
+
+- **Ported**: LilyPond's algorithm and its default values, from the source
+  files named.
+- **Ported, checked**: as above, and re-read line by line against the
+  LilyPond 2.26.0 source.
+- **Partly ported**: the algorithm is LilyPond's, but some values or
+  conditions in it are still measured or simplified (listed).
+- **Measured**: values fitted to LilyPond's output, not taken from its code.
+  These are the next to port.
+- **Our own**: no LilyPond counterpart (or a deliberately different design,
+  for speed or because LilyPond has no such feature).
+
+The comparison tests (`tests/stress.rs`, `tests/corpus.rs`, and the import
+round trip) engrave the same scores with LilyPond. They only check a port.
+They are never where a number comes from.
+
+## Horizontal spacing (`layout/spacing.rs`)
+
+| Part | Status | LilyPond source | Notes |
+|---|---|---|---|
+| Duration space (shortest-duration-space 2.0, spacing-increment 1.2, linear below the shortest) | Ported | `spacing-options.cc` `get_duration_space`, SpacingSpanner in `define-grobs.scm` | |
+| Note spring measured from the left head's right edge (`ideal − increment + head end`) | Ported | `note-spacing.cc` `get_spacing` | Uses Feta's notehead widths (`SPACING_HEAD_WIDTHS`) so bar widths match; to change to the font's own widths |
+| Stem-direction corrections between notes (opposite stems, same direction ±0.25) | Ported, checked | `note-spacing.cc` `stem_dir_correction`, `different_directions_correction`, `same_direction_correction` | Same factors (0.5 per 7 half-spaces; 0.25 for steps over a second). Knee correction for one beam is not ported |
+| Note to the following barline: spring to the barline's left edge, with stem correction halved | Ported, checked | `note-spacing.cc` (`space-to-barline`), `stem_dir_correction` | |
+| Barline to the next note: `next-note` semi-fixed-space 0.9 from the barline's right edge; down-stem optical correction (0.4 per 7); fixed distance ≥ collision distance + 0.3; per-staff springs merged | Ported, checked | `staff-spacing.cc` `get_spacing`, `optical_correction`; `spring.cc` `merge_springs`; BarLine `space-alist`; StaffSpacing | The collision distance uses the drawn extents plus `extra-spacing-width` (barline 0.1, accidental 0.2, else 0.1) |
+| Barline extents (thin, double, final, repeats with dots) | Ported, checked | `bar-line.cc` (the extent is the drawing's) | Drawn with the font's engraving defaults (Bravura's thicknesses and gaps), not Feta's |
+| `full-measure-extra-space` (1.0 before a lone note filling the bar) | Partly ported | `spacing-spanner.cc` `fills_measure` | LilyPond adds it only where the bar ends a line; we add it to every lone note filling more than half its bar, because breaks are chosen after spacing |
+| Rods between note columns (`ROD_PADDING` 0.45, `ROD_PADDING_ACCIDENTAL` 0.6) | Measured | LilyPond: `spacing-spanner.cc` `set_column_rods` (padding 0.1) plus skylines with `extra-spacing-width` | LilyPond gives 0.3 head to head and 0.4 to an accidental, measured on skylines. Next to port |
+| Rod from the last column to a barline (`NOTE_TO_BAR_ROD` 0.705) | Measured | Same as above | Next to port |
+| Prefatory spacing: clef, key, time at the line start and at changes (0.8, 1.1 per accidental, 1.0) | Measured | `space-alist` of Clef, KeySignature, TimeSignature, BarLine (`first-note` semi-shrink 1.3 and others); `break-alignment-interface.cc` | Next to port |
+| Grace notes (`GRACE_GAP`, `GRACE_TO_MAIN`) | Measured | `grace-spacing-engraver.cc`, `spacing-spanner.cc` (×0.8) | |
+| Justification: springs stretch by their stretchability; compression capped (`MAX_COMPRESSION`) | Partly ported | `simple-spacer.cc` | Our solver distributes force by accumulated stretchability. LilyPond solves rods and springs exactly |
+| Line breaking | Partly ported | `optimal-breaking.cc` | Each line costs its force squared, as in LilyPond; the fixed cost per line (`LINE_PENALTY`) is measured |
+
+## Notes, stems, beams (`layout/notes.rs`, `beam.rs`, `layout/beams.rs`)
+
+| Part | Status | LilyPond source | Notes |
+|---|---|---|---|
+| Accidental placement (stacking, octave pairs, outline bands) | Ported | `accidental-placement.cc` | |
+| Rest collisions | Ported | `rest-collision.cc` | |
+| Dot columns | Ported | `dot-column.cc`, `dot-configuration.cc` | |
+| Note collisions (voices sharing a staff) | Ported | `note-collision.cc` | |
+| Beam quanting (quants, demerits, damping, collisions) | Ported | `beam-quanting.cc`, `stem.cc` `calc_stem_info` | |
+| Default beam grouping | Partly ported | `scm/time-signature-settings.scm` (beatStructure, beamExceptions) | LilyPond's defaults are written out as rules, not read from its tables |
+| Grace and cue sizes (0.707, 0.75) | Ported | font-size −3 and −2 (`define-grobs.scm`) | Sizes are relative to the chosen font |
+| Ledger lines (`LEDGER_GAP`) | Measured | `ledger-line-spanner.cc` | |
+| Tablature | Our own | | |
+
+## Curves (`slur.rs`, `layout/ties.rs`, `layout/spanners.rs`)
+
+| Part | Status | LilyPond source | Notes |
+|---|---|---|---|
+| Slur scoring (ends, slope, encompass, edges) and shape | Ported | `slur-scoring.cc`, `slur-configuration.cc`, `bezier-bow.cc`, `scm/layout-slur.scm` | |
+| Tie formatting, directions and shape | Ported | `tie-formatting-problem.cc`, `tie-configuration.cc`, `tie.cc` | |
+
+## Marks around the staff
+
+| Part | Status | LilyPond source | Notes |
+|---|---|---|---|
+| Scripts (articulations, ornaments, fermatas): order and side position | Ported | `scm/script.scm`, `side-position-interface.cc` | |
+| Tuplet brackets and numbers | Ported | `tuplet-bracket.cc` | |
+| Dynamics and hairpins (side position, hairpin ends at barlines) | Partly ported | `hairpin.cc`, `side-position-interface.cc` | Paddings `DYN_PAD`, `DYN_BAR_PAD`, `PIN_PAD` are measured |
+| Skylines that stack marks | Our own | LilyPond also uses skylines (`skyline.cc`) | Our own simpler box skylines, for speed |
+| Breath marks and caesuras | Measured | `breathing-sign.cc`, BreathingSign `space-alist` | |
+| Segno and coda at barlines | Measured | `scm/define-grobs.scm` SegnoMark, CodaMark | The font's own glyphs, centred on the barline |
+| Text, tempo marks, rehearsal marks, endings, pedal, octave lines | Measured | `define-grobs.scm` paddings, `volta-bracket.cc`, `piano-pedal-engraver.cc` | |
+| Lyrics (`WORD_GAP`, `HYPHEN_GAP`) | Measured | `lyric-hyphen.cc`, LyricText `extra-spacing-width` | LilyPond also drops hyphens between close syllables; not yet |
+| Chord symbols | Our own | | |
+| Fretboards, figured bass, Roman numerals, harp pedals | Our own | | |
+
+## Staves, systems, pages (`layout/staff.rs`, `layout/pages.rs`)
+
+| Part | Status | LilyPond source | Notes |
+|---|---|---|---|
+| Barline drawing | Our own drawing, with the font's engraving defaults | `bar-line.cc` | |
+| Clef changes (size, placement before the column) | Partly ported | font-size −2 for clef changes; `break-alignment-interface.cc` | Placement padding is measured |
+| Key and time signatures aligned across staves | Ported | `break-alignment-interface.cc` | |
+| Braces, brackets, instrument names, bar numbers | Measured | `system-start-delimiter.cc`, `define-grobs.scm` | |
+| Vertical spacing between staves and systems | Partly ported | `ly/paper-defaults-init.ly`, `page-layout-problem.cc` | Defaults are LilyPond's; the solver is our own (no skyline-based flexible spacing yet) |
+| Page breaking | Partly ported | `optimal-page-breaking.cc` | Same weighing of pages, simplified search |
+
+## Changing this chart
+
+Update the row when you port or change a rule, naming the LilyPond source
+file and function. The source is the LilyPond release in the development shell
+(currently 2.26.0).

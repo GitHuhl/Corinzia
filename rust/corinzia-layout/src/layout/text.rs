@@ -379,10 +379,16 @@ impl<'a> Engraver<'a> {
             let x = self.bar_x(n.at);
             match n.kind {
                 Nav::Segno | Nav::Coda => {
+                    // The font's own sign, centred on the barline, or on
+                    // the middle of ":|.|:".
                     let g = if n.kind == Nav::Segno { Glyph::Segno } else { Glyph::Coda };
                     let b = self.font.bbox(g);
-                    let x0 = x - b.width() / 2.0;
-                    let y = self.sky[0].top_over(x0, x0 + b.width()) - 0.6 + b.sw.1;
+                    let (w, sw) = (b.width(), b.sw.1);
+                    let d = self.font.defaults;
+                    let repeat = self.score.barlines.iter().any(|b| b.at == n.at && b.kind == BarKind::RepeatBoth) && n.at > r0;
+                    let centre = if repeat { x + (d.barline_separation + d.repeat_barline_dot_separation + self.font.bbox(Glyph::RepeatDot).width()) / 2.0 } else { x };
+                    let x0 = centre - w / 2.0;
+                    let y = self.sky[0].top_over(x0, x0 + w) - 0.6 + sw;
                     self.place(0, Item::glyph(g, x0, y, n.id));
                 }
                 k => {

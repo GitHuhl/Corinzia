@@ -28,30 +28,37 @@ pub(super) fn ideal_space(d: Frac, shortest: Frac) -> f32 {
     (SPACING_INCREMENT * k) as f32
 }
 
-/// Fixed distances around barlines and between columns, measured from
-/// LilyPond's output (BarLine `space-alist`, NoteSpacing, separation rods).
-pub(super) const BAR_TO_NOTE: f32 = 0.995; // barline centre to the next notehead
-pub(super) const BAR_TO_ACCIDENTAL: f32 = 0.695; // barline centre to an accidental
+/// The BarLine's `next-note` space in its `space-alist` (a
+/// `semi-fixed-space`), from its right edge to the next note's heads.
+pub(super) const NEXT_NOTE_SPACE: f32 = 0.9;
+/// StaffSpacing's `stem-spacing-correction`.
+pub(super) const STAFF_STEM_SPACING_CORRECTION: f32 = 0.4;
+/// Paper columns' `full-measure-extra-space`.
+pub(super) const FULL_MEASURE_EXTRA_SPACE: f32 = 1.0;
+/// `extra-spacing-width` of what separates columns: a barline's (the
+/// default, -0.1 . 0.1), an accidental's (-0.2 . 0), anything else's.
+pub(super) const BAR_EXTRA_SPACING: f32 = 0.1;
+pub(super) const ACCIDENTAL_EXTRA_SPACING: f32 = 0.2;
+pub(super) const DEFAULT_EXTRA_SPACING: f32 = 0.1;
+/// Half a plain barline (LilyPond's `hair-thickness` 1.9 staff lines).
 pub(super) const BAR_HALF_WIDTH: f32 = 0.095;
+/// Least room between the last column's right side and the barline's left
+/// edge.
+pub(super) const NOTE_TO_BAR_ROD: f32 = 0.705;
 /// Before a barline an up-stem gains, and a down-stem loses, this much per
-/// stem length inside the staff (unless it has a flag); after a barline a
-/// down-stem gains `STEM_AFTER_BAR` per stem length.
+/// `STEM_LENGTH` inside the staff, unless it has a flag (NoteSpacing's
+/// `stem_dir_correction` against the barline: `stem-spacing-correction`
+/// 0.5, halved at a barline, per 7 half-spaces of overlap).
 pub(super) const STEM_BEFORE_BAR: f32 = 0.25;
-pub(super) const STEM_AFTER_BAR: f32 = 0.185;
 /// Notehead widths of LilyPond's font, used for spacing so that bars come
 /// out as wide as LilyPond's (the heads are drawn in Bravura).
 pub(super) const SPACING_HEAD_WIDTHS: [(Glyph, f32); 3] = [(Glyph::NoteheadBlack, 1.304), (Glyph::NoteheadHalf, 1.377), (Glyph::NoteheadWhole, 1.962)];
-/// The stretchable half of the barline-to-note distance (LilyPond's
-/// `semi-fixed-space`).
-pub(super) const BAR_TO_NOTE_STRETCH: f32 = 0.45;
 /// Each line's fixed cost in the breaker, against the square of its force:
 /// LilyPond prefers fewer, slightly compressed lines to more stretched ones.
 pub(super) const LINE_PENALTY: f32 = 0.2;
 /// How far a line may be compressed, as a force: each spring gives up at
 /// most this share of its stretchability.
 pub(super) const MAX_COMPRESSION: f32 = -0.9;
-/// A bar holding a single note column gets this much more before it.
-pub(super) const LONE_NOTE_SPACE: f32 = 1.0;
 /// Least room between a column's right side (heads, dots, flags) and the
 /// next one's left side: an accidental, or else the heads.
 pub(super) const ROD_PADDING_ACCIDENTAL: f32 = 0.6;
@@ -119,6 +126,88 @@ impl<'a> Engraver<'a> {
             return (left + 1.2, right);
         }
         (left, right)
+    }
+
+    /// The spring from a barline to the first column after it, ported
+    /// from LilyPond's `Staff_spacing::get_spacing` (lily/staff-spacing.cc)
+    /// with the BarLine's `next-note` space (`semi-fixed-space` 0.9) and
+    /// `merge_springs` (lily/spring.cc): (ideal distance from the
+    /// barline's x to the column's heads, stretchability, compressibility).
+    /// `right` is the barline's right extent, `left` how far the column
+    /// reaches left of its heads, and `fills` whether a lone note fills
+    /// the bar (`full-measure-extra-space`).
+    pub(super) fn bar_spring(&self, right: f32, left: f32, here: &[&Note], fills: bool) -> (f32, f32, f32) {
+        // The least distance (`Paper_column::minimum_distance`): the
+        // separation items' skylines, each widened by its
+        // `extra-spacing-width` (the barline's default 0.1, an
+        // accidental's 0.2, anything else's default 0.1).
+        let accidental = here.iter().any(|n| n.heads.iter().any(|h| h.accidental.is_some()));
+        let min_dist = right + BAR_EXTRA_SPACING + left + if accidental { ACCIDENTAL_EXTRA_SPACING } else { DEFAULT_EXTRA_SPACING };
+        let stems = self.stems(here);
+        let staves = self.score.parts.iter().enumerate().filter(|(_, p)| !p.audio).map(|(pi, _)| pi).collect::<Vec<_>>();
+        let n = staves.len().max(1) as f32;
+        let (mut ideal_sum, mut compress_sum) = (0.0f32, 0.0f32);
+        for pi in staves.iter().copied().chain((staves.is_empty()).then_some(0)) {
+            // `semi-fixed-space`: half of it fixed, half stretchable.
+            let mut fixed = right + NEXT_NOTE_SPACE / 2.0;
+            let mut ideal = fixed + NEXT_NOTE_SPACE / 2.0;
+            if fills {
+                ideal += FULL_MEASURE_EXTRA_SPACE;
+            }
+            // `optical_correction`: a down-stem beside the barline.
+            let optical = stems.iter().filter(|s| s.part == pi && !s.up).map(|s| (s.in_staff() / 7.0).min(1.0) * STAFF_STEM_SPACING_CORRECTION).fold(0.0f32, f32::max);
+            fixed += optical;
+            ideal += optical;
+            // "ensure that the fixed distance will leave a gap of at least
+            // 0.3 ss"
+            fixed += (0.3 + min_dist - fixed).max(0.0);
+            let ideal = ideal.max(fixed);
+            ideal_sum += ideal;
+            compress_sum += if ideal > fixed { 1.0 / (ideal - fixed) } else { f32::INFINITY };
+        }
+        let ideal = (ideal_sum / n).max(min_dist + 0.3);
+        let compress = if compress_sum.is_finite() && compress_sum > 0.0 { 1.0 / (compress_sum / n) } else { 0.0 };
+        (ideal, NEXT_NOTE_SPACE / 2.0, compress)
+    }
+
+    /// How far the barline closing bar `mi` reaches left and right of its
+    /// x (the bar's `x1`), from the same numbers that draw it: a start
+    /// repeat opening the next bar on the line is part of it (".|:",
+    /// ":|.|:"), as in LilyPond, whose spacing measures to and from the
+    /// barline's drawn extent.
+    pub(super) fn bar_extent(&self, mi: usize) -> (f32, f32) {
+        let d = self.font.defaults;
+        let m = &self.ms[mi];
+        let end = m.start + m.len;
+        let kind = self.score.barlines.iter().find(|b| b.at == end).map(|b| b.kind);
+        let on_line = mi + 1 < self.ms.len();
+        let dots = d.repeat_barline_dot_separation + self.width(Glyph::RepeatDot);
+        let thin = d.thin_barline_thickness / 2.0;
+        let left = match (kind, m.last) {
+            (Some(BarKind::Final), _) | (None, true) => d.thick_barline_thickness + d.barline_separation + thin,
+            (Some(BarKind::RepeatEnd | BarKind::RepeatBoth), _) => d.thick_barline_thickness + d.barline_separation + dots,
+            (Some(BarKind::Double), _) => d.barline_separation + thin,
+            (Some(BarKind::RepeatStart), _) if on_line => d.thick_barline_thickness,
+            _ => thin,
+        };
+        let right = match kind {
+            Some(BarKind::RepeatStart | BarKind::RepeatBoth) if on_line => d.barline_separation + dots,
+            Some(BarKind::Final | BarKind::RepeatEnd) => 0.0,
+            _ => thin,
+        };
+        (left, right)
+    }
+
+    /// How far a start repeat opening the line reaches right of the bar's
+    /// first x (`x0`), where it is drawn.
+    pub(super) fn opening_repeat_extent(&self) -> Option<f32> {
+        let d = self.font.defaults;
+        let m = self.ms.first()?;
+        self.score
+            .barlines
+            .iter()
+            .any(|b| b.at == m.start && matches!(b.kind, BarKind::RepeatStart | BarKind::RepeatBoth))
+            .then(|| d.thick_barline_thickness / 2.0 + d.barline_separation + d.repeat_barline_dot_separation + self.width(Glyph::RepeatDot))
     }
 
     /// Width of the widest head (or rest) in a column.
@@ -227,6 +316,14 @@ impl<'a> Engraver<'a> {
             if m.show_time {
                 x += self.time_width(&m) + 1.0;
             }
+            // From the barline's right edge: a signature after it, or else
+            // the first note.
+            let signatures = (m.key.is_some() || m.show_time) && mi > 0;
+            let bar_right = if mi == 0 { self.opening_repeat_extent().unwrap_or(BAR_HALF_WIDTH) } else { self.bar_extent(mi - 1).1 };
+            if signatures {
+                x += (bar_right - BAR_HALF_WIDTH).max(0.0);
+            }
+            let bar_right = if signatures { BAR_HALF_WIDTH } else { bar_right };
             self.ms[mi].x0 = x;
             let end = m.start + m.len;
             let mut cols: Vec<Frac> = self.notes.iter().filter(|n| n.measure == mi).map(|n| n.start).collect();
@@ -281,18 +378,15 @@ impl<'a> Engraver<'a> {
                     left += self.clef_change_width() + 0.5;
                 }
                 if j == 0 {
-                    // From the barline (or the system's opening signatures).
-                    cx += if left > 0.0 {
-                        BAR_TO_ACCIDENTAL + left
-                    } else {
-                        BAR_TO_NOTE + self.stems(&here).iter().filter(|s| !s.up).map(|s| STEM_AFTER_BAR * s.in_staff() / STEM_LENGTH).fold(0.0f32, f32::max)
-                    };
-                    if cols.len() == 1 && !here.is_empty() {
-                        cx += LONE_NOTE_SPACE;
-                    }
+                    // From the barline: LilyPond's StaffSpacing
+                    // (`Staff_spacing::get_spacing`), one spring per staff
+                    // from the barline's right edge, merged as
+                    // `merge_springs` merges them.
+                    let (spring, k, c) = self.bar_spring(bar_right, left, &here, cols.len() == 1 && !here.is_empty() && here.iter().any(|n| n.dur + n.dur > m.len));
+                    cx += spring;
                     if mi > 0 {
-                        stretch += BAR_TO_NOTE_STRETCH;
-                        squeeze += BAR_TO_NOTE_STRETCH;
+                        stretch += k;
+                        squeeze += c;
                     }
                 } else {
                     let (spring, k) = ideal(cols[j - 1], t - cols[j - 1], &prev_here).unwrap_or((0.0, 0.0));
@@ -340,8 +434,9 @@ impl<'a> Engraver<'a> {
                 prev_right = right;
                 prev_here = here;
             }
-            // To the closing barline (its centre): the last column's spring,
-            // corrected for the side its stems are on.
+            // To the closing barline's left edge (LilyPond's
+            // `space-to-barline`): the last column's spring, corrected for
+            // the side its stems are on; the barline's x is past its width.
             let tlast = *cols.last().unwrap();
             let bar_corr = self
                 .stems(&prev_here)
@@ -350,10 +445,11 @@ impl<'a> Engraver<'a> {
                 .map(|s| STEM_BEFORE_BAR * s.in_staff() / STEM_LENGTH * if s.up { 1.0 } else { -1.0 })
                 .reduce(f32::max)
                 .unwrap_or(0.0);
-            let (spring, k) = ideal(tlast, end - tlast, &prev_here).map(|(s, k)| (s + bar_corr + BAR_HALF_WIDTH, k)).unwrap_or((0.0, 0.0));
+            let bar_left = self.bar_extent(mi).0;
+            let (spring, k) = ideal(tlast, end - tlast, &prev_here).map(|(s, k)| (s + bar_corr + bar_left, k)).unwrap_or((0.0, 0.0));
             stretch += k;
             squeeze += k;
-            let mut x1 = cx + spring.max(prev_right + 0.8);
+            let mut x1 = cx + spring.max(prev_right + NOTE_TO_BAR_ROD + bar_left);
             if m.multi > 1 {
                 // A multi-bar rest: a little wider for longer ones.
                 x1 = x1.max(x + 10.0 + 2.0 * (m.multi as f32).log2());

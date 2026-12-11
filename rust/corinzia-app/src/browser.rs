@@ -84,10 +84,11 @@ impl Browser {
 
     fn extensions(&self) -> &'static [&'static str] {
         match self.purpose {
-            Purpose::Open => &["project", "musicxml", "xml", "mxl"],
+            Purpose::Open => &["project", "musicxml", "xml", "mxl", "ly"],
             Purpose::Export(Format::Pdf | Format::Parts) => &["pdf"],
             Purpose::Export(Format::Midi) => &["mid", "midi"],
             Purpose::Export(Format::MusicXml) => &["musicxml", "xml"],
+            Purpose::Export(Format::LilyPond) => &["ly"],
             Purpose::Export(Format::Audio | Format::Stems) => &["wav"],
             Purpose::Export(Format::AudioWavPack) => &["wv"],
             Purpose::Export(Format::AudioMp3) => &["mp3"],

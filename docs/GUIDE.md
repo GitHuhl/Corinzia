@@ -82,6 +82,14 @@ selected note or chord):
   triad, "3 5 7" a seventh chord, "-8" an octave below. A bare number
   fits the key; a quality is exact: "m3", "M6", "P5", "A4", "d5". All
   the notes go in as one undo step.
+* **LilyPond:** Alt+Shift+L (or Type LilyPond… in the Score panel) opens
+  a popover that takes music as LilyPond: "c4 d8 e f2", "<c e g>2( a'4)",
+  "r4 \tuplet 3/2 { g8 a b }", "<< { e'2 } \\ { c'2 } >>" (two voices).
+  It is read relative to middle C (to the C below in bass clefs), as
+  `\relative` reads it; write `\fixed c' { … }` for absolute pitches. The
+  music goes in at the selection or caret like a paste, as one undo step,
+  with its rests, ties, slurs, tuplets, graces, marks, dynamics and
+  hairpins. In a transposed score the pitches are written ones.
 * **Letters:** in note input, Shift+A–G adds that note above the one just
   entered. Q (or the ♬ button) turns chord mode on: a small + shows on
   the caret, and plain letters keep adding to the chord until Q is
@@ -630,10 +638,13 @@ the output), automation playback and saving plugin settings.
 * **Files:** New (a template or an instrument list, e.g. "Flute, 2 Violin,
   Cello", with title, key, time and pickup, tempo and length),
   Open, Save and autosave to a single SQLite `.project` file. Import (or
-  Open) reads MusicXML (`.musicxml`, `.xml`, compressed `.mxl`). Where the
+  Open) reads MusicXML (`.musicxml`, `.xml`, compressed `.mxl`) and
+  LilyPond (`.ly`: the music people type, with variables, staves, voices,
+  `\relative`, tuplets, graces, repeats, lyrics and chord names). Where the
   desktop has no file-dialog portal, Corinzia's own file browser opens
   instead (`CORINZIA_FILE_DIALOG=builtin` always uses it). Export writes
-  a vector PDF straight from the engraver, MIDI and MusicXML 4.0, and
+  a vector PDF straight from the engraver, MIDI, MusicXML 4.0, LilyPond
+  (`.ly`), and
   audio: the movement as it plays, mixed to a 24-bit WAV, a WavPack file
   (the same 24-bit samples, losslessly compressed: about half the size) or
   an MP3 (320 kbps, lossy: the smallest, for sharing). It is rendered

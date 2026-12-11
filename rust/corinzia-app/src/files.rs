@@ -30,6 +30,8 @@ pub enum Format {
     Parts,
     Midi,
     MusicXml,
+    /// The movement as a LilyPond file (`.ly`).
+    LilyPond,
     /// The movement as it plays: a stereo WAV file (rendered offline, by
     /// the app, not `export`).
     Audio,
@@ -51,6 +53,7 @@ impl Format {
             Format::Pdf | Format::Parts => "pdf",
             Format::Midi => "mid",
             Format::MusicXml => "musicxml",
+            Format::LilyPond => "ly",
             Format::Audio | Format::Stems => "wav",
             Format::AudioWavPack => "wv",
             Format::AudioMp3 => "mp3",
@@ -62,6 +65,7 @@ impl Format {
             Format::Parts => "Parts (PDF)",
             Format::Midi => "MIDI file",
             Format::MusicXml => "MusicXML",
+            Format::LilyPond => "LilyPond",
             Format::Audio => "Audio (WAV)",
             Format::AudioWavPack => "Audio (WavPack)",
             Format::AudioMp3 => "Audio (MP3)",
@@ -91,6 +95,16 @@ pub fn export(project: &Project, movement: usize, format: Format, transposed: bo
         }
         Format::Midi => corinzia_perform::midi(project, m),
         Format::MusicXml => corinzia_perform::musicxml(project, m).map(String::into_bytes),
+        Format::LilyPond => {
+            let mut s = corinzia_model::notation::score(project, m);
+            if s.title.is_empty() {
+                s.title = project.title.clone();
+            }
+            if s.composer.is_empty() {
+                s.composer = project.composer.clone();
+            }
+            Ok(corinzia_export::lilypond::score(&s, &Default::default()).into_bytes())
+        }
         Format::Audio | Format::AudioWavPack | Format::AudioMp3 | Format::Stems => Err("Audio is rendered by the app's bounce".into()),
     }
 }
@@ -109,6 +123,7 @@ pub fn format_of(path: &std::path::Path) -> Option<Format> {
         Some("pdf") => Some(Format::Pdf),
         Some("mid" | "midi") => Some(Format::Midi),
         Some("musicxml" | "xml") => Some(Format::MusicXml),
+        Some("ly") => Some(Format::LilyPond),
         Some("wav") => Some(Format::Audio),
         Some("wv") => Some(Format::AudioWavPack),
         Some("mp3") => Some(Format::AudioMp3),
@@ -236,12 +251,22 @@ pub fn is_musicxml(path: &std::path::Path) -> bool {
     matches!(path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(), Some("musicxml" | "xml" | "mxl"))
 }
 
-/// Opens a project, or imports a MusicXML file as a new (unsaved) project.
-/// The path is kept only for projects.
+/// Whether a file is LilyPond (by its extension).
+pub fn is_lilypond(path: &std::path::Path) -> bool {
+    matches!(path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(), Some("ly"))
+}
+
+/// Whether a file is a score another program wrote (MusicXML, LilyPond).
+pub fn is_importable(path: &std::path::Path) -> bool {
+    is_musicxml(path) || is_lilypond(path)
+}
+
+/// Opens a project, or imports a MusicXML or LilyPond file as a new
+/// (unsaved) project. The path is kept only for projects.
 pub fn load(path: &std::path::Path) -> Result<(corinzia_model::Project, Option<std::path::PathBuf>, String), String> {
-    if is_musicxml(path) {
+    if is_importable(path) {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        let p = corinzia_import::musicxml(&bytes)?;
+        let p = if is_lilypond(path) { corinzia_import::lilypond_str(&String::from_utf8_lossy(&bytes))? } else { corinzia_import::musicxml(&bytes)? };
         let staves: usize = p.movements.iter().map(|m| m.lanes.len()).sum();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let msg = format!("Imported {name} · {staves} staves");
