@@ -218,7 +218,7 @@ pub fn add_grace(list: &[Event], pos: Frac, pitches: &[Pitch], base: u8, slash: 
     let id = ids.next();
     let heads: Vec<Head> = pitches.iter().map(|&p| Head { id: ids.next(), pitch: p, tie: false, velocity: 0 }).collect();
     let focus = heads.first().map(|h| h.id).unwrap_or(id);
-    e.graces.push(Grace { id, heads, base: base.max(8), slash });
+    e.graces.push(Grace { id, heads, base: base.max(8), slash, slur: slash });
     let (from, to) = (e.start, e.end());
     Some(EditResult { events: out, focus: Some(focus), from, to, caret: pos })
 }

@@ -429,7 +429,7 @@ struct Cur {
     /// Tuplets around: sounding over written.
     scale: Frac,
     chord: Vec<Pitch>,
-    grace: Option<bool>,
+    grace: Option<(bool, bool)>, // (slash, slur)
     /// A direction given for what follows (`^`, `_`, `-`).
     dir: i8,
     cue: bool,
@@ -1368,7 +1368,7 @@ impl Reader {
             }
             "grace" | "acciaccatura" | "appoggiatura" | "slashedGrace" => {
                 let saved = c.grace;
-                c.grace = Some(matches!(name, "acciaccatura" | "slashedGrace"));
+                c.grace = Some((matches!(name, "acciaccatura" | "slashedGrace"), matches!(name, "acciaccatura" | "appoggiatura")));
                 self.music(c)?;
                 c.grace = saved;
             }
@@ -1378,7 +1378,7 @@ impl Reader {
                 }
                 self.music(c)?;
                 let saved = c.grace;
-                c.grace = Some(false);
+                c.grace = Some((false, false));
                 self.music(c)?;
                 c.grace = saved;
             }
@@ -1981,7 +1981,7 @@ impl Reader {
     fn put(&mut self, c: &mut Cur, heads: Vec<(Pitch, bool, u8)>, rest: bool) {
         let mut hs: Vec<(Head, u8)> = heads.iter().map(|&(pitch, tie, f)| (Head { id: self.p.allocate_id(), pitch, tie, velocity: 0 }, f)).collect();
         hs.sort_by_key(|(h, _)| h.pitch.diatonic());
-        if let Some(slash) = c.grace {
+        if let Some((slash, slur)) = c.grace {
             if rest || hs.is_empty() {
                 return;
             }
@@ -1990,7 +1990,7 @@ impl Reader {
                 _ => 8,
             };
             let id = self.p.allocate_id();
-            self.staves[c.staff].voices[c.voice].graces.push(Grace { id, heads: hs.into_iter().map(|x| x.0).collect(), base, slash });
+            self.staves[c.staff].voices[c.voice].graces.push(Grace { id, heads: hs.into_iter().map(|x| x.0).collect(), base, slash, slur });
             c.last_grace = true;
             return;
         }

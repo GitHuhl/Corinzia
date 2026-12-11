@@ -1221,7 +1221,7 @@ fn grace_note(e: Node, staff: &mut StaffMusic, voice: String, to_concert: corinz
         _ => 8,
     };
     let slash = child(e, "grace").and_then(|g| g.attribute("slash")) == Some("yes");
-    pending.push(Grace { id: p.allocate_id(), heads: vec![head], base, slash });
+    pending.push(Grace { id: p.allocate_id(), heads: vec![head], base, slash, slur: false });
 }
 
 /// A note's pitch (unpitched notes at their display position), at concert pitch.

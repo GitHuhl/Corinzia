@@ -717,6 +717,8 @@ struct StoredGrace {
     b: u8,
     #[serde(default)]
     sl: bool,
+    #[serde(default)]
+    su: bool,
 }
 impl StoredHead {
     fn head(&self) -> Head {
@@ -753,7 +755,7 @@ impl StoredEvent {
             spans: self.sp,
             lyrics: self.ly.into_iter().map(|l| Lyric { verse: l.v.max(1), text: l.t, hyphen: l.h, extend: l.x }).collect(),
             fingering: self.fg,
-            graces: self.g.iter().map(|g| Grace { id: g.id, heads: g.h.iter().map(StoredHead::head).collect(), base: if g.b == 0 { 8 } else { g.b }, slash: g.sl }).collect(),
+            graces: self.g.iter().map(|g| Grace { id: g.id, heads: g.h.iter().map(StoredHead::head).collect(), base: if g.b == 0 { 8 } else { g.b }, slash: g.sl, slur: g.su }).collect(),
         }
     }
 }
@@ -771,7 +773,7 @@ fn event_json(e: &Event) -> Value {
         o["fg"] = json!(e.fingering);
     }
     if !e.graces.is_empty() {
-        o["g"] = Value::Array(e.graces.iter().map(|g| json!({"id": g.id, "h": g.heads.iter().map(head_json).collect::<Vec<_>>(), "b": g.base, "sl": g.slash})).collect());
+        o["g"] = Value::Array(e.graces.iter().map(|g| json!({"id": g.id, "h": g.heads.iter().map(head_json).collect::<Vec<_>>(), "b": g.base, "sl": g.slash, "su": g.slur})).collect());
     }
     if let Some(d) = e.dynamic {
         o["dyn"] = json!(d);
