@@ -1,0 +1,120 @@
+diff -ru a/lily/constrained-breaking.cc b/lily/constrained-breaking.cc
+--- a/lily/constrained-breaking.cc	2026-12-11 04:09:14.227793177 +0000
++++ b/lily/constrained-breaking.cc	2026-12-11 04:10:56.039974814 +0000
+@@ -19,6 +19,9 @@
+ 
+ #include "constrained-breaking.hh"
+ 
++#include <cstdio>
++#include <cstdlib>
++
+ #include "international.hh"
+ #include "output-def.hh"
+ #include "page-layout-problem.hh"
+@@ -299,6 +302,15 @@
+                   brk = prev_brk;
+                 }
+               std::reverse (ret.begin (), ret.end ());
++              if (getenv ("LILYPOND_TRACE_SPACING"))
++                {
++                  printf ("LYPICK %zu", sys_count);
++                  for (auto const &d : ret)
++                    printf (" %zu:%.6f",
++                            d.last_column_ ? d.last_column_->get_rank () : 0,
++                            d.force_);
++                  printf ("\n");
++                }
+               return ret;
+             }
+         }
+diff -ru a/lily/simple-spacer.cc b/lily/simple-spacer.cc
+--- a/lily/simple-spacer.cc	2026-12-11 04:09:14.227757555 +0000
++++ b/lily/simple-spacer.cc	2026-12-11 04:09:18.768977872 +0000
+@@ -31,6 +31,7 @@
+ 
+ #include <algorithm>
+ #include <cstdio>
++#include <cstdlib>
+ #include <vector>
+ 
+ /*
+@@ -435,6 +436,48 @@
+   return description;
+ }
+ 
++
++/* Corinzia's trace (LILYPOND_TRACE_SPACING set): the springs and rods of
++   every column and the force of every candidate line, as the line
++   breaker sees them, on stdout. */
++static bool
++trace_spacing ()
++{
++  static bool on = getenv ("LILYPOND_TRACE_SPACING") != nullptr;
++  return on;
++}
++
++static void
++trace_spring (char const *tag, vsize i, Spring const &sp)
++{
++  printf ("LYSPRING %s %zu %.4f %.4f %.4f %.4f\n", tag, i, sp.ideal_distance (),
++          sp.min_distance (), sp.inverse_stretch_strength (),
++          sp.inverse_compress_strength ());
++}
++
++static void
++trace_column (vsize i, Paper_column *col, Column_description const &d,
++              bool starter)
++{
++  Moment m = Paper_column::when_mom (col);
++  printf ("LYCOL %zu %zu %lld/%lld %lld/%lld %d %d\n", i, col->get_rank (),
++          static_cast<long long> (m.main_part_.numerator ()),
++          static_cast<long long> (m.main_part_.denominator ()),
++          static_cast<long long> (m.grace_part_.numerator ()),
++          static_cast<long long> (m.grace_part_.denominator ()),
++          Paper_column::is_breakable (col) ? 1 : 0, starter ? 1 : 0);
++  char const *tag = starter ? "start" : "mid";
++  trace_spring (tag, i, d.spring_);
++  trace_spring (starter ? "start-end" : "mid-end", i, d.end_spring_);
++  for (auto const &r : d.rods_)
++    printf ("LYROD %s %zu %zu %.4f\n", tag, i, r.right_, r.dist_);
++  for (auto const &r : d.end_rods_)
++    printf ("LYENDROD %s %zu %zu %.4f\n", tag, i, r.right_, r.dist_);
++  if (!d.keep_inside_line_.is_empty ())
++    printf ("LYINSIDE %s %zu %.4f %.4f\n", tag, i, d.keep_inside_line_[LEFT],
++            d.keep_inside_line_[RIGHT]);
++}
++
+ /* returns a vector of dimensions breaks.size () * breaks.size ()
+ 
+    Compute the forces for all (start, end) combinations where
+@@ -466,13 +509,19 @@
+         breaks.push_back (cols.size ());
+ 
+       cols.push_back (get_column_description (non_loose, i, false));
++      if (trace_spacing ())
++        trace_column (cols.size () - 1, non_loose[i], cols.back (), false);
+     }
+   breaks.push_back (cols.size ());
++  if (trace_spacing ())
++    printf ("LYLINES %.4f %.4f %d\n", line_len, indent, ragged ? 1 : 0);
+   force.resize (breaks.size () * breaks.size (), infinity_f);
+ 
+   for (vsize b = 0; b + 1 < breaks.size (); b++)
+     {
+       cols[breaks[b]] = get_column_description (non_loose, breaks[b], true);
++      if (trace_spacing ())
++        trace_column (breaks[b], non_loose[breaks[b]], cols[breaks[b]], true);
+       vsize st = breaks[b];
+ 
+       for (vsize c = b + 1; c < breaks.size (); c++)
+@@ -505,6 +554,10 @@
+             = spacer.solve ((b == 0) ? line_len - indent : line_len, ragged);
+           force[b * breaks.size () + c]
+             = spacer.force_penalty (line_len, sol.force_, ragged);
++          if (trace_spacing ())
++            printf ("LYLINE %zu %zu %.6f %.6f %.4f %d\n", breaks[b], end,
++                    sol.force_, force[b * breaks.size () + c],
++                    spacer.configuration_length (0.0), sol.fits_ ? 1 : 0);
+ 
+           if (!sol.fits_)
+             {

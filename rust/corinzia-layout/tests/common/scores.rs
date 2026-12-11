@@ -95,3 +95,21 @@ pub fn corpus() -> Vec<(&'static str, Score)> {
     ]
 }
 
+/// Two tunes repeated three times, for line breaking: a 4/4 tune of
+/// mixed durations and a waltz.
+pub fn line_break_pieces() -> Vec<(&'static str, Score)> {
+    let tune = "c''4 d''8 e''8 f''4 g''4 | a''2 g''4 f''4 | e''8 d''8 c''8 d''8 e''2 | d''1 | \
+                e''4. f''8 g''4 e''4 | c''2 r4 g'4 | a'8 b'8 c''8 d''8 e''4 c''4 | g'1 | \
+                c''16 d'' e'' f'' g''8 e''8 c''2 | f''4 a''4 g''4 f''4 | e''2 d''2 | c''1";
+    let waltz = "g'4 c''4 e''4 | g''2 e''4 | f''4 d''4 b'4 | c''2. | e''8 f''8 g''4 g''4 | a''4. g''8 f''4 | \
+                 e''4 d''4 c''4 | d''2 r4 | b'4 d''4 g''4 | f''2 d''4 | c''8 b'8 a'4 b'4 | c''2.";
+    let mut a = String::new();
+    let mut b = String::new();
+    for _ in 0..3 {
+        a.push_str(tune);
+        a.push_str(" | ");
+        b.push_str(waltz);
+        b.push_str(" | ");
+    }
+    vec![("4/4 tune", score(&[("treble", &[a.as_str()])], (4, 4), 0)), ("waltz", score(&[("treble", &[b.as_str()])], (3, 4), 0))]
+}

@@ -25,6 +25,7 @@ mod tuplets;
 mod dynamics;
 mod text;
 mod pages;
+mod spacer;
 pub mod symbols;
 
 use music::*;
@@ -67,6 +68,10 @@ pub struct Options {
     pub text: TextStyles,
     /// The text font family (see `display::TEXT_FAMILIES`).
     pub text_font: String,
+    /// The first system's indent from the margin, in staff spaces (set from
+    /// LilyPond's 15 mm when laid out on pages; 0: none). Its instrument
+    /// names are centred in it.
+    pub indent: f32,
 }
 
 /// A kind of text's look: its size (a factor of the default), italic,
@@ -116,7 +121,7 @@ impl Default for TextStyles {
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { staff_distance: 9.0, margin: 1.0, names: true, multirest: false, spacing: 1.0, hide_empty: false, bar_numbers: BarNumberStyle::default(), music_font: crate::font::MusicFont::Bravura, text: TextStyles::default(), text_font: "Edwin".into() }
+        Options { staff_distance: 9.0, margin: 1.0, names: true, multirest: false, spacing: 1.0, hide_empty: false, bar_numbers: BarNumberStyle::default(), music_font: crate::font::MusicFont::Bravura, text: TextStyles::default(), text_font: "Edwin".into(), indent: 0.0 }
     }
 }
 
@@ -198,6 +203,7 @@ struct Measure {
     shortest: Frac,   // the movement's common shortest duration (spacing)
     stretch: f32,     // the stretchability of the bar's springs
     squeeze: f32,     // how far they give when compressed, rods kept
+    lead: (f32, f32), // of those, the barline-to-first-note spring's (none at a line's start)
     phase: Frac,      // a pickup's missing beginning (beats count from it)
     number: usize,    // the bar number (a pickup is bar 0)
     multi: usize,     // bars of rest it stands for (a multi-bar rest when > 1)
@@ -314,6 +320,28 @@ struct Engraver<'a> {
     /// Each staff's index in the full score (staves left out of this
     /// system: see `Options::hide_empty`); empty: the same.
     orig: Vec<usize>,
+    /// The spacing's columns, as LilyPond's line breaker and justification
+    /// see them (see `SpCol`).
+    cols: Vec<SpCol>,
+}
+
+/// A column of the spacing (LilyPond's paper column): a bar's opening
+/// (its barline with what follows it, or the line's start) or a moment's
+/// notes. Unstretched at `x`; the spring to the next column; the rods
+/// holding later ones off.
+#[derive(Clone, Debug)]
+struct SpCol {
+    x: f32,
+    when: Frac,
+    /// The bar it opens (a breakable column; the last bar's closing
+    /// barline opens none: `ms.len()`).
+    bar: Option<usize>,
+    spring: spacer::Spring,
+    rods: Vec<(usize, f64)>,
+    /// For a bar's opening column: the same opening at a line's start
+    /// (clef and key restated, no barline), as the spring from the line's
+    /// left edge to the bar's first notes.
+    start: Option<spacer::Spring>,
 }
 
 const HEAD_W: f32 = 1.18;
@@ -369,9 +397,12 @@ impl<'a> Engraver<'a> {
             ms.first().map(|m| m.start).unwrap_or(Frac::ZERO),
             ms.last().map(|m| m.start + m.len).unwrap_or(Frac::ZERO),
         );
-        let name = |p: &Part| if first_system || p.abbr.is_empty() { p.name.clone() } else { p.abbr.clone() };
+        // (Later systems carry only the abbreviation: see `part_name`.)
+        let name = |p: &Part| if first_system { p.name.clone() } else { p.abbr.clone() };
         let names_w = if opt.names { score.parts.iter().map(|p| text_width(&name(p), NAME_SIZE * opt.text.names.scale, opt.text.names.bold)).fold(0.0f32, f32::max) } else { 0.0 };
-        let left = opt.margin + if names_w > 0.0 { names_w + 1.5 } else { 0.0 } + decoration_width(score);
+        // The first system starts at its indent (LilyPond's `indent`: its
+        // names may run into the margin), the others after their names.
+        let left = if first_system && opt.indent > 0.0 { opt.margin + opt.indent } else { opt.margin + if names_w > 0.0 { names_w + 1.5 } else { 0.0 } + decoration_width(score) };
         let mut clef_changes: Vec<(usize, Frac, String)> = score
             .parts
             .iter()
@@ -398,6 +429,7 @@ impl<'a> Engraver<'a> {
             beam_of: vec![],
             courtesy: None,
             orig: vec![],
+            cols: vec![],
         }
     }
 

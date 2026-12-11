@@ -368,6 +368,11 @@ impl Writer<'_> {
             };
             tl.at(b.at, format!("\\bar \"{code}\""));
         }
+        // The piece ends with a final barline unless it says otherwise,
+        // as Corinzia engraves it (LilyPond's own default is a plain one).
+        if s.length > Frac::ZERO && !s.barlines.iter().any(|b| b.at == s.length) {
+            tl.at(s.length, "\\bar \"|.\"".to_string());
+        }
         if marks {
             for n in &s.navigation {
                 if !n.kind.at_bar_start() {

@@ -94,7 +94,14 @@ impl<'a> Engraver<'a> {
                 let y = if braced { (top + self.top(pi + 1) + 4.0) / 2.0 + 0.7 } else { top + 2.7 };
                 let x = self.left - decoration_width(self.score) - 1.0;
                 let st = self.opt.text.names;
-                self.push(Item::Text { text: name, at: pt(x, y), size: NAME_SIZE * st.scale, italic: st.italic, bold: st.bold, anchor: 2, id: 0, angle: 0.0 });
+                let size = NAME_SIZE * st.scale;
+                // In the first system's indent: centred in it where it fits
+                // (`system-start-text::calc-x-offset`, `self-alignment-X`
+                // CENTER), else flush right.
+                let w = text_width(&name, size, st.bold);
+                let indent = if self.first_system { self.opt.indent } else { 0.0 };
+                let (x, anchor) = if indent > 0.0 && w < indent { (x - indent / 2.0, 1) } else { (x, 2) };
+                self.push(Item::Text { text: name, at: pt(x, y), size, italic: st.italic, bold: st.bold, anchor, id: 0, angle: 0.0 });
             }
             if braced {
                 let bottom = self.top(pi + 1) + 4.0;
@@ -162,15 +169,15 @@ impl<'a> Engraver<'a> {
 
     /// The width a courtesy signature takes after the last barline.
     pub(super) fn courtesy_width(&self) -> f32 {
-        self.courtesy.as_ref().map_or(0.0, |c| self.courtesy_layout(c).3)
+        self.courtesy.as_ref().map_or(0.0, |c| self.courtesy_layout(self.ms.len().saturating_sub(1), c).3)
     }
 
     /// The next system's new key or time, after this one's last barline
     /// (a courtesy signature: the players see it coming).
     pub(super) fn draw_courtesy(&mut self) {
         let (Some(c), Some(last)) = (self.courtesy.clone(), self.ms.last().cloned()) else { return };
-        let (cancel_x, key_x, time_x, _) = self.courtesy_layout(&c);
-        let keys = self.courtesy_keys(&c);
+        let (cancel_x, key_x, time_x, _) = self.courtesy_layout(self.ms.len().saturating_sub(1), &c);
+        let keys = self.courtesy_keys(self.ms.len().saturating_sub(1), &c);
         for (pi, k) in keys.iter().enumerate() {
             if self.score.parts[pi].audio {
                 continue;
@@ -238,7 +245,9 @@ impl<'a> Engraver<'a> {
                 // draws them: no notch at the corners.
                 let h = self.font.defaults.staff_line_thickness / 2.0;
                 let (top, bot) = if self.score.parts[pi].audio && !joined { (top, bot) } else { (top - h, bot + h) };
-                let x1 = m.x1;
+                // At the system's end the barline ends with the staff.
+                let line_end = mi + 1 == self.ms.len();
+                let x1 = if line_end && matches!(kind, None | Some(BarKind::Double | BarKind::RepeatStart)) && !last { m.x1 - d.thin_barline_thickness / 2.0 } else { m.x1 };
                 match (kind, last) {
                     (Some(BarKind::Final), _) | (None, true) => {
                         self.push(Item::line(x1 - d.thick_barline_thickness - d.barline_separation, top, x1 - d.thick_barline_thickness - d.barline_separation, bot, d.thin_barline_thickness, 0));
