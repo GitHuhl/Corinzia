@@ -171,7 +171,9 @@ fn lilypond_columns(text: &str) -> Columns {
                 if c.cols.len() <= i {
                     c.cols.resize(i + 1, (Frac::ZERO, false, false));
                 }
-                let grace = frac(f[4]).is_some_and(|g| g != Frac::ZERO);
+                // (A barline's column takes the grace time of graces
+                // opening its bar: it is still the bar's column.)
+                let grace = f[5] != "1" && frac(f[4]).is_some_and(|g| g != Frac::ZERO);
                 c.cols[i] = (frac(f[3]).unwrap_or(Frac::ZERO), f[5] == "1", grace);
             }
             Some("LYSPRING") if f.len() >= 7 => {
@@ -385,7 +387,8 @@ fn debug(name: &str, s: &Score, spec: &PageSpec, out: &Path, all: bool, names: b
     let _ = writeln!(r, "== Columns (natural line) ==\n");
     let _ = writeln!(r, "Each column's spring to the next: ideal, least, stretch and compress flexibility; LilyPond's,");
     let _ = writeln!(r, "then ours. Bar columns are a barline with what follows it; `start` is the same at a line's start.");
-    let _ = writeln!(r, "Grace columns of LilyPond's are skipped (ours sit in the note's column).{}\n", if all { "" } else { " Only differences over 0.01 are listed (--all: every column)." });
+    let _ = writeln!(r, "Ours sit grace notes in their note's column: a LilyPond column followed by grace columns is");
+    let _ = writeln!(r, "shown `+grace`, its ideal the sum of the springs through them to the note.{}\n", if all { "" } else { " Only differences over 0.01 are listed (--all: every column)." });
     let key = |c: &(Frac, bool, bool)| (c.0, c.1);
     let our_index: BTreeMap<(Frac, bool), usize> = ours.cols.iter().enumerate().map(|(i, c)| (key(c), i)).collect();
     let fmt = |s: &Spring| format!("{:7.3} {:6.3} {:6.3} {:6.3}", s[0], s[1], s[2], s[3]);
@@ -400,8 +403,17 @@ fn debug(name: &str, s: &Score, spec: &PageSpec, out: &Path, all: bool, names: b
             continue;
         };
         let what = if c.1 { format!("bar {}", bar_of(c.0).map_or(0, |b| b + 1)) } else { "notes".into() };
-        for (kind, l, o) in [("", lc.spring.get(&i), ours.spring.get(&j)), (" start", lc.start.get(&i), ours.start.get(&j))] {
-            let (Some(l), Some(o)) = (l, o) else { continue };
+        // Through LilyPond's grace columns to the next column of ours.
+        let graces = lc.cols[i + 1..].iter().take_while(|c| c.2).count();
+        let through = |l: Option<&Spring>| -> Option<Spring> {
+            let mut l = *l?;
+            for k in i + 1..=i + graces {
+                l[0] += lc.spring.get(&k)?[0];
+            }
+            Some(l)
+        };
+        for (kind, l, o) in [(if graces > 0 { " +grace" } else { "" }, through(lc.spring.get(&i)), ours.spring.get(&j)), (if graces > 0 { " start+grace" } else { " start" }, through(lc.start.get(&i)), ours.start.get(&j))] {
+            let (Some(l), Some(o)) = (l.as_ref(), o) else { continue };
             let d = differs(l, o);
             differ += d as usize;
             if d || all {
@@ -417,8 +429,9 @@ fn debug(name: &str, s: &Score, spec: &PageSpec, out: &Path, all: bool, names: b
     match common::compare(&slug(name), s, spec) {
         Some(c) => {
             let _ = writeln!(r, "{}", c.summary(name));
-            let _ = writeln!(r, "{}", c.report.lines().skip_while(|l| !l.starts_with("By class")).take_while(|l| !l.starts_with("Pairs off")).collect::<Vec<_>>().join("\n"));
-            let _ = writeln!(r, "Full report: target/tmp/engraving/{}-vs-lilypond.txt (and its pictures).", slug(name));
+            let _ = writeln!(r, "{}", c.report.lines().skip_while(|l| !l.starts_with("By class")).collect::<Vec<_>>().join("\n"));
+            let _ = std::fs::write(out.join("objects.txt"), &c.report);
+            let _ = writeln!(r, "Every object: objects.txt.");
         }
         None => {
             let _ = writeln!(r, "(lilypond not found on PATH: object comparison skipped)");
