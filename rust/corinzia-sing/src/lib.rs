@@ -306,7 +306,10 @@ fn phrase(notes: &[Note], syl: &[Syllable], body: Body, detune: f64, singer: u8,
     if let Some(s) = cache.lock().unwrap_or_else(|e| e.into_inner()).0.get(&key) {
         return s.clone();
     }
-    let samples = Arc::new(render(notes, syl, body, detune, singer, sample_rate));
+    let samples = {
+        let _core = Core::take();
+        Arc::new(render(notes, syl, body, detune, singer, sample_rate))
+    };
     let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
     c.0.insert(key, samples.clone());
     c.1.push(key);
@@ -319,6 +322,35 @@ fn phrase(notes: &[Note], syl: &[Syllable], body: Body, detune: f64, singer: u8,
         }
     }
     samples
+}
+
+/// One core's share of rendering, held while a phrase renders. Lines and
+/// their phrases each get a thread, and several scores may be sung at once
+/// (tests run side by side): without a cap they would ask for cores × cores
+/// threads, and the interface's thread would wait behind them all. With it,
+/// at most one phrase per core but one renders in the whole process (that
+/// one left to the interface); the rest sleep.
+struct Core;
+
+static CORES: (Mutex<usize>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
+
+impl Core {
+    fn take() -> Core {
+        let cores = std::thread::available_parallelism().map_or(2, |n| n.get()).saturating_sub(1).max(1);
+        let mut busy = CORES.0.lock().unwrap_or_else(|e| e.into_inner());
+        while *busy >= cores {
+            busy = CORES.1.wait(busy).unwrap_or_else(|e| e.into_inner());
+        }
+        *busy += 1;
+        Core
+    }
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        *CORES.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        CORES.1.notify_one();
+    }
 }
 
 fn render(notes: &[Note], syl: &[Syllable], body: Body, detune: f64, singer: u8, sample_rate: f64) -> Vec<f32> {
