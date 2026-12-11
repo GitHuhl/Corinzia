@@ -954,7 +954,8 @@ impl Writer<'_> {
                 let _ = writeln!(ly, "      \\new Voice {{ {} }}", self.attachments(q));
                 let many = q.voices.len() > 1;
                 for (vi, v) in q.voices.iter().enumerate() {
-                    let style = if many { ["\\voiceOne ", "\\voiceTwo ", "\\voiceThree ", "\\voiceFour "][(v.index as usize).min(3)] } else { "" };
+                    // (Voices count from 1.)
+                    let style = if many { ["\\voiceOne ", "\\voiceTwo ", "\\voiceThree ", "\\voiceFour "][(v.index.max(1) as usize - 1).min(3)] } else { "" };
                     let _ = writeln!(ly, "      \\new Voice = {} {{ {style}\\{} }}", quote(&voice_name(qi, vi)), voice_name(qi, vi));
                 }
                 ly.push_str("    >>\n");
