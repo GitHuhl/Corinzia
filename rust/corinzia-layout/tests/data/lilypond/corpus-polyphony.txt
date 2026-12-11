@@ -1,7 +1,7 @@
 # corpus-polyphony against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.
 BarLine 1.26 0.00 0 1
 Clef 0.06 0.03 0 0
-Dots 0.18 0.00 0 0
+Dots 0.19 0.00 0 0
 Flag 1.12 4.06 0 0
 InstrumentName 1.25 0.20 0 0
 NoteHead 0.17 0.00 0 0

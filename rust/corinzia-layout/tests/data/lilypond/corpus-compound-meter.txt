@@ -2,7 +2,7 @@
 BarLine 1.27 0.00 0 1
 Beam 0.00 0.00 0 0
 Clef 0.09 0.03 0 0
-Dots 0.18 0.00 0 0
+Dots 0.20 0.00 0 0
 Flag 0.07 0.02 0 0
 InstrumentName 1.09 0.20 0 0
 NoteHead 0.00 0.00 0 0

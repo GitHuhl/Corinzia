@@ -1883,7 +1883,7 @@
         },
         "noteheadBlack": {
             "bBoxNE": [
-                1.304,
+                1.3042,
                 0.552
             ],
             "bBoxSW": [
@@ -1993,7 +1993,7 @@
         },
         "noteheadHalf": {
             "bBoxNE": [
-                1.376,
+                1.3774,
                 0.552
             ],
             "bBoxSW": [
@@ -2183,7 +2183,7 @@
         },
         "noteheadWhole": {
             "bBoxNE": [
-                1.964,
+                1.962,
                 0.552
             ],
             "bBoxSW": [
