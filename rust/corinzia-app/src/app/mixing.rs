@@ -543,6 +543,34 @@ impl App {
     /// (the score's tempo there saying about how fast), the score's beats
     /// laid on them (see [`corinzia_perform::follow`]). One undo step; the
     /// status bar says what was found.
+    /// While playing, the arrange view (or the piano roll) keeps up with
+    /// the playhead smoothly: once it reaches the middle of the view it
+    /// stays there and the music scrolls under it. Left of the middle it
+    /// moves on its own; out of view to the left (a jump back) the view
+    /// jumps to it.
+    pub(crate) fn follow_arrange(&mut self) {
+        let Some((id, q)) = self.playback.playhead() else { return };
+        if Some(id) != self.editor.movement().map(|m| m.id) {
+            return;
+        }
+        let width = (self.window.width - self.prefs.layout.header_width).max(100.0);
+        let follow = |scroll: f32, ppq: f32| -> f32 {
+            let x = q as f32 * ppq;
+            if x > scroll + width / 2.0 {
+                x - width / 2.0
+            } else if x < scroll {
+                x - 40.0
+            } else {
+                scroll
+            }
+        };
+        if let Some(r) = self.mix.roll.as_mut() {
+            r.scroll_x = follow(r.scroll_x, r.ppq).clamp(0.0, (r.content.length_q as f32 * r.ppq - 100.0).max(0.0));
+        } else {
+            self.mix.arrange_scroll = crate::arrange::clamp_scroll(follow(self.mix.arrange_scroll, self.mix.arrange_ppq), &self.mix.arrange, self.mix.arrange_ppq);
+        }
+    }
+
     pub(crate) fn follow_clip(&mut self) {
         use corinzia_perform::follow::{beat_unit, follow, Follow};
         let Some((track, clip)) = self.mix.selected_clip else { return };

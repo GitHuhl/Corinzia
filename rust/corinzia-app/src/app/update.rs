@@ -235,6 +235,13 @@ impl App {
                 if self.editor.chant.is_some() && self.playback.is_playing() {
                     self.follow_chant();
                 }
+                if self.playback.is_playing() {
+                    match self.tab {
+                        Tab::Score if self.editor.chant.is_none() => self.follow_playhead(),
+                        Tab::Mix => self.follow_arrange(),
+                        _ => {}
+                    }
+                }
                 self.bounce_step();
                 if let Some(t) = self.autosave() {
                     return t;
@@ -361,6 +368,14 @@ impl App {
     /// Events on the score canvas. A task to return ends the update there
     /// (without the usual sync).
     pub(crate) fn canvas_event(&mut self, e: ViewEvent) -> Option<Task<Message>> {
+        // The Score is not edited while it plays: dragging, dropping and
+        // note input wait for the stop.
+        if self.playback.is_playing()
+            && (matches!(e, ViewEvent::BoxDrag { .. } | ViewEvent::MarkDrop { .. } | ViewEvent::SlurDrag { .. } | ViewEvent::PitchDrag { .. } | ViewEvent::DoubleClick { .. }) || (self.editor.input_mode && matches!(e, ViewEvent::Click { .. })))
+        {
+            self.editor.status = "Stop playback to edit".into();
+            return None;
+        }
         match e {
             ViewEvent::Pan(d) => self.score.pan += d,
             ViewEvent::Zoom { factor, around } => {

@@ -333,6 +333,11 @@ impl App {
     }
 
     pub(crate) fn act(&mut self, a: Action) -> Task<Message> {
+        // The Score is not edited while it plays.
+        if self.tab == Tab::Score && self.playback.is_playing() && a.edits() {
+            self.editor.status = "Stop playback to edit".into();
+            return Task::none();
+        }
         // A text box selected: Delete removes it, Escape lets it go, Enter
         // types into it.
         if let Some(id) = self.score.text_box.filter(|id| self.editor.annotation(*id).is_some()) {
