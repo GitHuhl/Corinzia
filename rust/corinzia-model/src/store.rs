@@ -402,6 +402,9 @@ fn load_mixer(m: &Value, p: &mut Project) {
             tree: (f("tree_x", 10.0), f("tree_y", 4.0)),
             tree_width: f("tree_w", 2.0),
             mics: std::array::from_fn(|i| r.get("mics").and_then(|m| m.get(i)).and_then(|v| v.as_u64()).unwrap_or(0)),
+            extra: r.get("extra").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|m| {
+                Some(Mic { name: m["name"].as_str().unwrap_or("Mic").to_string(), x: m["x"].as_f64()?, y: m["y"].as_f64()?, height: m["h"].as_f64().unwrap_or(3.2), aim: m["aim"].as_f64().unwrap_or(0.0), pattern: m["p"].as_f64().unwrap_or(1.0), bus: m["bus"].as_u64().unwrap_or(0) })
+            }).collect(),
             seats: r.get("seats").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|s| Some(Seat { track: s["t"].as_u64()?, x: s["x"].as_f64()?, y: s["y"].as_f64()? })).collect(),
         }
     });
@@ -985,7 +988,7 @@ fn mixer_json(project: &Project) -> Value {
         .collect();
     json!({
         "tracks": tracks,
-        "room": project.room.as_ref().map(|r| json!({"on": r.on, "width": r.width, "depth": r.depth, "height": r.height, "rt": r.reverb_time, "bright": r.brightness, "tree_x": r.tree.0, "tree_y": r.tree.1, "tree_w": r.tree_width, "mics": r.mics, "seats": r.seats.iter().map(|s| json!({"t": s.track, "x": s.x, "y": s.y})).collect::<Vec<_>>()})),
+        "room": project.room.as_ref().map(|r| json!({"on": r.on, "width": r.width, "depth": r.depth, "height": r.height, "rt": r.reverb_time, "bright": r.brightness, "tree_x": r.tree.0, "tree_y": r.tree.1, "tree_w": r.tree_width, "mics": r.mics, "extra": r.extra.iter().map(|m| json!({"name": m.name, "x": m.x, "y": m.y, "h": m.height, "aim": m.aim, "p": m.pattern, "bus": m.bus})).collect::<Vec<_>>(), "seats": r.seats.iter().map(|s| json!({"t": s.track, "x": s.x, "y": s.y})).collect::<Vec<_>>()})),
         "buses": project.buses.iter().map(|b| json!({"id": b.id, "name": b.name, "inserts": b.inserts, "db": b.gain_db, "pan": b.pan, "mute": b.mute, "solo": b.solo, "out": b.output})).collect::<Vec<_>>(),
         "master": {"inserts": project.master.inserts, "db": project.master.gain_db},
     })

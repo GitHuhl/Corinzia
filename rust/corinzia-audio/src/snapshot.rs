@@ -208,10 +208,15 @@ pub struct Snapshot {
     pub effects: Vec<Arc<Plugin>>,
     /// Problems with clips' files (missing, unreadable).
     pub clip_errors: Vec<String>,
-    /// The room's reverberation and the buses (indices) of its left,
-    /// centre and right microphones, when the room is heard.
-    pub room: Option<(crate::room::Space, [u32; 3])>,
+    /// The room's reverberation and each of its microphones (the tree's
+    /// left, centre and right first): its bus (index) and how it hears the
+    /// reverberation, when the room is heard.
+    pub room: Option<(crate::room::Space, Vec<RoomMic>)>,
 }
+
+/// A room microphone in the plan: its bus (index) and how it hears the
+/// reverberation (see `room::reverb_mix`).
+pub type RoomMic = (u32, [f32; 8]);
 
 impl Snapshot {
     /// Where playback ends: the last movement's end, or the end of the
@@ -297,7 +302,7 @@ fn solo(project: &Project) -> Heard {
     let meets = |chain: &[Id]| chain.iter().any(|b| soloed.contains(b));
     // The room's microphones hear every instrument (as sends do): soloing
     // a microphone's bus is hearing the ensemble through it.
-    let mics: Vec<Id> = project.room.as_ref().filter(|r| r.on).map(|r| r.mics.to_vec()).unwrap_or_default();
+    let mics: Vec<Id> = project.room.as_ref().filter(|r| r.on).map(|r| r.mics.iter().copied().chain(r.extra.iter().map(|m| m.bus)).collect()).unwrap_or_default();
     let in_room = |t: &corinzia_model::Track| !t.audio && mics.iter().any(|m| meets(&project.bus_chain(*m)));
     let tracks = project
         .tracks
@@ -660,7 +665,10 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
     // The room, heard through its microphones' buses: the instruments'
     // tracks are placed in it (audio tracks keep their own outputs).
     let room = project.room.as_ref().filter(|r| r.on).and_then(|r| {
-        let mics = [bus_index(r.mics[0])?, bus_index(r.mics[1])?, bus_index(r.mics[2])?];
+        // Every microphone's bus (a missing one: none, its sound dropped).
+        let mut mics = vec![bus_index(r.mics[0])?, bus_index(r.mics[1])?, bus_index(r.mics[2])?];
+        mics.extend(r.extra.iter().map(|m| bus_index(m.bus).unwrap_or(u32::MAX)));
+        mics.truncate(crate::room::MAX_MICS);
         Some((r, mics))
     });
     if let Some((r, _)) = room {
@@ -671,7 +679,10 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
             }
         }
     }
-    let room = room.map(|(r, mics)| (crate::room::space(r, sample_rate), mics));
+    let room = room.map(|(r, mics)| {
+        let mix = crate::room::reverb_mix(&crate::room::all(r));
+        (crate::room::space(r, sample_rate), mics.into_iter().zip(mix).collect())
+    });
     let master_inserts = effects(&project.master.inserts, get);
     let master_gain = db_to_gain(project.master.gain_db);
     // The node a track's own strip is, and the node its notes go to (a

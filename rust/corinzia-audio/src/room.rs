@@ -14,7 +14,10 @@
 //! each player feeds it so that its direct sound and the reverberation are
 //! equally loud at the room's critical distance.
 
-use corinzia_model::Room;
+use corinzia_model::{Mic, Room};
+
+/// The most microphones a room can have (the tree's three included).
+pub const MAX_MICS: usize = 32;
 
 /// The speed of sound in air at 20 °C (m/s): 331.3 + 0.606·T.
 pub const SPEED: f64 = 331.3 + 0.606 * 20.0;
@@ -24,10 +27,11 @@ pub const LINE: usize = 1 << 14;
 /// The distance at which a player is heard at the fader's level (m).
 const REFERENCE: f64 = 3.0;
 /// Microphones and players above the floor (m).
-const MIC_HEIGHT: f64 = 3.2;
+pub const MIC_HEIGHT: f64 = 3.2;
 const PLAYER_HEIGHT: f64 = 1.2;
 
-/// One path from a player to a microphone (0 left, 1 centre, 2 right):
+/// One path from a player to a microphone (its index in [`all`]: 0 left,
+/// 1 centre, 2 right of the tree, then the room's others):
 /// after `delay` samples, this much.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tap {
@@ -67,6 +71,42 @@ pub fn microphones(room: &Room) -> [(f64, f64); 3] {
     [(x - h, y), (x, y - room.tree_width / 3.0), (x + h, y)]
 }
 
+/// Every microphone of the room: the tree's three omnis (left, centre,
+/// right), then the others, at most [`MAX_MICS`].
+pub fn all(room: &Room) -> Vec<Mic> {
+    let tree = microphones(room).into_iter().zip(["Tree L", "Tree C", "Tree R"]).map(|((x, y), name)| Mic { name: name.into(), x, y, height: MIC_HEIGHT, aim: 0.0, pattern: Mic::OMNI, bus: 0 });
+    tree.chain(room.extra.iter().cloned()).take(MAX_MICS).collect()
+}
+
+/// How each microphone hears the reverberation: the eight lines mixed
+/// (each microphone differently: uncorrelated), scaled by how much of a
+/// diffuse field its pattern picks up.
+pub fn reverb_mix(mics: &[Mic]) -> Vec<[f32; 8]> {
+    // Rows of an 8×8 Hadamard matrix (the tree's three as before).
+    const ROWS: [[f32; 8]; 8] = [
+        [1.0, 0.0, -1.0, 0.0, 1.0, 0.0, -1.0, 0.0],
+        [1.0, 1.0, 0.0, 0.0, -1.0, -1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, -1.0, 0.0, 1.0, 0.0, -1.0],
+        [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0],
+        [1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0],
+        [1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 1.0],
+        [1.0, 1.0, 1.0, 1.0, -1.0, -1.0, -1.0, -1.0],
+        [1.0, -1.0, 1.0, -1.0, -1.0, 1.0, -1.0, 1.0],
+    ];
+    mics.iter()
+        .enumerate()
+        .map(|(k, m)| {
+            let row = ROWS[k % 8];
+            // The first three rows have four taps, the others eight: as loud.
+            let n = row.iter().filter(|v| **v != 0.0).count() as f32;
+            // Past eight, the rows again, the lines rotated (still apart).
+            let rot = k / 8;
+            let g = m.diffuse().sqrt() as f32 * (4.0 / n).sqrt() * 0.5;
+            std::array::from_fn(|i| row[(i + rot) % 8] * g)
+        })
+        .collect()
+}
+
 /// The walls' reflection (pressure) coefficient from the reverberation
 /// time, by Sabine: the mean absorption α = 0.161·V / (T·S), r = √(1 − α).
 pub fn reflection(room: &Room) -> f64 {
@@ -85,7 +125,7 @@ pub fn critical_distance(room: &Room) -> f64 {
 
 /// A player at `seat` in `room`, at this sample rate.
 pub fn place(room: &Room, seat: (f64, f64), sample_rate: f64) -> Placement {
-    let mics = microphones(room);
+    let mics = all(room);
     let r = reflection(room);
     // The images of the source: itself, mirrored in the four walls (x = 0,
     // x = width, y = 0, y = depth) and in the floor, with how many
@@ -100,11 +140,17 @@ pub fn place(room: &Room, seat: (f64, f64), sample_rate: f64) -> Placement {
         (sx, sy, -PLAYER_HEIGHT, 1),
     ];
     let mut taps = Vec::with_capacity(mics.len() * images.len());
-    for (m, &(mx, my)) in mics.iter().enumerate() {
+    for (m, mic) in mics.iter().enumerate() {
         for &(ix, iy, iz, bounces) in &images {
-            let d = ((ix - mx).powi(2) + (iy - my).powi(2) + (iz - MIC_HEIGHT).powi(2)).sqrt().max(0.5);
-            let g = ((REFERENCE / d).min(2.0) * r.powi(bounces)) as f32;
+            let dir = (ix - mic.x, iy - mic.y, iz - mic.height);
+            let d = (dir.0.powi(2) + dir.1.powi(2) + dir.2.powi(2)).sqrt().max(0.5);
+            // Quieter with distance, by the walls, and off its axis.
+            let g = ((REFERENCE / d).min(2.0) * r.powi(bounces) * mic.response(dir)) as f32;
             let delay = ((d / SPEED * sample_rate).round() as u32).min(LINE as u32 - 1);
+            // (Paths under −66 dB, in a pattern's null, cost a tap for nothing.)
+            if g.abs() < 5e-4 {
+                continue;
+            }
             taps.push(Tap { delay, mic: m as u8, gain: g });
         }
     }
@@ -117,7 +163,8 @@ pub fn place(room: &Room, seat: (f64, f64), sample_rate: f64) -> Placement {
     // Direct sound at the reference distance is 1; the reverberation
     // matches the direct sound at the critical distance.
     let reverb_send = (REFERENCE / critical_distance(room)).min(2.0) as f32 * 0.5;
-    let direct = taps.iter().map(|t| t.delay).min().unwrap_or(0);
+    // (From when it reaches the tree: the hall's microphones hear it later.)
+    let direct = taps.iter().filter(|t| t.mic < 3).map(|t| t.delay).min().unwrap_or(0);
     Placement { taps, air, reverb_send, direct }
 }
 
@@ -158,18 +205,35 @@ impl Voice {
     /// source it is, times `gain`: 0 when muted) in the room: what each
     /// microphone hears of it is added to `mics`; `reverb` gets its share
     /// for the reverberation (from when the sound reaches the tree).
-    pub fn process(&mut self, p: &Placement, gain: f32, left: &[f32], right: &[f32], mics: &mut [Vec<f32>; 3], reverb: &mut [f32]) {
+    pub fn process(&mut self, p: &Placement, gain: f32, left: &[f32], right: &[f32], mics: &mut [Vec<f32>], reverb: &mut [f32]) {
         let mask = LINE - 1;
-        for f in 0..left.len() {
+        let n = left.len().min(LINE);
+        let start = self.at;
+        // The block into the line (through the air), then each path over
+        // the whole block: tap by tap, a straight run the compiler can
+        // vectorise (split where the ring wraps).
+        for f in 0..n {
             let x = 0.5 * (left[f] + right[f]) * gain;
             self.lp = x + p.air * (self.lp - x);
-            self.line[self.at] = self.lp;
-            for t in &p.taps {
-                mics[t.mic as usize][f] += self.line[(self.at + LINE - t.delay as usize) & mask] * t.gain;
-            }
-            reverb[f] += self.line[(self.at + LINE - p.direct as usize) & mask] * p.reverb_send;
-            self.at = (self.at + 1) & mask;
+            self.line[(start + f) & mask] = self.lp;
         }
+        let read = |line: &[f32], delay: u32, out: &mut [f32], g: f32| {
+            let from = (start + LINE - delay as usize) & mask;
+            let first = (LINE - from).min(n);
+            for (o, x) in out[..first].iter_mut().zip(&line[from..from + first]) {
+                *o += x * g;
+            }
+            for (o, x) in out[first..n].iter_mut().zip(&line[..n - first]) {
+                *o += x * g;
+            }
+        };
+        for t in &p.taps {
+            if let Some(m) = mics.get_mut(t.mic as usize) {
+                read(&self.line, t.delay, m, t.gain);
+            }
+        }
+        read(&self.line, p.direct, reverb, p.reverb_send);
+        self.at = (start + n) & mask;
     }
 }
 
@@ -231,8 +295,8 @@ impl Reverb {
     // (Eight parallel lines, walked together by index.)
     #[allow(clippy::needless_range_loop)]
     /// The reverberation of `input` (mono) as each microphone hears it
-    /// (differently mixed lines: uncorrelated), added to `mics`.
-    pub fn process(&mut self, input: &[f32], mics: &mut [Vec<f32>; 3]) {
+    /// (each by its row of `mix`, see [`reverb_mix`]), added to `mics`.
+    pub fn process(&mut self, input: &[f32], mix: &[[f32; 8]], mics: &mut [Vec<f32>]) {
         if self.set.is_none() {
             return;
         }
@@ -254,9 +318,9 @@ impl Reverb {
                 self.lines[i][self.at[i]] = v;
                 self.at[i] = (self.at[i] + 1) % self.len[i];
             }
-            mics[0][f] += (out[0] - out[2] + out[4] - out[6]) * 0.5;
-            mics[1][f] += (out[0] + out[1] - out[4] - out[5]) * 0.5;
-            mics[2][f] += (out[1] - out[3] + out[5] - out[7]) * 0.5;
+            for (m, w) in mics.iter_mut().zip(mix) {
+                m[f] += (0..8).map(|i| out[i] * w[i]).sum::<f32>();
+            }
         }
     }
 }
@@ -325,7 +389,7 @@ mod tests {
             let mut input = vec![0.0f32; n];
             input[0] = 1.0;
             let mut mics = [vec![0.0; n], vec![0.0; n], vec![0.0; n]];
-            rv.process(&input, &mut mics);
+            rv.process(&input, &reverb_mix(&all(&room)), &mut mics);
             let l = &mics[0];
             let rms = |a: &[f32]| (a.iter().map(|x| x * x).sum::<f32>() / a.len() as f32).sqrt();
             let early = rms(&l[..9600]);
@@ -333,6 +397,91 @@ mod tests {
             let late = rms(&l[at_rt..at_rt + 9600]);
             let db = 20.0 * (late / early).log10();
             assert!((-75.0..-40.0).contains(&db), "{db} dB after the reverberation time");
+        }
+    }
+
+    fn with(room: &Room, m: Mic) -> Room {
+        Room { extra: vec![m], ..room.clone() }
+    }
+
+    /// The direct path's gain to microphone `k` (the first image).
+    fn direct_gain(p: &Placement, k: u8) -> f32 {
+        p.taps.iter().filter(|t| t.mic == k).min_by_key(|t| t.delay).map(|t| t.gain).unwrap_or(0.0)
+    }
+
+    #[test]
+    fn a_cardioid_hears_what_it_faces_and_a_figure_8_nothing_at_its_side() {
+        let room = hall();
+        let (cx, cy) = room.tree;
+        let at = |aim: f64, pattern: f64| Mic { name: "M".into(), x: cx, y: cy, height: PLAYER_HEIGHT, aim: aim.to_radians(), pattern, bus: 0 };
+        let seat = (cx, cy - 5.0);
+        let front = place(&with(&room, at(0.0, Mic::CARDIOID)), seat, 48_000.0);
+        let facing = direct_gain(&front, 3);
+        let when = front.taps.iter().filter(|t| t.mic == 3).map(|t| t.delay).min().unwrap();
+        let back = place(&with(&room, at(180.0, Mic::CARDIOID)), seat, 48_000.0);
+        let away = back.taps.iter().filter(|t| t.mic == 3 && t.delay == when).map(|t| t.gain).sum::<f32>();
+        assert!(facing > 0.5 && away.abs() < 0.01 * facing, "{facing} {away}");
+        // A figure-8 sideways: the player in its null, the path dropped.
+        let side = place(&with(&room, at(90.0, Mic::FIGURE_8)), seat, 48_000.0);
+        assert!(!side.taps.iter().any(|t| t.mic == 3 && t.delay == when));
+        // An omni hears the same from everywhere.
+        let omni = direct_gain(&place(&with(&room, at(180.0, Mic::OMNI)), seat, 48_000.0), 3);
+        assert!((omni - facing / 1.0).abs() < 0.02 * omni);
+    }
+
+    #[test]
+    fn a_hall_pair_is_wetter_than_the_tree_and_patterns_take_less_reverberation() {
+        let room = hall();
+        let (cx, cy) = room.tree;
+        let far = Mic { name: "Hall".into(), x: cx, y: cy + 12.0, height: 4.5, aim: 0.0, pattern: Mic::OMNI, bus: 0 };
+        let p = place(&with(&room, far.clone()), (cx, cy - 5.0), 48_000.0);
+        // The direct sound falls with distance; the reverberation does not.
+        assert!(direct_gain(&p, 3) < 0.6 * direct_gain(&p, 1));
+        let mix = reverb_mix(&all(&with(&room, Mic { pattern: Mic::CARDIOID, ..far })));
+        let e = |w: &[f32; 8]| w.iter().map(|x| x * x).sum::<f32>();
+        assert!((e(&mix[0]) - e(&mix[1])).abs() < 1e-6, "the tree's three alike");
+        assert!((e(&mix[3]) / e(&mix[0]) - 1.0 / 3.0).abs() < 0.01, "a cardioid takes a third");
+    }
+
+    #[test]
+    fn coincident_pairs_place_players_by_level() {
+        let room = hall();
+        let (cx, cy) = room.tree;
+        let mic = |aim: f64| Mic { name: "XY".into(), x: cx, y: cy, height: MIC_HEIGHT, aim: aim.to_radians(), pattern: Mic::CARDIOID, bus: 0 };
+        let r = Room { extra: vec![mic(-45.0), mic(45.0)], ..room.clone() };
+        let p = place(&r, (cx - 5.0, cy - 5.0), 48_000.0);
+        let (l, rr) = (direct_gain(&p, 3), direct_gain(&p, 4));
+        assert!(l > 1.5 * rr, "{l} {rr}");
+        // Coincident: both at the same moment.
+        let d = |k| p.taps.iter().filter(|t| t.mic == k).map(|t| t.delay).min().unwrap();
+        assert_eq!(d(3), d(4));
+    }
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+    /// `cargo test --release -p corinzia-audio bench -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn cost_per_microphone() {
+        let room = Room::of_kind(2);
+        let (cx, cy) = room.tree;
+        let n = 48_000;
+        let (l, r) = (vec![0.1f32; n], vec![0.1f32; n]);
+        let mut rin = vec![0.0f32; n];
+        for extra in [0usize, 4, 10, 29] {
+            let mut rm = room.clone();
+            rm.extra = (0..extra).map(|k| Mic { name: "M".into(), x: 2.0 + k as f64 * 0.8, y: cy + 3.0, height: 4.0, aim: 0.0, pattern: 0.5, bus: 0 }).collect();
+            let p = place(&rm, (cx - 3.0, cy - 5.0), 48_000.0);
+            let mut mics: Vec<Vec<f32>> = (0..MAX_MICS).map(|_| vec![0.0; n]).collect();
+            let mut v = Voice::default();
+            let t = std::time::Instant::now();
+            for _ in 0..10 {
+                v.process(&p, 1.0, &l, &r, &mut mics, &mut rin);
+            }
+            let us = t.elapsed().as_secs_f64() * 1e6 / 10.0;
+            println!("{} mics, {} taps: {us:.0} µs per player per second of audio ({:.3}% of a core)", 3 + extra, p.taps.len(), us / 1e4);
         }
     }
 }

@@ -110,6 +110,13 @@ impl Editor {
                 room.mics[k] = id;
             }
         }
+        for m in &mut room.extra {
+            if !self.project.buses.iter().any(|b| b.id == m.bus) {
+                let id = self.project.allocate_id();
+                self.project.buses.push(Bus { id, name: m.name.clone(), inserts: vec![], gain_db: 0.0, pan: 0.0, mute: false, solo: false, output: None });
+                m.bus = id;
+            }
+        }
         room.on = true;
         self.project.room = Some(room);
     }
@@ -123,6 +130,7 @@ impl Editor {
             room.seats = old.seats.iter().map(|s| corinzia_model::Seat { x: s.x.min(room.width - 0.5), y: s.y.min(room.depth - 0.5), ..*s }).collect();
             room.mics = old.mics;
             room.tree_width = old.tree_width;
+            room.extra = old.extra.iter().map(|m| corinzia_model::Mic { x: m.x.min(room.width - 0.5), y: m.y.min(room.depth - 0.5), ..m.clone() }).collect();
         }
         self.wire_room(room);
         self.status = format!("{}: heard from the tree (Tree L, C, R) and each instrument's own microphone", corinzia_model::Room::KINDS[kind.min(corinzia_model::Room::KINDS.len() - 1)].0);
@@ -147,9 +155,62 @@ impl Editor {
         for s in &mut room.seats {
             (s.x, s.y) = (s.x.clamp(0.5, w - 0.5), s.y.clamp(0.5, d - 0.5));
         }
+        let h = room.height;
+        for m in &mut room.extra {
+            (m.x, m.y) = (m.x.clamp(0.5, w - 0.5), m.y.clamp(0.5, d - 0.5));
+            m.height = m.height.clamp(0.5, h - 0.2);
+            m.pattern = m.pattern.clamp(0.0, 1.0);
+            m.aim = (m.aim + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        }
         if *room != old {
             self.commit_with(before, label, false, Some(1));
         }
+    }
+
+    /// Adds the microphones of `set` to the room, each on a new channel
+    /// (bus) of its own, panned to its side. Returns how many were added.
+    pub fn add_mics(&mut self, set: corinzia_model::MicSet) -> usize {
+        let Some(room) = &self.project.room else { return 0 };
+        let room_max = 32 - 3 - room.extra.len();
+        let mut new = room.mic_set(&self.project, set);
+        new.truncate(room_max);
+        if new.is_empty() {
+            self.status = format!("{}: no room for more microphones", set.name());
+            return 0;
+        }
+        let before = self.snapshot();
+        let n = new.len();
+        let mut mics = vec![];
+        for (mut m, pan) in new {
+            let id = self.project.allocate_id();
+            self.project.buses.push(Bus { id, name: m.name.clone(), inserts: vec![], gain_db: 0.0, pan, mute: false, solo: false, output: None });
+            m.bus = id;
+            mics.push(m);
+        }
+        if let Some(room) = self.project.room.as_mut() {
+            room.extra.extend(mics);
+        }
+        self.status = format!("{} added: {n} microphone{} on channels of their own", set.name(), if n == 1 { "" } else { "s" });
+        self.commit_with(before, "Add microphones", false, None);
+        n
+    }
+
+    /// Takes microphone `k` (of the room's others, after the tree) away,
+    /// with its channel.
+    pub fn remove_mic(&mut self, k: usize) {
+        if let Some(bus) = self.project.room.as_ref().and_then(|r| r.extra.get(k)).map(|m| m.bus) {
+            self.remove_bus(bus);
+        }
+    }
+
+    /// Changes microphone `k` (of the room's others). Changes under one
+    /// label one after another are one undo step.
+    pub fn edit_mic(&mut self, k: usize, label: &str, f: impl FnOnce(&mut corinzia_model::Mic)) {
+        self.edit_room(label, |r| {
+            if let Some(m) = r.extra.get_mut(k) {
+                f(m);
+            }
+        });
     }
 
     /// Sits track `track`'s player at (`x`, `y`) in the room (metres).
@@ -179,6 +240,10 @@ impl Editor {
         let before = self.snapshot();
         let Some(i) = self.project.buses.iter().position(|b| b.id == bus) else { return };
         let b = self.project.buses.remove(i);
+        // A room microphone's channel: the microphone goes with it.
+        if let Some(room) = self.project.room.as_mut() {
+            room.extra.retain(|m| m.bus != bus);
+        }
         for n in &b.inserts {
             self.project.nodes.retain(|x| x.id != *n);
             self.project.plugin_state.remove(n);

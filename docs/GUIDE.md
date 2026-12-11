@@ -25,6 +25,21 @@ are recorded two ways at once:
   10 dB, their balance kept). Mute or solo a track and the instrument
   itself goes quiet (in the room too).
 
+* **More microphones:** under **More microphones** in the Room tab, add
+  sets beyond the tree, each microphone on a channel of its own: the
+  **outriggers** (two omnis wide at the stage's edges), a **hall pair**
+  (two cardioids far back, facing away from the stage: the room without
+  a reverb plugin), other main arrays at the tree (**ORTF**, **XY**,
+  **Blumlein**, **mid-side**, decoded to left and right, and a **spaced
+  pair**), and **section spots** (a cardioid 1.5 m in front of each
+  section, pointing at it). Each one's pattern (omni to figure-8), aim
+  and height are set beside the plan; drag it on the plan to move it.
+  A microphone hears each path by its pattern, from the direction the
+  path arrives, and the reverberation by how much of a diffuse field the
+  pattern takes (a cardioid a third of an omni's). So how wet or dry
+  each channel is comes from where it stands and where it points.
+  Removing a microphone's channel in the mixer removes the microphone.
+
 To hear the direct microphones alone, mute or lower Tree L, C and R; to
 hear the room alone, lower the instruments' faders.
 
