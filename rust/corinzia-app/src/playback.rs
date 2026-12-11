@@ -211,7 +211,15 @@ impl Playback {
         let spawned = std::thread::Builder::new().name("singers".into()).spawn(move || {
             std::thread::scope(|scope| {
                 for j in &jobs {
-                    scope.spawn(move || j.sing());
+                    scope.spawn(move || {
+                        // Below the interface and the other work: rendering
+                        // in the background never starves the app.
+                        #[cfg(target_os = "linux")]
+                        unsafe {
+                            libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, 10);
+                        }
+                        j.sing()
+                    });
                 }
             });
             done.store(true, std::sync::atomic::Ordering::Release);
