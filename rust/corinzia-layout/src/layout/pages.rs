@@ -200,35 +200,60 @@ pub(super) fn break_systems(natural: &[f32], stretch: &[f32], squeeze: &[f32], p
     out
 }
 
-/// The optimal breaks of bars `lo..hi`.
+/// The optimal breaks of bars `lo..hi`. As in LilyPond's constrained
+/// breaker, a line's demerits are its force squared plus the square of
+/// its force's change from the line before (the first line follows a
+/// force of 0), so neighbouring lines are spaced alike.
 pub(super) fn break_range(natural: &[f32], stretch: &[f32], squeeze: &[f32], prefix: &impl Fn(usize) -> f32, line: f32, lo: usize, hi: usize) -> Vec<(usize, usize)> {
-    let n = hi;
-    let mut best = vec![f32::INFINITY; n + 1];
-    let mut from = vec![lo; n + 1];
-    best[lo] = 0.0;
-    for b in lo + 1..=n {
+    let n = hi - lo;
+    // force[a][b]: the line of bars lo+a..lo+b (None: too tight).
+    let mut force = vec![vec![None; n + 1]; n + 1];
+    for (a, row) in force.iter_mut().enumerate().take(n) {
         let (mut sum, mut k, mut q) = (0.0, 0.0, 0.0);
-        for a in (lo..b).rev() {
-            sum += natural[a];
-            k += stretch[a];
-            q += squeeze[a];
-            let width = prefix(a) + sum;
-            let force = (line - width) / if width > line { q } else { k }.max(1e-3);
-            if force < MAX_COMPRESSION && b - a > 1 {
+        for (b, slot) in row.iter_mut().enumerate().skip(a + 1) {
+            let i = lo + b - 1;
+            sum += natural[i];
+            k += stretch[i];
+            q += squeeze[i];
+            let width = prefix(lo + a) + sum;
+            let f = (line - width) / if width > line { q } else { k }.max(1e-3);
+            if f < MAX_COMPRESSION && b - a > 1 {
                 break;
             }
-            let cost = force * force + LINE_PENALTY;
-            if best[a] + cost < best[b] {
-                best[b] = best[a] + cost;
-                from[b] = a;
+            *slot = Some(f);
+        }
+    }
+    // best[a][b]: least demerits of lines ending with the line a..b.
+    let mut best = vec![vec![f32::INFINITY; n + 1]; n + 1];
+    let mut from = vec![vec![0usize; n + 1]; n + 1];
+    for b in 1..=n {
+        for a in 0..b {
+            let Some(f) = force[a][b] else { continue };
+            if a == 0 {
+                best[0][b] = 2.0 * f * f + LINE_PENALTY;
+                continue;
+            }
+            for c in 0..a {
+                let (Some(pf), d) = (force[c][a], best[c][a]) else { continue };
+                let dem = d + f * f + (pf - f) * (pf - f) + LINE_PENALTY;
+                if dem < best[a][b] {
+                    best[a][b] = dem;
+                    from[a][b] = c;
+                }
             }
         }
     }
-    let mut out = Vec::new();
+    let mut a = (0..n).min_by(|&x, &y| best[x][n].total_cmp(&best[y][n])).unwrap_or(0);
     let mut b = n;
-    while b > lo {
-        out.push((from[b], b));
-        b = from[b];
+    let mut out = Vec::new();
+    loop {
+        out.push((lo + a, lo + b));
+        if a == 0 {
+            break;
+        }
+        let c = from[a][b];
+        b = a;
+        a = c;
     }
     out.reverse();
     out
