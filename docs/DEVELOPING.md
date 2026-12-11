@@ -19,6 +19,10 @@ version pinned, our changes to it and how to update are in
 
 ## Run, build & test (Nix only)
 
+Nix is the only supported build environment: build, run and test only
+through it (`nix build`, `nix run`, or cargo inside `nix develop`),
+never with a toolchain from outside it.
+
 ```sh
 nix run                                       # the app (a demo score)
 nix run . -- score.project                    # open a project
