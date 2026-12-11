@@ -40,7 +40,7 @@ collision tests run in Bravura, as scores are engraved.
 | Note to the following barline: spring to the barline's left edge, with stem correction halved | Ported, checked | `note-spacing.cc` (`space-to-barline`), `stem_dir_correction` | |
 | Barline to the next note: `next-note` semi-fixed-space 0.9 from the barline's right edge; down-stem optical correction (0.4 per 7); fixed distance ≥ collision distance + 0.3; per-staff springs merged | Ported, checked | `staff-spacing.cc` `get_spacing`, `optical_correction`; `spring.cc` `merge_springs`; BarLine `space-alist`; StaffSpacing | The collision distance uses the drawn extents plus `extra-spacing-width` (barline 0.1, accidental 0.2, else 0.1) |
 | Barline extents (thin, double, final, repeats with dots) | Ported, checked | `bar-line.cc` (the extent is the drawing's) | Drawn with the font's engraving defaults (Bravura's thicknesses and gaps), not Feta's |
-| `full-measure-extra-space` (1.0 before a lone note filling the bar) | Partly ported | `spacing-spanner.cc` `fills_measure` | LilyPond adds it only where the bar ends a line; we add it to every lone note filling more than half its bar, because breaks are chosen after spacing |
+| `full-measure-extra-space` (1.0 before a lone note filling over half its bar) | Ported | `spacing-spanner.cc` `fills_measure`, `breakable_column_spacing` | Not in a line's first bar (LilyPond: only after a mid-line breakable column) |
 | Rods between columns: each column's outline (heads, stems, flags, dots, rests; accidentals and arpeggios conditionally) widened by `extra-spacing-width`, PaperColumn `padding` 0.1, reaching past neighbours to earlier columns | Ported, checked | `spacing-spanner.cc` `set_column_rods`, `separation-item.cc` `boxes`, `paper-column.cc` `minimum_distance` | Boxes per item, not LilyPond's exact outlines (skylines from the glyphs' shapes) |
 | Note springs kept 0.3 over the notes' least distance | Ported, checked | `spring.cc` `merge_springs`, `note-spacing.cc` (`skyline-vertical-padding` 0.08) | |
 | Rod from the last column to a barline | Ported, checked | `set_column_rods` with the barline's box | |
@@ -97,7 +97,9 @@ collision tests run in Bravura, as scores are engraved.
 | Barline drawing | Our own drawing, with the font's engraving defaults | `bar-line.cc` | |
 | Clef changes (size, placement before the column) | Partly ported | font-size −2 for clef changes; `break-alignment-interface.cc` | Placement padding is measured |
 | Key and time signatures aligned across staves | Ported | `break-alignment-interface.cc` | |
-| Braces, brackets, instrument names, bar numbers | Measured | `system-start-delimiter.cc`, `define-grobs.scm` | |
+| Braces, brackets | Measured | `system-start-delimiter.cc`, `define-grobs.scm` | |
+| Instrument names | Measured | `system-start-text::calc-x-offset` (`output-lib.scm`); `indent`, `short-indent` | LilyPond centres the first system's names in a 15 mm indent; Corinzia has no indent and sets them flush right, a space from the delimiters |
+| Bar numbers: horizontal place | Ported | BarNumber `self-alignment-X` (`break-alignment-list LEFT LEFT RIGHT`), `break-align-symbols` | Ending at the line's left edge at a system start; from the barline elsewhere |
 | Vertical spacing between staves and systems | Partly ported | `ly/paper-defaults-init.ly`, `page-layout-problem.cc` | Defaults are LilyPond's; the solver is our own (no skyline-based flexible spacing yet) |
 | Page breaking | Partly ported | `optimal-page-breaking.cc` | Same weighing of pages, simplified search |
 

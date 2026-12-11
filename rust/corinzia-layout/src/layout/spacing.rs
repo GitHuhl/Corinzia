@@ -406,7 +406,9 @@ impl<'a> Engraver<'a> {
                     // (`Staff_spacing::get_spacing`), one spring per staff
                     // from the barline's right edge, merged as
                     // `merge_springs` merges them.
-                    let fills = cols.len() == 1 && !here.is_empty() && here.iter().any(|n| n.dur + n.dur > m.len);
+                    // `fills_measure`: a lone note over half its bar, before a
+                    // barline; not after the line's start.
+                    let fills = mi > 0 && cols.len() == 1 && !here.is_empty() && here.iter().any(|n| n.dur + n.dur > m.len);
                     let main: Vec<ColBox> = boxes.iter().filter(|b| !b.grace).copied().collect();
                     let (mut spring, mut k, mut c, _) = self.prefatory_spring(&pre.last, mi > 0, &main, &here, fills);
                     // Grace notes first: the spring is to their column,
