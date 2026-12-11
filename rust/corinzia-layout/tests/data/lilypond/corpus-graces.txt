@@ -1,5 +1,5 @@
 # corpus-graces against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.
-BarLine 1.95 0.00 0 1
+BarLine 1.96 0.00 0 1
 Beam 0.23 0.21 0 0
 Clef 0.54 0.25 0 0
 Flag 0.35 0.02 0 0

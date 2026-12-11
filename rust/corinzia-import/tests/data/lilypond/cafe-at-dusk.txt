@@ -1,12 +1,12 @@
 # cafe-at-dusk against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.
 Accidental 0.06 0.02 0 1
-BarLine 0.30 0.01 0 0
+BarLine 0.31 0.01 0 0
 BarNumber 1.49 0.94 0 1
 Beam 1.06 5.50 0 0
 ChordName 0.00 0.50 0 0
 Clef 0.29 0.10 0 0
 Dots 0.43 1.25 0 0
-DynamicText 0.38 0.72 0 0
+DynamicText 0.37 0.72 0 0
 Flag 0.56 1.75 0 0
 Hairpin 0.03 0.10 0 0
 InstrumentName 1.00 0.48 0 0

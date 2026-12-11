@@ -141,6 +141,16 @@ pub struct BarNumberStyle {
     pub below: bool,
 }
 
+/// A box of a column's outline (see `Engraver::column_boxes`).
+#[derive(Clone, Copy, Debug)]
+struct ColBox {
+    part: usize,
+    x0: f32,
+    x1: f32,
+    y0: f32,
+    y1: f32,
+}
+
 /// A stem for the optical spacing corrections; y in spaces up from the
 /// middle line.
 #[derive(Clone, Copy, Debug)]

@@ -42,9 +42,12 @@ pub(super) const ACCIDENTAL_EXTRA_SPACING: f32 = 0.2;
 pub(super) const DEFAULT_EXTRA_SPACING: f32 = 0.1;
 /// Half a plain barline (LilyPond's `hair-thickness` 1.9 staff lines).
 pub(super) const BAR_HALF_WIDTH: f32 = 0.095;
-/// Least room between the last column's right side and the barline's left
-/// edge.
-pub(super) const NOTE_TO_BAR_ROD: f32 = 0.705;
+/// PaperColumn's `padding` between neighbouring columns' outlines.
+pub(super) const COLUMN_PADDING: f32 = 0.1;
+/// PaperColumn's `skyline-vertical-padding`.
+pub(super) const SKYLINE_VERTICAL_PADDING: f32 = 0.08;
+/// `merge_springs` keeps a spring this much over its least distance.
+pub(super) const MERGED_SPRING_GAP: f32 = 0.3;
 /// Before a barline an up-stem gains, and a down-stem loses, this much per
 /// `STEM_LENGTH` inside the staff, unless it has a flag (NoteSpacing's
 /// `stem_dir_correction` against the barline: `stem-spacing-correction`
@@ -59,10 +62,6 @@ pub(super) const LINE_PENALTY: f32 = 0.2;
 /// How far a line may be compressed, as a force: each spring gives up at
 /// most this share of its stretchability.
 pub(super) const MAX_COMPRESSION: f32 = -0.9;
-/// Least room between a column's right side (heads, dots, flags) and the
-/// next one's left side: an accidental, or else the heads.
-pub(super) const ROD_PADDING_ACCIDENTAL: f32 = 0.6;
-pub(super) const ROD_PADDING: f32 = 0.45;
 /// NoteSpacing's optical corrections: facing stems (up, then down) get room
 /// in proportion to their vertical overlap, and lose it the other way round;
 /// stems in the same direction gain (rising) or lose (falling) a fixed
@@ -109,6 +108,95 @@ impl<'a> Engraver<'a> {
             .collect()
     }
 
+    /// A column's outline for the rods between columns: LilyPond's
+    /// separation items (`Separation_item::boxes`, lily/separation-item.cc),
+    /// one box per thing drawn (heads, stems, flags, dots, rests; and the
+    /// accidentals and arpeggios that LilyPond adds conditionally), each
+    /// widened by its `extra-spacing-width` (the default -0.1 . 0.1; an
+    /// accidental's -0.2 . 0; dots' 0 . 0.2). x from the column's heads,
+    /// y in staff spaces up from each staff's middle line.
+    pub(super) fn column_boxes(&self, col: &[&Note]) -> Vec<ColBox> {
+        let d = self.font.defaults;
+        let mut out = Vec::new();
+        let mut push = |part: usize, x0: f32, x1: f32, y0: f32, y1: f32, extra: (f32, f32)| out.push(ColBox { part, x0: x0 + extra.0, x1: x1 + extra.1, y0, y1 });
+        const DEFAULT: (f32, f32) = (-DEFAULT_EXTRA_SPACING, DEFAULT_EXTRA_SPACING);
+        for n in col {
+            let part = n.part;
+            let poly = self.notes.iter().any(|o| o.part == n.part && o.measure == n.measure && o.voice != n.voice && !o.whole_bar);
+            if n.rest {
+                let g = rest_glyph(n.value.base);
+                let b = self.font.bbox(g);
+                // On the middle line (a whole rest from the fourth), a
+                // voice's rests moved to its side.
+                let base = if n.value.base == 1 { 1.0 } else { 0.0 } + if poly { if n.voice % 2 == 1 { 2.0 } else { -2.0 } } else { 0.0 };
+                push(part, n.col_shift + b.sw.0, n.col_shift + b.ne.0, base + b.sw.1, base + b.ne.1, DEFAULT);
+                if n.value.dots > 0 {
+                    let x = n.col_shift + b.ne.0 + 0.25;
+                    let dw = self.width(Glyph::Dot);
+                    push(part, x, x + (n.value.dots as f32 - 1.0) * 0.5 + dw, base + 0.25, base + 0.75, (0.0, 0.2));
+                }
+                continue;
+            }
+            let hg = n.head_glyph();
+            let hw = self.width(hg);
+            let shift_r = n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max);
+            for h in &n.heads {
+                let y = h.pos as f32 * 0.5;
+                // A head off the staff reaches to it (NoteHead's
+                // `extra-spacing-height` includes its ledger lines).
+                let (y0, y1) = if h.pos > 5 { (2.0, y + 0.5) } else if h.pos < -5 { (y - 0.5, -2.0) } else { (y - 0.5, y + 0.5) };
+                push(part, n.col_shift + h.shift, n.col_shift + h.shift + hw, y0, y1, DEFAULT);
+                if let Some(a) = h.accidental {
+                    let b = self.font.bbox(a);
+                    push(part, n.col_shift + h.acc_x, n.col_shift + h.acc_x + self.width(a), y + b.sw.1, y + b.ne.1, (-ACCIDENTAL_EXTRA_SPACING, 0.0));
+                }
+            }
+            if n.heads.is_empty() {
+                continue;
+            }
+            let (lo, hi) = (n.heads[0].pos as f32 * 0.5, n.heads[n.heads.len() - 1].pos as f32 * 0.5);
+            if n.value.dots > 0 {
+                let x = n.col_shift + hw + shift_r + 0.25;
+                let dw = self.width(Glyph::Dot);
+                push(part, x, x + (n.value.dots as f32 - 1.0) * 0.5 + dw, lo - 0.25, hi + 0.75, (0.0, 0.2));
+            }
+            if n.has_stem() {
+                let st = d.stem_thickness;
+                let (sx, a, tip) = if n.stem_up { (n.col_shift + hw - st, lo, (hi + STEM_LENGTH).max(0.0)) } else { (n.col_shift, hi, (lo - STEM_LENGTH).min(0.0)) };
+                push(part, sx, sx + st, a.min(tip), a.max(tip), DEFAULT);
+                if !n.beamed && n.beams() > 0 {
+                    let f = flag_glyph(n.value.base, n.stem_up);
+                    let b = self.font.bbox(f);
+                    push(part, sx + b.sw.0, sx + b.ne.0, tip + b.sw.1, tip + b.ne.1, DEFAULT);
+                }
+            }
+            if n.art & art::ARPEGGIO != 0 && n.heads.len() > 1 {
+                push(part, n.col_shift - 1.2, n.col_shift - 0.2, lo - 0.5, hi + 0.5, DEFAULT);
+            }
+            // Grace notes (LilyPond spaces them as columns of their own):
+            // their width before the heads, over the whole staff.
+            if !n.graces.is_empty() {
+                let w = GRACE_TO_MAIN - GRACE_GAP + self.grace_widths(n).iter().sum::<f32>();
+                let acc = n.heads.iter().filter(|h| h.accidental.is_some()).map(|h| -h.acc_x).fold(0.0f32, f32::max);
+                push(part, n.col_shift - acc - w, n.col_shift - acc, -2.5, 2.5, DEFAULT);
+            }
+        }
+        out
+    }
+
+    /// The least distance between two columns' heads (`Separation_item::
+    /// set_distance` with `padding`): where their boxes share a height.
+    /// `vpad` widens the boxes vertically (`skyline-vertical-padding`).
+    pub(super) fn box_distance(a: &[ColBox], b: &[ColBox], padding: f32, vpad: f32) -> f32 {
+        let mut d = f32::MIN;
+        for p in a {
+            for q in b.iter().filter(|q| q.part == p.part && q.y0 < p.y1 + vpad && p.y0 - vpad < q.y1) {
+                d = d.max(p.x1 - q.x0);
+            }
+        }
+        if d == f32::MIN { 0.0 } else { (d + padding).max(0.0) }
+    }
+
     pub(super) fn note_extents(&self, n: &Note) -> (f32, f32) {
         let mut left = n.heads.iter().map(|h| if h.accidental.is_some() { -h.acc_x } else { -h.shift.min(0.0) }).fold(0.0f32, f32::max);
         if !n.graces.is_empty() {
@@ -133,16 +221,14 @@ impl<'a> Engraver<'a> {
     /// with the BarLine's `next-note` space (`semi-fixed-space` 0.9) and
     /// `merge_springs` (lily/spring.cc): (ideal distance from the
     /// barline's x to the column's heads, stretchability, compressibility).
-    /// `right` is the barline's right extent, `left` how far the column
-    /// reaches left of its heads, and `fills` whether a lone note fills
+    /// `right` is the barline's right extent, `boxes` the column's
+    /// outline (`column_boxes`), and `fills` whether a lone note fills
     /// the bar (`full-measure-extra-space`).
-    pub(super) fn bar_spring(&self, right: f32, left: f32, here: &[&Note], fills: bool) -> (f32, f32, f32) {
-        // The least distance (`Paper_column::minimum_distance`): the
-        // separation items' skylines, each widened by its
-        // `extra-spacing-width` (the barline's default 0.1, an
-        // accidental's 0.2, anything else's default 0.1).
-        let accidental = here.iter().any(|n| n.heads.iter().any(|h| h.accidental.is_some()));
-        let min_dist = right + BAR_EXTRA_SPACING + left + if accidental { ACCIDENTAL_EXTRA_SPACING } else { DEFAULT_EXTRA_SPACING };
+    pub(super) fn bar_spring(&self, right: f32, boxes: &[ColBox], here: &[&Note], fills: bool) -> (f32, f32, f32) {
+        // The least distance (`Paper_column::minimum_distance`, no
+        // padding): the column's outline against the barline's right
+        // edge, widened by its `extra-spacing-width` (0.1).
+        let min_dist = right + BAR_EXTRA_SPACING + boxes.iter().map(|b| -b.x0).fold(0.0f32, f32::max);
         let stems = self.stems(here);
         let staves = self.score.parts.iter().enumerate().filter(|(_, p)| !p.audio).map(|(pi, _)| pi).collect::<Vec<_>>();
         let n = staves.len().max(1) as f32;
@@ -333,7 +419,9 @@ impl<'a> Engraver<'a> {
                 cols.push(m.start);
             }
             let mut xs = Vec::with_capacity(cols.len());
-            let mut prev_right = 0.0f32;
+            // Each column's outline so far in the bar (LilyPond's rods reach
+            // past a neighbour to the columns before it).
+            let mut outlines: Vec<Vec<ColBox>> = Vec::new();
             let mut prev_here: Vec<&Note> = Vec::new();
             let mut cx = x;
             // The spring from the column at `t0` over `gap`: LilyPond measures
@@ -373,16 +461,19 @@ impl<'a> Engraver<'a> {
                         }
                     }
                 }
-                let (mut left, right) = here.iter().map(|n| self.note_extents(n)).fold((0.0f32, 0.0f32), |a, b| (a.0.max(b.0), a.1.max(b.1)));
-                if self.clef_changes.iter().any(|c| c.1 == t) {
-                    left += self.clef_change_width() + 0.5;
+                let mut boxes = self.column_boxes(&here);
+                // A clef change before the column (its own column in
+                // LilyPond): its width and padding before the staff's music.
+                for c in self.clef_changes.iter().filter(|c| c.1 == t) {
+                    let x = boxes.iter().filter(|b| b.part == c.0).map(|b| b.x0).fold(-DEFAULT_EXTRA_SPACING, f32::min);
+                    boxes.push(ColBox { part: c.0, x0: x - self.clef_change_width() - 0.5, x1: x, y0: -2.5, y1: 2.5 });
                 }
                 if j == 0 {
                     // From the barline: LilyPond's StaffSpacing
                     // (`Staff_spacing::get_spacing`), one spring per staff
                     // from the barline's right edge, merged as
                     // `merge_springs` merges them.
-                    let (spring, k, c) = self.bar_spring(bar_right, left, &here, cols.len() == 1 && !here.is_empty() && here.iter().any(|n| n.dur + n.dur > m.len));
+                    let (spring, k, c) = self.bar_spring(bar_right, &boxes, &here, cols.len() == 1 && !here.is_empty() && here.iter().any(|n| n.dur + n.dur > m.len));
                     cx += spring;
                     if mi > 0 {
                         stretch += k;
@@ -392,7 +483,14 @@ impl<'a> Engraver<'a> {
                     let (spring, k) = ideal(cols[j - 1], t - cols[j - 1], &prev_here).unwrap_or((0.0, 0.0));
                     stretch += k;
                     let spring = spring + self.stem_correction(&prev_here, &here);
-                    let rod = prev_right + left + if left > 0.0 { ROD_PADDING_ACCIDENTAL } else { ROD_PADDING };
+                    // `merge_springs`: at least 0.3 more than the notes'
+                    // least distance (`Note_spacing::get_spacing`: their
+                    // outlines, no padding, PaperColumn's
+                    // `skyline-vertical-padding`).
+                    let spring = spring.max(Self::box_distance(&outlines[j - 1], &boxes, 0.0, SKYLINE_VERTICAL_PADDING) + MERGED_SPRING_GAP);
+                    // The rods (`set_column_rods`): clear of every earlier
+                    // column of the bar by PaperColumn's padding.
+                    let rod = outlines.iter().zip(&xs).map(|(o, &xk)| xk + Self::box_distance(o, &boxes, COLUMN_PADDING, 0.0)).fold(f32::MIN, f32::max) - cx;
                     // Grace notes squeezed into the note before them would
                     // collide: there the rod holds under compression.
                     squeeze += if here.iter().any(|n| !n.graces.is_empty()) { k.min((spring - rod).max(0.0) / -MAX_COMPRESSION) } else { k };
@@ -431,7 +529,7 @@ impl<'a> Engraver<'a> {
                 xs.push(cx);
                 breaks.push((cx, stretch));
                 squeezes.push((cx, squeeze));
-                prev_right = right;
+                outlines.push(boxes);
                 prev_here = here;
             }
             // To the closing barline's left edge (LilyPond's
@@ -449,7 +547,19 @@ impl<'a> Engraver<'a> {
             let (spring, k) = ideal(tlast, end - tlast, &prev_here).map(|(s, k)| (s + bar_corr + bar_left, k)).unwrap_or((0.0, 0.0));
             stretch += k;
             squeeze += k;
-            let mut x1 = cx + spring.max(prev_right + NOTE_TO_BAR_ROD + bar_left);
+            // The rod to the barline: its box (`extra-spacing-width` 0.1
+            // each side) over the staff, clear of every column's by the
+            // padding.
+            let bar_rod = outlines
+                .iter()
+                .zip(&xs)
+                .map(|(o, &xk)| {
+                    let parts = o.iter().map(|b| b.part).collect::<std::collections::BTreeSet<_>>();
+                    let bar: Vec<ColBox> = parts.into_iter().map(|part| ColBox { part, x0: -BAR_EXTRA_SPACING, x1: 0.0, y0: -2.0, y1: 2.0 }).collect();
+                    xk + Self::box_distance(o, &bar, COLUMN_PADDING, 0.0)
+                })
+                .fold(f32::MIN, f32::max);
+            let mut x1 = (cx + spring).max(bar_rod + bar_left);
             if m.multi > 1 {
                 // A multi-bar rest: a little wider for longer ones.
                 x1 = x1.max(x + 10.0 + 2.0 * (m.multi as f32).log2());
