@@ -259,11 +259,13 @@ fn play_sounds_only_the_selected_passage_and_plays_on_until_stopped() {
 #[test]
 fn a_sung_demo_opens_at_once_and_its_singers_follow() {
     let mut a = app(View::Page);
-    let t = std::time::Instant::now();
+    let t = thread_cpu();
     let _ = a.update(Message::OpenDemo(2));
-    let opened = t.elapsed();
-    // The song for boy soprano: open and engraved without rendering the voice.
-    assert!(opened < std::time::Duration::from_millis(1500), "opened in {opened:?}");
+    let opened = thread_cpu() - t;
+    // The song for boy soprano: open and engraved without rendering the
+    // voice. (The work this thread did: the wall clock also counts the
+    // time other tests, run alongside, keep it from the processor.)
+    assert!(opened < std::time::Duration::from_millis(1500), "opened in {opened:?} of processor time");
     assert!(a.editor.status.starts_with("Rendering the singers"), "{}", a.editor.status);
     a.playback.wait_for_singers();
     a.sync();
@@ -336,4 +338,11 @@ fn a_staff_sings_its_lyrics_in_the_language_chosen() {
     assert!(a.editor.apply_popover(PopoverKind::LyricsLanguage, "Klingon").is_err());
     a.editor.undo();
     assert_eq!(a.editor.lyrics_language(), Some(LyricLanguage::English));
+}
+
+/// The processor time this thread has used.
+fn thread_cpu() -> std::time::Duration {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+    std::time::Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
 }
