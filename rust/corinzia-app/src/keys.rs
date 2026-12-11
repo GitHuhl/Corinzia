@@ -172,6 +172,65 @@ pub enum Action {
     FirstSecondEndings,
 }
 
+impl Action {
+    /// Whether the action changes the music (not allowed in the Score
+    /// while it plays): anything but moving about, choosing, viewing,
+    /// files and the transport.
+    pub fn edits(&self) -> bool {
+        use Action::*;
+        !matches!(
+            self,
+            Escape
+                | Movement(_)
+                | MovementStep(_)
+                | Grid(_)
+                | GridStep(_)
+                | CaretBy(_)
+                | CaretBar(_)
+                | CaretBarEdge { .. }
+                | CaretStaff(_)
+                | Step { .. }
+                | Extend(_)
+                | Edge { .. }
+                | Staff(_)
+                | Copy
+                | Tab
+                | SelectAll
+                | SelectSimilar
+                | Layout
+                | Preferences
+                | AllMovements
+                | VoiceColours
+                | Save
+                | SaveAs
+                | Open
+                | New
+                | ZoomIn
+                | ZoomOut
+                | PlayStop
+                | Cycle
+                | Metronome
+                | ShowScore
+                | ShowMix
+                | ShowExplore
+                | ShowRoom
+                | ShowPanel(_)
+                | AuditionMotif(_)
+                | AddMotif
+                | EditMotif(_)
+                | DeleteMotif(_)
+                | ShowMotif(_)
+                | FitWidth
+                | Transposed
+                | Help
+                | Keypad
+                | Navigator
+                | Duration(_)
+                | SetVoice(_)
+        )
+    }
+}
+
 /// `key` is the logical key without Shift applied (iced's `key`).
 pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
     use Action::*;

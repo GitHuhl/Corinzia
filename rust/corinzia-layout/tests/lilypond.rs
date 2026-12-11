@@ -113,7 +113,7 @@ fn our_positions(list: &corinzia_layout::DisplayList) -> HashMap<u64, f32> {
     let mut out = HashMap::new();
     for i in &list.items {
         if let Item::Glyph { glyph, at, id, .. } = i {
-            if glyphs.contains(glyph) && *id != 0 {
+            if glyphs.contains(&(glyph & !corinzia_layout::font::FONT_FLAGS)) && *id != 0 {
                 let x = out.entry(*id).or_insert(at.x);
                 *x = at.x.min(*x);
             }
@@ -126,7 +126,7 @@ fn our_positions(list: &corinzia_layout::DisplayList) -> HashMap<u64, f32> {
 /// rests aside): (label, ours, LilyPond).
 fn compare(name: &str, s: &Score) -> Option<Vec<(String, f32, f32)>> {
     let lily = lilypond_positions(&to_ly(s, None))?;
-    let ours = our_positions(&layout_line(s, &Options::default()));
+    let ours = our_positions(&layout_line(s, &common::lilypond_options()));
     let bar = s.meter.first().map(|m| Frac::new(m.num, m.den)).unwrap_or(Frac::int(1));
     let mut rows = Vec::new();
     for p in &s.parts {
@@ -184,9 +184,9 @@ fn justification_against_lilypond() {
             return;
         };
         let lj = lilypond_positions(&to_ly(&s, Some(110.0))).unwrap();
-        let natural = layout_line(&s, &Options::default());
+        let natural = layout_line(&s, &common::lilypond_options());
         let or = our_positions(&natural);
-        let oj = our_positions(&layout_line_at(&s, &Options::default(), natural.width * 1.5));
+        let oj = our_positions(&layout_line_at(&s, &common::lilypond_options(), natural.width * 1.5));
         let ids: Vec<u64> = s.parts[0].voices[0].events.iter().map(|e| e.pitches.first().map_or(e.id, |p| p.id)).collect();
         let shares = |r: &dyn Fn(u64) -> f32, j: &dyn Fn(u64) -> f32| -> Vec<f32> {
             let extra: Vec<f32> = ids.windows(2).map(|w| (j(w[1]) - j(w[0])) - (r(w[1]) - r(w[0]))).collect();
@@ -239,7 +239,7 @@ fn breaks(s: &Score, line_sp: f32) -> Option<(Vec<i64>, Vec<i64>)> {
             last = sys;
         }
     }
-    let opt = Options { names: false, ..Options::default() };
+    let opt = Options { names: false, ..common::lilypond_options() };
     let spec = corinzia_layout::PageSpec { width: line_sp + 2.0 * 8.0 - opt.margin, height: 10_000.0, ..Default::default() };
     let pages = corinzia_layout::layout_pages(s, &opt, &spec);
     let mut ours: Vec<i64> = Vec::new();
@@ -331,7 +331,7 @@ fn stems_against_lilypond() {
             eprintln!("lilypond not found; skipping");
             return;
         };
-        let ours = our_stems(&s, &layout_line(&s, &Options::default()));
+        let ours = our_stems(&s, &layout_line(&s, &common::lilypond_options()));
         eprintln!("{name}:");
         for e in &s.parts[0].voices[0].events {
             let Some(p) = e.pitches.first() else { continue };
@@ -381,7 +381,7 @@ fn staff_distances_against_lilypond() {
             })
             .collect();
         let lily = ys[0] - ys[1];
-        let l = layout_line(&s, &Options { names: false, ..Options::default() });
+        let l = layout_line(&s, &Options { names: false, ..common::lilypond_options() });
         let ours = l.staves[1].top - l.staves[0].top;
         eprintln!("{top:20} / {bottom:20}: lilypond {lily:5.2}  ours {ours:5.2}");
         worst = worst.max((ours - lily).abs());
@@ -435,7 +435,7 @@ fn slurs_against_lilypond() {
             eprintln!("lilypond not found; skipping");
             return;
         };
-        let list = layout_line(&s, &Options { names: false, ..Options::default() });
+        let list = layout_line(&s, &Options { names: false, ..common::lilypond_options() });
         let heads: HashMap<u64, f32> = list.items.iter().filter_map(|i| match i { Item::Glyph { at, id, .. } => Some((*id, at.y)), _ => None }).collect();
         eprintln!("{name}:");
         let evs = &s.parts[0].voices[0].events;
@@ -514,7 +514,7 @@ fn hairpins_against_lilypond() {
             eprintln!("lilypond not found; skipping");
             return;
         };
-        let list = layout_line(&s, &Options { names: false, ..Options::default() });
+        let list = layout_line(&s, &Options { names: false, ..common::lilypond_options() });
         let heads: HashMap<u64, f32> = list.items.iter().filter_map(|i| match i { Item::Glyph { at, id, .. } => Some((*id, at.x)), _ => None }).collect();
         // Ours: each hairpin's two strokes, by the id of its first head.
         let mut ours: HashMap<u64, (f32, f32, f32, f32)> = HashMap::new();

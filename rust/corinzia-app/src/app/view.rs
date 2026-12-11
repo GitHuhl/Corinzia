@@ -703,17 +703,24 @@ impl App {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
             let m = &self.mix;
-            (m.arrange_hash, m.arrange_ppq.to_bits(), m.arrange_scroll.to_bits(), m.arrange_scroll_y.to_bits(), self.prefs.layout.header_width.to_bits(), self.prefs.layout.lane_height.to_bits(), &self.prefs.theme, m.strip).hash(&mut h);
+            (m.arrange_hash, m.arrange_ppq.to_bits(), m.arrange_scroll_y.to_bits(), self.prefs.layout.header_width.to_bits(), self.prefs.layout.lane_height.to_bits(), &self.prefs.theme, m.strip).hash(&mut h);
             let ids = self.score.selected.iter().fold(0u64, |a, id| a ^ id.wrapping_mul(0x9E37_79B9_7F4A_7C15));
             (self.score.selected.len(), ids).hash(&mut h);
             h.finish()
         };
-        if self.mix.arrange_drawn.replace(fingerprint) != fingerprint {
+        // Scrolling sideways only moves the lanes' drawing, made a view's
+        // width wider each side; it is made again past that.
+        let margin = self.window.width.max(400.0);
+        let changed = self.mix.arrange_drawn.replace(fingerprint) != fingerprint;
+        if changed {
             self.mix.arrange_cache.clear();
         }
+        if changed || (self.mix.arrange_scroll - self.mix.arrange_anchor.get()).abs() > margin * 0.9 {
+            self.mix.arrange_anchor.set(self.mix.arrange_scroll);
+            self.mix.arrange_body.clear();
+        }
         let mute_solo: Vec<(bool, bool)> = self.mix.arrange.lanes.iter().map(|l| ed.project.track(l.track).map_or((false, false), |t| (t.mute, t.solo))).collect();
-        Element::from(
-            canvas(arrange::ArrangeView {
+        Element::from(crate::score_canvas::ArrangeCanvas::new(arrange::ArrangeView {
                 content: &self.mix.arrange,
                 pixels_per_quarter: self.mix.arrange_ppq,
                 scroll_x: self.mix.arrange_scroll,
@@ -724,6 +731,9 @@ impl App {
                 playhead,
                 cursor: Some(quarters(ed.caret)),
                 cache: &self.mix.arrange_cache,
+                body: &self.mix.arrange_body,
+                anchor: self.mix.arrange_anchor.get(),
+                margin,
                 curves: &self.mix.arrange_curves,
                 clips: &self.mix.arrange_clips,
                 selected_clip: self.mix.selected_clip.map(|s| s.1),
@@ -732,10 +742,7 @@ impl App {
                 drop_at,
                 selected_track: self.mix.strip,
                 levels: self.mix.arrange.lanes.iter().map(|l| self.playback.level(l.track)).collect(),
-            })
-            .width(Length::Fill)
-            .height(Length::Fill),
-        )
+            }))
         .map(Message::Arrange)
     }
 

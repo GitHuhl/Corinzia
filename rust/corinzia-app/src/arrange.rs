@@ -400,6 +400,7 @@ pub struct State {
     last_empty: Option<std::time::Instant>,
 }
 
+#[derive(Clone)]
 pub struct ArrangeView<'a> {
     pub content: &'a Content,
     pub pixels_per_quarter: f32,
@@ -413,6 +414,11 @@ pub struct ArrangeView<'a> {
     /// Where playback starts (the caret, quarters), shown while stopped.
     pub cursor: Option<f64>,
     pub cache: &'a canvas::Cache,
+    /// The lanes' drawing, made at the scroll `anchor` a `margin` wider
+    /// each side and moved as the view scrolls.
+    pub body: &'a canvas::Cache,
+    pub anchor: f32,
+    pub margin: f32,
     /// Per lane: its automation, when shown (clicks there edit it).
     pub curves: &'a [Option<Curve>],
     pub clips: &'a [ClipBlock],
@@ -797,76 +803,44 @@ impl canvas::Program<ArrangeEvent> for ArrangeView<'_> {
         }
     }
 
-    fn draw(&self, _state: &Self::State, renderer: &Renderer, _theme: &Theme, bounds: Rectangle, _cursor: mouse::Cursor) -> Vec<Geometry> {
+    fn draw(&self, state: &Self::State, renderer: &Renderer, theme: &Theme, bounds: Rectangle, cursor: mouse::Cursor) -> Vec<Geometry> {
+        let l = self.layers(state, renderer, theme, bounds, cursor);
+        let mut out = l.body;
+        out.extend(l.fixed);
+        out.extend(l.above);
+        out
+    }
+}
+
+/// The arrange view drawn in layers: the lanes and ruler (`body`), drawn
+/// once over a strip wider than the view at the scroll `anchor` and then
+/// only moved by `shift` as the view scrolls; the headers (`fixed`) over
+/// them; and what changes often (`above`).
+pub struct Layers {
+    pub body: Vec<Geometry>,
+    pub shift: f32,
+    pub fixed: Vec<Geometry>,
+    pub above: Vec<Geometry>,
+}
+
+impl ArrangeView<'_> {
+    pub fn layers(&self, _state: &State, renderer: &Renderer, _theme: &Theme, bounds: Rectangle, _cursor: mouse::Cursor) -> Layers {
         let c = self.content;
+        // The body as drawn at the anchor: a view's width more each side.
+        let at = ArrangeView { scroll_x: self.anchor, curves: self.curves, clips: self.clips, mute_solo: Vec::new(), levels: Vec::new(), ..*self };
+        let margin = self.margin;
+        let body = {
+            let s = &at;
+            self.body.draw(renderer, Size::new(bounds.width + margin, bounds.height), |f: &mut Frame| {
+                let this = s;
+                let (lo, hi) = (this.header - margin, bounds.width + margin);
+                this.draw_body(f, bounds, lo, hi);
+            })
+        };
         let geometry = self.cache.draw(renderer, bounds.size(), |f: &mut Frame| {
             let pal = crate::theme::palette();
             let bold = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT };
             let bottom = self.row_y(c.rows.len()).min(bounds.height);
-            f.fill_rectangle(Point::ORIGIN, bounds.size(), pal.base);
-            // Rows: lanes (the selected track's lit), and folders' headers.
-            for (i, row) in c.rows.iter().enumerate() {
-                let y = self.row_y(i);
-                if y + self.lane_height < RULER || y > bounds.height {
-                    continue;
-                }
-                let lit = matches!(row, Row::Lane(l) if self.selected_track == Some(c.lanes[*l].track));
-                let bg = match row {
-                    Row::Folder { .. } => pal.surface,
-                    _ if lit => Color { a: 1.0, ..mix(pal.desk, pal.hover, 0.5) },
-                    _ => pal.desk,
-                };
-                f.fill_rectangle(Point::new(self.header, y), Size::new(bounds.width - self.header, self.lane_height), bg);
-                f.stroke(&Path::line(Point::new(self.header, y + self.lane_height), Point::new(bounds.width, y + self.lane_height)), Stroke::default().with_width(1.0).with_color(pal.base));
-            }
-            // The grid: beats faint (when there is room for them), bars.
-            let beat_px = c.beats.windows(2).map(|w| ((w[1] - w[0]) as f32) * self.pixels_per_quarter).fold(f32::MAX, f32::min);
-            if beat_px > 10.0 {
-                for &bq in &c.beats {
-                    let x = self.x(bq);
-                    if x > self.header && x < bounds.width {
-                        f.stroke(&Path::line(Point::new(x, RULER), Point::new(x, bottom)), Stroke::default().with_width(1.0).with_color(Color { a: 0.35, ..pal.line }));
-                    }
-                }
-            }
-            for &bq in c.bars.iter() {
-                let x = self.x(bq);
-                if x > self.header && x < bounds.width {
-                    f.stroke(&Path::line(Point::new(x, RULER), Point::new(x, bottom)), Stroke::default().with_width(1.0).with_color(pal.line));
-                }
-            }
-            // Items: each lane's notes in bodies of its colour, a title bar
-            // with its name, the notes inside.
-            let title = self.title_h();
-            for &(lane, a, b) in c.items.iter().filter(|it| c.row_of.get(it.0).copied().flatten().is_some()) {
-                let (x0, x1) = (self.x(a).max(self.header), self.x(b).min(bounds.width));
-                if x1 <= x0 {
-                    continue;
-                }
-                let l = &c.lanes[lane];
-                let y = self.lane_y(lane) + 2.0;
-                let h = self.lane_height - 4.0;
-                f.fill_rectangle(Point::new(x0, y), Size::new(x1 - x0, h), Color { a: 0.22, ..l.color });
-                if title > 0.0 {
-                    f.fill_rectangle(Point::new(x0, y), Size::new(x1 - x0, title), Color { a: 0.75, ..mix(l.color, Color::BLACK, 0.25) });
-                    if self.x(a) >= self.header - 1.0 && x1 - x0 > 30.0 {
-                        f.fill_text(Text { content: l.name.clone(), position: Point::new(x0 + 4.0, y + 1.0), size: iced::Pixels(10.0), color: Color::WHITE, ..Text::default() });
-                    }
-                }
-                f.stroke(&Path::rectangle(Point::new(x0, y), Size::new(x1 - x0, h)), Stroke::default().with_width(1.0).with_color(Color { a: 0.9, ..mix(l.color, Color::BLACK, 0.3) }));
-            }
-            for b in c.blocks.iter().filter(|b| c.row_of.get(b.lane).copied().flatten().is_some()) {
-                let r = self.block_rect(b);
-                if r.x + r.width < self.header || r.x > bounds.width {
-                    continue;
-                }
-                let color = if self.selected.contains(&b.element) { pal.accent } else { mix(c.lanes[b.lane].color, Color::WHITE, 0.45) };
-                f.fill_rectangle(Point::new(r.x.max(self.header), r.y), Size::new(r.width - (self.header - r.x).max(0.0), r.height), color);
-            }
-            // Clips, with their waveform and fades.
-            for clip in self.clips.iter().filter(|x| c.row_of.get(x.lane).copied().flatten().is_some()) {
-                draw_clip(f, self, clip, bounds.width);
-            }
             // Track headers over everything that scrolled under them.
             f.fill_rectangle(Point::ORIGIN, Size::new(self.header, bounds.height), pal.surface);
             for (i, row) in c.rows.iter().enumerate() {
@@ -894,30 +868,6 @@ impl canvas::Program<ArrangeEvent> for ArrangeView<'_> {
                 if self.lane_height >= 40.0 {
                     let kind = if l.mixer { if l.track == crate::editor::MASTER { "Master" } else { "Bus" } } else if l.audio { "Audio" } else { "Instrument" };
                     f.fill_text(Text { content: kind.into(), position: Point::new(indent + 28.0, y + 21.0), size: iced::Pixels(10.0), color: pal.faint, ..Text::default() });
-                }
-            }
-            // The ruler over the rows scrolled under it: bar numbers, beat
-            // ticks, the headers' edge.
-            f.fill_rectangle(Point::ORIGIN, Size::new(bounds.width, RULER), pal.surface);
-            f.stroke(&Path::line(Point::new(0.0, RULER - 0.5), Point::new(bounds.width, RULER - 0.5)), Stroke::default().with_width(1.0).with_color(pal.base));
-            if beat_px > 6.0 {
-                for &bq in &c.beats {
-                    let x = self.x(bq);
-                    if x > self.header && x < bounds.width {
-                        f.stroke(&Path::line(Point::new(x, RULER - 5.0), Point::new(x, RULER)), Stroke::default().with_width(1.0).with_color(pal.faint));
-                    }
-                }
-            }
-            let bar_px = c.bars.windows(2).map(|w| ((w[1] - w[0]) as f32) * self.pixels_per_quarter).fold(f32::MAX, f32::min);
-            let every = if bar_px >= 28.0 { 1 } else if bar_px >= 14.0 { 2 } else if bar_px >= 7.0 { 4 } else { 8 };
-            for (n, &bq) in c.bars.iter().enumerate() {
-                let x = self.x(bq);
-                if x < self.header || x > bounds.width {
-                    continue;
-                }
-                f.stroke(&Path::line(Point::new(x, RULER - 11.0), Point::new(x, RULER)), Stroke::default().with_width(1.0).with_color(pal.dim));
-                if n + 1 < c.bars.len() && n % every == 0 {
-                    f.fill_text(Text { content: format!("{}", n + 1), position: Point::new(x + 3.0, 3.0), size: iced::Pixels(11.0), color: pal.text, font: iced::Font::MONOSPACE, ..Text::default() });
                 }
             }
             f.fill_rectangle(Point::ORIGIN, Size::new(self.header, RULER), pal.surface);
@@ -1038,20 +988,115 @@ impl canvas::Program<ArrangeEvent> for ArrangeView<'_> {
                 overlay.stroke(&Path::line(Point::new(x, 0.0), Point::new(x, bounds.height)), Stroke::default().with_width(1.5).with_color(crate::theme::palette().accent));
             }
         }
-        vec![geometry, overlay.into_geometry()]
+        Layers { body: vec![body], shift: self.anchor - self.scroll_x, fixed: vec![geometry], above: vec![overlay.into_geometry()] }
+    }
+
+    /// The lanes, grid, items, clips and ruler, from `lo` to `hi`.
+    fn draw_body(&self, f: &mut Frame, bounds: Rectangle, lo: f32, hi: f32) {
+        let c = self.content;
+            let pal = crate::theme::palette();
+            let bottom = self.row_y(c.rows.len()).min(bounds.height);
+            f.fill_rectangle(Point::new(lo, 0.0), Size::new(hi - lo, bounds.height), pal.base);
+            // Rows: lanes (the selected track's lit), and folders' headers.
+            for (i, row) in c.rows.iter().enumerate() {
+                let y = self.row_y(i);
+                if y + self.lane_height < RULER || y > bounds.height {
+                    continue;
+                }
+                let lit = matches!(row, Row::Lane(l) if self.selected_track == Some(c.lanes[*l].track));
+                let bg = match row {
+                    Row::Folder { .. } => pal.surface,
+                    _ if lit => Color { a: 1.0, ..mix(pal.desk, pal.hover, 0.5) },
+                    _ => pal.desk,
+                };
+                f.fill_rectangle(Point::new(lo, y), Size::new(hi - lo, self.lane_height), bg);
+                f.stroke(&Path::line(Point::new(lo, y + self.lane_height), Point::new(hi, y + self.lane_height)), Stroke::default().with_width(1.0).with_color(pal.base));
+            }
+            // The grid: beats faint (when there is room for them), bars.
+            let beat_px = c.beats.windows(2).map(|w| ((w[1] - w[0]) as f32) * self.pixels_per_quarter).fold(f32::MAX, f32::min);
+            if beat_px > 10.0 {
+                for &bq in &c.beats {
+                    let x = self.x(bq);
+                    if x > lo && x < hi {
+                        f.stroke(&Path::line(Point::new(x, RULER), Point::new(x, bottom)), Stroke::default().with_width(1.0).with_color(Color { a: 0.35, ..pal.line }));
+                    }
+                }
+            }
+            for &bq in c.bars.iter() {
+                let x = self.x(bq);
+                if x > lo && x < hi {
+                    f.stroke(&Path::line(Point::new(x, RULER), Point::new(x, bottom)), Stroke::default().with_width(1.0).with_color(pal.line));
+                }
+            }
+            // Items: each lane's notes in bodies of its colour, a title bar
+            // with its name, the notes inside.
+            let title = self.title_h();
+            for &(lane, a, b) in c.items.iter().filter(|it| c.row_of.get(it.0).copied().flatten().is_some()) {
+                let (x0, x1) = (self.x(a).max(lo), self.x(b).min(hi));
+                if x1 <= x0 {
+                    continue;
+                }
+                let l = &c.lanes[lane];
+                let y = self.lane_y(lane) + 2.0;
+                let h = self.lane_height - 4.0;
+                f.fill_rectangle(Point::new(x0, y), Size::new(x1 - x0, h), Color { a: 0.22, ..l.color });
+                if title > 0.0 {
+                    f.fill_rectangle(Point::new(x0, y), Size::new(x1 - x0, title), Color { a: 0.75, ..mix(l.color, Color::BLACK, 0.25) });
+                    if self.x(a) >= lo - 1.0 && x1 - x0 > 30.0 {
+                        f.fill_text(Text { content: l.name.clone(), position: Point::new(x0 + 4.0, y + 1.0), size: iced::Pixels(10.0), color: Color::WHITE, ..Text::default() });
+                    }
+                }
+                f.stroke(&Path::rectangle(Point::new(x0, y), Size::new(x1 - x0, h)), Stroke::default().with_width(1.0).with_color(Color { a: 0.9, ..mix(l.color, Color::BLACK, 0.3) }));
+            }
+            for b in c.blocks.iter().filter(|b| c.row_of.get(b.lane).copied().flatten().is_some()) {
+                let r = self.block_rect(b);
+                if r.x + r.width < lo || r.x > hi {
+                    continue;
+                }
+                let color = if self.selected.contains(&b.element) { pal.accent } else { mix(c.lanes[b.lane].color, Color::WHITE, 0.45) };
+                f.fill_rectangle(Point::new(r.x.max(lo), r.y), Size::new(r.width - (lo - r.x).max(0.0), r.height), color);
+            }
+            // Clips, with their waveform and fades.
+            for clip in self.clips.iter().filter(|x| c.row_of.get(x.lane).copied().flatten().is_some()) {
+                draw_clip(f, self, clip, lo, hi);
+            }
+            // The ruler over the rows scrolled under it: bar numbers, beat
+            // ticks, the headers' edge.
+            f.fill_rectangle(Point::new(lo, 0.0), Size::new(hi - lo, RULER), pal.surface);
+            f.stroke(&Path::line(Point::new(lo, RULER - 0.5), Point::new(hi, RULER - 0.5)), Stroke::default().with_width(1.0).with_color(pal.base));
+            if beat_px > 6.0 {
+                for &bq in &c.beats {
+                    let x = self.x(bq);
+                    if x > lo && x < hi {
+                        f.stroke(&Path::line(Point::new(x, RULER - 5.0), Point::new(x, RULER)), Stroke::default().with_width(1.0).with_color(pal.faint));
+                    }
+                }
+            }
+            let bar_px = c.bars.windows(2).map(|w| ((w[1] - w[0]) as f32) * self.pixels_per_quarter).fold(f32::MAX, f32::min);
+            let every = if bar_px >= 28.0 { 1 } else if bar_px >= 14.0 { 2 } else if bar_px >= 7.0 { 4 } else { 8 };
+            for (n, &bq) in c.bars.iter().enumerate() {
+                let x = self.x(bq);
+                if x < lo || x > hi {
+                    continue;
+                }
+                f.stroke(&Path::line(Point::new(x, RULER - 11.0), Point::new(x, RULER)), Stroke::default().with_width(1.0).with_color(pal.dim));
+                if n + 1 < c.bars.len() && n % every == 0 {
+                    f.fill_text(Text { content: format!("{}", n + 1), position: Point::new(x + 3.0, 3.0), size: iced::Pixels(11.0), color: pal.text, font: iced::Font::MONOSPACE, ..Text::default() });
+                }
+            }
     }
 }
 
 /// A clip: a block in the lane's colour (grey when muted), its waveform,
 /// its fades as lines from the top corners, its name.
-fn draw_clip(f: &mut Frame, v: &ArrangeView, c: &ClipBlock, width: f32) {
+fn draw_clip(f: &mut Frame, v: &ArrangeView, c: &ClipBlock, lo: f32, width: f32) {
     let r = v.clip_rect(c);
-    if r.x + r.width < v.header || r.x > width {
+    if r.x + r.width < lo || r.x > width {
         return;
     }
     let base = if c.muted { Color::from_rgb(0.55, 0.55, 0.58) } else { v.content.lanes.get(c.lane).map(|l| l.color).unwrap_or(PALETTE[0]) };
     let selected = v.selected_clip == Some(c.clip);
-    let (x0, x1) = (r.x.max(v.header), (r.x + r.width).min(width));
+    let (x0, x1) = (r.x.max(lo), (r.x + r.width).min(width));
     f.fill_rectangle(Point::new(x0, r.y), Size::new(x1 - x0, r.height), Color { a: 0.35, ..base });
     let wave = Color { a: 0.9, ..base };
     if let Some(d) = c.data.as_ref().filter(|d| !d.peaks.is_empty()) {
@@ -1116,7 +1161,7 @@ fn draw_clip(f: &mut Frame, v: &ArrangeView, c: &ClipBlock, width: f32) {
         }
     }
     f.stroke(&Path::rectangle(Point::new(x0, r.y), Size::new(x1 - x0, r.height)), Stroke::default().with_width(if selected { 2.0 } else { 1.0 }).with_color(if selected { crate::theme::palette().accent } else { base }));
-    if r.x >= v.header - 1.0 {
+    if r.x >= lo - 1.0 {
         f.fill_text(Text { content: c.name.clone(), position: Point::new(r.x + 4.0, r.y + 2.0), size: iced::Pixels(11.0), ..Text::default() });
     }
 }

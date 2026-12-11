@@ -501,8 +501,8 @@ pub(super) fn dashes(e: &mut Engraver, x0: f32, x1: f32, y: f32, id: u64) {
 
 impl<'a> Engraver<'a> {
 
-    /// Bar numbers as the options ask: at a system's start above the clef
-    /// (or under the bottom staff), elsewhere centred on the bar's barline;
+    /// Bar numbers as the options ask: at a system's start ending at its
+    /// left edge (or under the bottom staff), elsewhere from the barline;
     /// in a box if asked.
     fn draw_bar_numbers(&mut self) {
         let style = self.opt.bar_numbers;
@@ -521,7 +521,10 @@ impl<'a> Engraver<'a> {
             }
             let text = n.to_string();
             let w = text_width(&text, BAR_NUMBER_SIZE, false);
-            let x = if starts_system { self.left } else { x0 - w / 2.0 };
+            // `self-alignment-X` (break-alignment-list LEFT LEFT RIGHT)
+            // on the left edge or the barline: a system's ends at the
+            // line's left edge, the others start at their barline.
+            let x = if starts_system { self.left - w } else if i > 0 { self.ms[i - 1].x1 } else { x0 };
             let pad = if style.boxed { 0.35 } else { 0.0 };
             let (part, y) = if style.below {
                 let under = self.sky[bottom].bottom_over(x - pad, x + w + pad);
