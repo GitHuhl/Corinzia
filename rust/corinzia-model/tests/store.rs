@@ -18,7 +18,7 @@ fn sample() -> Project {
         dynamic: Some(5),
         spans: 4,
         lyrics: vec![Lyric { verse: 1, text: "Glo".into(), hyphen: true, extend: false }, Lyric { verse: 2, text: "Ah".into(), hyphen: false, extend: true }],
-        graces: vec![Grace { id: id + 100, heads: vec![Head { id: id + 101, pitch: Pitch { step: 1, alter: 0, octave: 5 }, tie: false, velocity: 0 }], base: 16, slash: true }],
+        graces: vec![Grace { id: id + 100, heads: vec![Head { id: id + 101, pitch: Pitch { step: 1, alter: 0, octave: 5 }, tie: false, velocity: 0 }], base: 16, slash: true, slur: true }],
         fingering: vec![3],
     };
     // Events across two storage chunks (chunk = 4 whole notes).

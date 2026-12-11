@@ -531,6 +531,7 @@ pub struct Grace {
     pub pitches: Vec<Pitch>,
     pub base: u8,
     pub slash: bool,
+    pub slur: bool,
 }
 
 #[derive(Debug, Clone, Copy)]

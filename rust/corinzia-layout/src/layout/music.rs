@@ -326,7 +326,7 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
                                         })
                                         .collect();
                                     hs.sort_by_key(|h| h.dia);
-                                    GraceGeom { id: g.id, heads: hs, base: g.base.max(8), slash: g.slash }
+                                    GraceGeom { id: g.id, heads: hs, base: g.base.max(8), slash: g.slash, slur: g.slur }
                                 })
                                 .collect()
                         } else {

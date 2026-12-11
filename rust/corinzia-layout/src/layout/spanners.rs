@@ -232,4 +232,99 @@ impl<'a> Engraver<'a> {
         }
         self.out.items.extend(items);
     }
+
+    /// The slur from an \\acciaccatura's or \\appoggiatura's graces to
+    /// their main note, placed by the same scorer as any slur (LilyPond's
+    /// grace slur is an ordinary Slur over the grace and main columns).
+    pub(super) fn draw_grace_slurs(&mut self) {
+        use crate::slur;
+        let d = self.font.defaults;
+        let s = GRACE_SCALE;
+        let th = d.stem_thickness;
+        let mut items = Vec::new();
+        for i in 0..self.notes.len() {
+            let n = &self.notes[i];
+            if n.rest || n.heads.is_empty() || !n.graces.iter().any(|g| g.slur) {
+                continue;
+            }
+            let n = n.clone();
+            let up = n.voice % 2 == 1;
+            let poly = self.notes.iter().any(|o| o.part == n.part && o.measure == n.measure && o.voice != n.voice && !o.whole_bar);
+            // Grace stems point up in one voice, and the slur goes against them
+            // (below), whichever way the main note's stem points, as LilyPond does.
+            let above = if poly { up } else { !up };
+            let dir = if above { -1.0 } else { 1.0 };
+            let offsets = self.grace_offsets(&n);
+            let beamed = n.graces.len() > 1;
+            // The graces' stems as drawn: (x, low y, high y).
+            let stem_of = |id: u64, s: &Self| {
+                s.out.items.iter().find_map(|it| match it {
+                    Item::Line { from, to, id: lid, .. } if *lid == id && (from.x - to.x).abs() < 1e-3 => Some((from.x, from.y.min(to.y), from.y.max(to.y))),
+                    _ => None,
+                })
+            };
+            let mut columns = Vec::new();
+            let mut first = None;
+            for (k, (g, &dx)) in n.graces.iter().zip(&offsets).enumerate() {
+                let hx = n.x + dx;
+                let hy = if above { self.y(n.part, g.heads[g.heads.len() - 1].pos) } else { self.y(n.part, g.heads[0].pos) };
+                let head = hy + dir * 0.5 * s;
+                let st = stem_of(g.id, self);
+                let toward = up == above;
+                let col = match st {
+                    Some((sx, lo, hi)) if toward => slur::Column { x: sx, head, stem: if above { lo } else { hi } + if beamed { dir * 0.5 * s } else { 0.0 } },
+                    _ => slur::Column { x: hx + HEAD_W * s / 2.0, head, stem: head },
+                };
+                if k == 0 {
+                    let stem = st.map(|(sx, lo, hi)| slur::Stem { x: (sx - th / 2.0, sx + th / 2.0), y: (lo, hi), toward, beamed_inward: beamed, beamed });
+                    let edge = if above { col.head.min(col.stem) } else { col.head.max(col.stem) };
+                    first = Some(slur::End { head: Some(((hx, hx + HEAD_W * s), hy)), stem, column_edge: edge, broken_at: (0.0, 0.0) });
+                }
+                columns.push(col);
+            }
+            let Some(first) = first else { continue };
+            let head_y = if above { self.y(n.part, n.heads[n.heads.len() - 1].pos) } else { self.y(n.part, n.heads[0].pos) };
+            let toward = n.has_stem() && n.stem_up == above;
+            let main = if toward {
+                slur::Column { x: n.stem_x, head: head_y + dir * 0.5, stem: n.stem_end + if n.beamed { dir * 0.25 } else { 0.0 } }
+            } else {
+                slur::Column { x: self.head_mid(&n), head: head_y + dir * 0.5, stem: head_y + dir * 0.5 }
+            };
+            columns.push(main);
+            let stem = n.has_stem().then(|| {
+                let ys = n.heads.iter().map(|h| self.y(n.part, h.pos)).chain(std::iter::once(n.stem_end));
+                let (lo, hi) = ys.fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
+                slur::Stem { x: (n.stem_x - th / 2.0, n.stem_x + th / 2.0), y: (lo, hi), toward, beamed_inward: n.beamed, beamed: n.beamed }
+            });
+            let edge = if above { main.head.min(main.stem) } else { main.head.max(main.stem) };
+            let last = slur::End { head: Some(((n.x, n.x + HEAD_W), head_y)), stem, column_edge: edge, broken_at: (0.0, 0.0) };
+            // The main note's accidentals to go around.
+            let heads: std::collections::HashSet<u64> = n.heads.iter().map(|h| h.id).collect();
+            let accidentals = [Glyph::Sharp, Glyph::Flat, Glyph::Natural, Glyph::DoubleSharp, Glyph::DoubleFlat].map(|g| g.codepoint());
+            let extra: Vec<slur::Extra> = self
+                .out
+                .items
+                .iter()
+                .filter(|it| heads.contains(&it.id()) && matches!(it, Item::Glyph { glyph, .. } if accidentals.contains(glyph)))
+                .map(|it| {
+                    let r = it.bounds(self.font);
+                    slur::Extra { x: (r[0], r[2]), y: (r[1], r[3]), inside: false, penalty: 3.0 }
+                })
+                .collect();
+            let pb = slur::Problem { dir, staff_top: self.top(n.part), ends: [first, last], columns, extra, avoid_slurs: Vec::new(), cross_staff: false };
+            let bez = slur::solve(&pb);
+            let [p0, p1, p2, p3] = bez.0;
+            let t = d.slur_midpoint_thickness / 2.0;
+            items.push(Item::Crescent {
+                from: pt(p0.0, p0.1),
+                c1: pt(p1.0, p1.1 + dir * t),
+                c2: pt(p2.0, p2.1 + dir * t),
+                to: pt(p3.0, p3.1),
+                d1: pt(p1.0, p1.1 - dir * t),
+                d2: pt(p2.0, p2.1 - dir * t),
+                id: n.graces[0].id,
+            });
+        }
+        self.out.items.extend(items);
+    }
 }

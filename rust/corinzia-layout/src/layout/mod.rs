@@ -218,6 +218,7 @@ struct GraceGeom {
     heads: Vec<Head>, // bottom to top
     base: u8,
     slash: bool,
+    slur: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -456,6 +457,7 @@ impl<'a> Engraver<'a> {
         self.draw_ties();
         self.draw_marks();
         self.draw_slurs();
+        self.draw_grace_slurs();
         self.draw_tabs();
         self.build_skylines();
         self.draw_tuplets();

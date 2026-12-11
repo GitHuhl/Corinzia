@@ -132,6 +132,8 @@ pub struct Grace {
     pub base: u8,
     /// Acciaccatura: a slashed stem, played as short as possible.
     pub slash: bool,
+    /// Slurred to its main note (\acciaccatura, \appoggiatura).
+    pub slur: bool,
 }
 impl Event {
     pub fn end(&self) -> Frac {

@@ -52,6 +52,7 @@ pub fn project() -> Project {
                         heads: g.pitches.iter().map(|h| Head { id: h.id, pitch: Pitch { step: h.step as i8, alter: h.alter, octave: h.octave }, tie: false, velocity: 0 }).collect(),
                         base: g.base,
                         slash: g.slash,
+                        slur: g.slur,
                     })
                     .collect(),
             })

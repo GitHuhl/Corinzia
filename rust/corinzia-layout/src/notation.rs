@@ -117,8 +117,8 @@ pub fn voice_and_slurs(text: &str, index: u8, next_id: &mut u64) -> (Voice, Vec<
     let mut open: Vec<(Frac, i64, i64)> = Vec::new(); // (start, actual, normal)
     let mut pending: Option<(i64, i64)> = None;
     // Grace notes: `\grace`/`\acciaccatura` arms the next note or group.
-    let mut grace_next: Option<bool> = None; // Some(slash)
-    let mut grace_group: Option<bool> = None;
+    let mut grace_next: Option<(bool, bool)> = None; // Some((slash, slur))
+    let mut grace_group: Option<(bool, bool)> = None;
     let mut graces: Vec<Grace> = Vec::new();
     // Re-glue chord closings with their duration/marks: "> 2~" -> ">2~"
     let mut tokens: Vec<String> = Vec::new();
@@ -150,14 +150,14 @@ pub fn voice_and_slurs(text: &str, index: u8, next_id: &mut u64) -> (Voice, Vec<
             continue;
         }
         if t == "\\grace" || t == "\\acciaccatura" || t == "\\appoggiatura" {
-            grace_next = Some(t == "\\acciaccatura");
+            grace_next = Some((t == "\\acciaccatura", t != "\\grace"));
             continue;
         }
         if t == "{" {
             if let Some((a, n)) = pending.take() {
                 open.push((at, a, n));
-            } else if let Some(slash) = grace_next.take() {
-                grace_group = Some(slash);
+            } else if let Some(g) = grace_next.take() {
+                grace_group = Some(g);
             }
             continue;
         }
@@ -231,14 +231,14 @@ pub fn voice_and_slurs(text: &str, index: u8, next_id: &mut u64) -> (Voice, Vec<
             rest = r.to_string();
         }
         // A grace note waits for the next note.
-        if let Some(slash) = grace_next.take().or(grace_group) {
+        if let Some((slash, slur)) = grace_next.take().or(grace_group) {
             let base = (Frac::new(1, 1) * Frac::new(dur.den, dur.num)).num.clamp(8, 64) as u8;
             let mut ps = pitches.clone();
             for p in ps.iter_mut() {
                 p.id = *next_id;
                 *next_id += 1;
             }
-            graces.push(Grace { id: *next_id, pitches: ps, base, slash });
+            graces.push(Grace { id: *next_id, pitches: ps, base, slash, slur });
             *next_id += 1;
             continue;
         }

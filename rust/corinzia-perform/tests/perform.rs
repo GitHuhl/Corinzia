@@ -238,8 +238,8 @@ fn grace_notes_play_on_the_beat_and_take_their_time_from_the_note() {
     let mut ids = Ids(100);
     let mut main = make_event(&mut ids, F::ZERO, f(1, 4), &[p(0, 0, 5)], 0);
     main.graces = vec![
-        Grace { id: 900, heads: vec![Head { id: 901, pitch: p(1, 0, 5), tie: false, velocity: 0 }], base: 16, slash: false },
-        Grace { id: 902, heads: vec![Head { id: 903, pitch: p(2, 0, 5), tie: false, velocity: 0 }], base: 16, slash: false },
+        Grace { id: 900, heads: vec![Head { id: 901, pitch: p(1, 0, 5), tie: false, velocity: 0 }], base: 16, slash: false, slur: false },
+        Grace { id: 902, heads: vec![Head { id: 903, pitch: p(2, 0, 5), tie: false, velocity: 0 }], base: 16, slash: false, slur: false },
     ];
     let m = movement(F::int(1), vec![main, make_event(&mut ids, f(1, 4), f(3, 4), &[], 0)]);
     let perf = perform(&m);

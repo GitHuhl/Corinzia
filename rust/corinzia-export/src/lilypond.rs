@@ -601,10 +601,12 @@ impl Writer<'_> {
             // Graces before the note.
             if !e.graces.is_empty() {
                 let slash = e.graces.iter().any(|g| g.slash);
-                let cmd = match (slash, e.graces.len()) {
-                    (true, 1) => "\\acciaccatura",
-                    (true, _) => "\\slashedGrace",
-                    _ => "\\grace",
+                let slur = e.graces.iter().any(|g| g.slur);
+                let cmd = match (slash, slur) {
+                    (true, true) => "\\acciaccatura",
+                    (true, false) => "\\slashedGrace",
+                    (false, true) => "\\appoggiatura",
+                    (false, false) => "\\grace",
                 };
                 let _ = write!(out, "{cmd} {{ ");
                 for g in &e.graces {

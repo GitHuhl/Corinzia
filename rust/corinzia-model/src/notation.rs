@@ -190,6 +190,7 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
                                                 .collect(),
                                             base: g.base,
                                             slash: g.slash,
+                                            slur: g.slur,
                                         })
                                         .collect()
                                 },
