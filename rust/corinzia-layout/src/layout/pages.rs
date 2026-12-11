@@ -167,17 +167,16 @@ impl Default for PageSpec {
     }
 }
 
-/// System breaks by dynamic programming over bar boundaries, as LilyPond's
-/// optimal breaker does: each line costs the square of its force (the room
-/// it must gain or give up, over its stretchability). Lines may be
-/// compressed down to `MAX_COMPRESSION`; a bar wider than the line gets a
-/// system to itself. Like LilyPond (`ragged-last = ##f`), the last line is
-/// justified too.
+/// LilyPond's `BAD_SPACING_PENALTY`: a breaking this bad is not one.
+const BAD_SPACING: f64 = 1e6;
+
+/// System breaks as LilyPond's optimal page breaker makes them on one
+/// page: see `break_range`. `force(a, b)` is the force of a line of bars
+/// `a..b` (LilyPond's `get_line_forces`: infinite where it cannot be).
 ///
 /// A system always ends before a bar in `forced`; with `per_system` > 0
 /// systems hold that many bars instead (still ending at forced breaks).
-pub(super) fn break_systems(natural: &[f32], stretch: &[f32], squeeze: &[f32], prefix: impl Fn(usize) -> f32, line: f32, forced: &[usize], per_system: usize) -> Vec<(usize, usize)> {
-    let n = natural.len();
+pub(super) fn break_systems(n: usize, force: impl Fn(usize, usize) -> f64, forced: &[usize], per_system: usize) -> Vec<(usize, usize)> {
     let mut cuts: Vec<usize> = forced.iter().copied().filter(|&f| f > 0 && f < n).collect();
     cuts.push(0);
     cuts.push(n);
@@ -194,73 +193,133 @@ pub(super) fn break_systems(natural: &[f32], stretch: &[f32], squeeze: &[f32], p
                 a = b;
             }
         } else {
-            out.extend(break_range(natural, stretch, squeeze, &prefix, line, lo, hi));
+            out.extend(break_range(&force, lo, hi));
         }
     }
     out
 }
 
-/// The optimal breaks of bars `lo..hi`. As in LilyPond's constrained
-/// breaker, a line's demerits are its force squared plus the square of
-/// its force's change from the line before (the first line follows a
-/// force of 0), so neighbouring lines are spaced alike.
-pub(super) fn break_range(natural: &[f32], stretch: &[f32], squeeze: &[f32], prefix: &impl Fn(usize) -> f32, line: f32, lo: usize, hi: usize) -> Vec<(usize, usize)> {
+/// The breaks of bars `lo..hi`, as LilyPond chooses them:
+///
+/// - For each number of lines, the breaking `Constrained_breaking` finds:
+///   least demerits, each line adding its force squared and the square
+///   of its change from the line before's (`combine_demerits`; the first
+///   line's from none).
+/// - Of those, the page breaker (`Optimal_page_breaking::solve`) keeps the
+///   one whose lines' forces squared sum least (`finalize_spacing_result`
+///   on one page that need not be filled: its page demerits are none),
+///   trying fewer lines than the ideal number, then more, until a count
+///   is hopeless.
+///
+/// (On real pages LilyPond also weighs how the systems fill them.)
+pub(super) fn break_range(force: &impl Fn(usize, usize) -> f64, lo: usize, hi: usize) -> Vec<(usize, usize)> {
     let n = hi - lo;
-    // force[a][b]: the line of bars lo+a..lo+b (None: too tight).
-    let mut force = vec![vec![None; n + 1]; n + 1];
-    for (a, row) in force.iter_mut().enumerate().take(n) {
-        let (mut sum, mut k, mut q) = (0.0, 0.0, 0.0);
-        for (b, slot) in row.iter_mut().enumerate().skip(a + 1) {
-            let i = lo + b - 1;
-            sum += natural[i];
-            k += stretch[i];
-            q += squeeze[i];
-            let width = prefix(lo + a) + sum;
-            let f = (line - width) / if width > line { q } else { k }.max(1e-3);
-            if f < MAX_COMPRESSION && b - a > 1 {
+    if n == 0 {
+        return vec![];
+    }
+    // Every line that may be: lines[a][b - a - 1], from bar lo + a.
+    let mut lines: Vec<Vec<f64>> = vec![vec![f64::INFINITY; n]; n];
+    for a in 0..n {
+        for b in a + 1..=n {
+            let f = force(lo + a, lo + b);
+            lines[a][b - a - 1] = f;
+            if f.is_infinite() {
                 break;
             }
-            *slot = Some(f);
         }
     }
-    // best[a][b]: least demerits of lines ending with the line a..b.
-    let mut best = vec![vec![f32::INFINITY; n + 1]; n + 1];
-    let mut from = vec![vec![0usize; n + 1]; n + 1];
-    for b in 1..=n {
-        for a in 0..b {
-            let Some(f) = force[a][b] else { continue };
-            if a == 0 {
-                best[0][b] = 2.0 * f * f + LINE_PENALTY;
+    let line = |a: usize, b: usize| lines[a][b - a - 1];
+    // best[k][b]: (demerits, the break before) of the best breaking of
+    // bars ..b into k + 1 lines.
+    let mut best: Vec<Vec<(f64, usize)>> = Vec::new();
+    for k in 0..n {
+        let mut row = vec![(f64::INFINITY, 0usize); n + 1];
+        for (b, cell) in row.iter_mut().enumerate().skip(k + 1) {
+            if k == 0 {
+                let f = line(0, b);
+                if f.is_finite() {
+                    *cell = (2.0 * f * f, 0);
+                }
                 continue;
             }
-            for c in 0..a {
-                let (Some(pf), d) = (force[c][a], best[c][a]) else { continue };
-                let dem = d + f * f + (pf - f) * (pf - f) + LINE_PENALTY;
-                if dem < best[a][b] {
-                    best[a][b] = dem;
-                    from[a][b] = c;
+            // (LilyPond tries the latest break first and stops at the
+            // first line that cannot be.)
+            for a in (k..b).rev() {
+                let f = line(a, b);
+                if f.is_infinite() {
+                    break;
+                }
+                let (prev_dem, prev_a) = best[k - 1][a];
+                if prev_dem.is_infinite() {
+                    continue;
+                }
+                let prev_f = line(prev_a, a);
+                let dem = prev_dem + f * f + (prev_f - f) * (prev_f - f);
+                if dem < cell.0 {
+                    *cell = (dem, a);
                 }
             }
         }
+        best.push(row);
     }
-    let mut a = (0..n).min_by(|&x, &y| best[x][n].total_cmp(&best[y][n])).unwrap_or(0);
-    let mut b = n;
-    let mut out = Vec::new();
-    loop {
-        out.push((lo + a, lo + b));
-        if a == 0 {
+    let breaking = |k: usize| -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        let mut b = n;
+        for kk in (0..=k).rev() {
+            let a = best[kk][b].1;
+            out.push((a, b));
+            b = a;
+        }
+        out.reverse();
+        out
+    };
+    // Its lines' forces squared, summed.
+    let score = |k: usize| -> f64 {
+        if best[k][n].0.is_infinite() {
+            return f64::INFINITY;
+        }
+        breaking(k).iter().map(|&(a, b)| line(a, b).powi(2)).sum()
+    };
+    let Some(ideal) = (0..n).filter(|&k| best[k][n].0.is_finite()).min_by(|&x, &y| best[x][n].0.total_cmp(&best[y][n].0)) else {
+        return vec![(lo, hi)];
+    };
+    let mut pick = (f64::INFINITY, ideal);
+    for k in (0..=ideal).rev() {
+        let sc = score(k);
+        crate::trace!("BREAKS {} {sc:.6} {}", k + 1, if sc.is_finite() { breaking(k).iter().map(|&(a, b)| format!("{}:{:.6}", lo + b, line(a, b))).collect::<Vec<_>>().join(" ") } else { String::new() });
+        if sc < pick.0 {
+            pick = (sc, k);
+        }
+        if sc >= BAD_SPACING {
             break;
         }
-        let c = from[a][b];
-        b = a;
-        a = c;
     }
-    out.reverse();
-    out
+    for k in ideal + 1..n {
+        let sc = score(k);
+        crate::trace!("BREAKS {} {sc:.6} {}", k + 1, if sc.is_finite() { breaking(k).iter().map(|&(a, b)| format!("{}:{:.6}", lo + b, line(a, b))).collect::<Vec<_>>().join(" ") } else { String::new() });
+        if sc < pick.0 {
+            pick = (sc, k);
+        }
+        if sc >= BAD_SPACING {
+            break;
+        }
+    }
+    crate::trace!("PICK {} {:.6}", pick.1 + 1, pick.0);
+    breaking(pick.1).into_iter().map(|(a, b)| (lo + a, lo + b)).collect()
+}
+
+/// LilyPond's `indent-default` (paper-defaults-init.ly), in millimetres.
+const INDENT_MM: f32 = 15.0;
+
+/// Millimetres per staff space on the page.
+fn mm_per_space(page: &PageSpec) -> f32 {
+    if page.space_pt > 0.0 { page.space_pt * 25.4 / 72.0 } else { 1.5875 }
 }
 
 /// The movement on pages: each page a display list in page coordinates.
 pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<DisplayList> {
+    // LilyPond's `indent` (15 mm) before the first system.
+    let opt = &Options { indent: INDENT_MM / mm_per_space(page), ..opt.clone() };
     let (ms, notes) = prepared(score, opt);
     if ms.is_empty() {
         return vec![];
@@ -269,29 +328,43 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     // the page margin: staves may run to x = line (+ that margin).
     let line = page.width - 2.0 * page.margin_x + opt.margin;
     // Natural bar widths from one unjustified line.
+    crate::trace!("STAGE natural");
     let natural_line = {
         let mut e = Engraver::new(score, opt, ms.clone(), notes.clone(), true, None);
         e.beam_groups();
         e.space();
         e
     };
-    let natural: Vec<f32> = (0..ms.len())
-        .map(|i| natural_line.ms[i].x1 - if i == 0 { natural_line.ms[0].x0 } else { natural_line.ms[i - 1].x1 })
-        .collect();
-    let first_prefix = natural_line.ms[0].x0;
-    let later_prefix = {
-        let e = Engraver::new(score, opt, vec![], vec![], false, None);
-        let clef_w = score.parts.iter().map(|p| e.width(clef_glyph(&p.clef).0)).fold(0.0f32, f32::max);
-        e.left + 0.8 + clef_w + 0.8 + 3.0
+    // Each line's force: its columns' springs and rods (the first bar's
+    // opening as at a line's start) solved for the room between the
+    // system's start and its closing barline, less a courtesy signature
+    // after it (LilyPond's `get_line_forces`, `force_penalty`).
+    let bar_col: Vec<usize> = (0..=ms.len()).map(|b| natural_line.cols.iter().position(|c| c.bar == Some(b)).unwrap_or(0)).collect();
+    let later_left = Engraver::new(score, opt, vec![], vec![], false, None).left;
+    let force = |a: usize, b: usize| -> f64 {
+        let (ia, ib) = (bar_col[a], bar_col[b]);
+        let left = if a == 0 { natural_line.left } else { later_left };
+        let tail = ms.get(b).filter(|c| c.key.is_some() || c.show_time).map_or(0.0, |c| natural_line.courtesy_layout(b - 1, c).3);
+        // (To the left edge of the closing barline, as it ends a line;
+        // its column in the natural line is where it starts mid-line.)
+        let bar = natural_line.bar_extent_at(b - 1, true).0;
+        let len = (line - tail - bar - left) as f64;
+        let sp = natural_line.spacer(ia, ib, a > 0);
+        let sol = sp.solve(len, false);
+        let f = sp.force_penalty(len, sol.force, false);
+        crate::trace!("LINE {a} {b} {:.6} {f:.6} {:.4} {len:.4} {}", sol.force, sp.configuration_length(0.0), sol.fits as u8);
+        if !sol.fits {
+            return if b == a + 1 { -200000.0 } else { f64::INFINITY };
+        }
+        f
     };
-    let stretch: Vec<f32> = natural_line.ms.iter().map(|m| m.stretch).collect();
-    let squeeze: Vec<f32> = natural_line.ms.iter().map(|m| m.squeeze).collect();
     // Breaks by hand: before the bars starting there.
     let bar_of = |t: Frac| ms.iter().position(|m| m.start == t);
     // (A frame breaks the system before its bar too.)
     let forced: Vec<usize> = score.breaks.iter().map(|b| b.0).chain(score.frames.iter().map(|f| f.at)).filter_map(bar_of).collect();
     let page_breaks: Vec<usize> = score.breaks.iter().filter(|b| b.1).filter_map(|b| bar_of(b.0)).collect();
-    let systems = break_systems(&natural, &stretch, &squeeze, |a| if a == 0 { first_prefix } else { later_prefix }, line, &forced, page.bars_per_system);
+    crate::trace!("STAGE breaking {line:.4} {:.4} {later_left:.4}", natural_line.left);
+    let systems = break_systems(ms.len(), force, &forced, page.bars_per_system);
 
     // Lay out each system, then stack them on pages by their real extents.
     let mut pages: Vec<DisplayList> = Vec::new();
@@ -364,6 +437,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     let built_systems: Vec<(usize, Sys)> = systems
         .iter()
         .map(|&(a, b)| {
+            crate::trace!("STAGE system {a} {b}");
             let list = system(score, opt, &ms, &notes, a, b, Some(line + opt.margin));
             let mut boxes: Vec<[f32; 4]> = list.items.iter().map(|it| it.bounds(font)).filter(|r| r.iter().all(|v| v.is_finite())).collect();
             boxes.extend(list.staves.iter().map(|st| [st.left, st.top, st.right, st.top + if st.single { 2.0 } else { 4.0 }]));
@@ -379,7 +453,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     // page break takes the break; a blank page is a page to itself.
     let avail_height = page.height - 2.0 * page.margin_y;
     let centre = page.width / 2.0 - (page.margin_x - opt.margin);
-    let mm_per_space = if page.space_pt > 0.0 { page.space_pt * 25.4 / 72.0 } else { 1.5875 };
+    let mm_per_space = mm_per_space(page);
     let frame_sys = |f: &Frame| -> (Sys, bool) {
         let mut list = DisplayList { width: line + opt.margin, ..Default::default() };
         let mut h = 0.0f32;

@@ -33,6 +33,17 @@
         </fontconfig>
       '';
 
+      # LilyPond with Corinzia's trace (nix/lilypond-trace.patch): with
+      # LILYPOND_TRACE_SPACING set it prints the springs and rods of every
+      # column and the force of every candidate line, as its line breaker
+      # sees them, for the engraving debugger (docs/ENGRAVING-DEBUG.md).
+      # Built on demand: `nix build .#lilypond-trace`.
+      lilypondTrace = pkgs: pkgs.lilypond.overrideAttrs (o: {
+        pname = "lilypond-trace";
+        patches = (o.patches or [ ]) ++ [ ./nix/lilypond-trace.patch ];
+        doCheck = false;
+      });
+
       # CHIMERA, the singing voice: a git dependency (our fork, pinned to a
       # commit; see docs/CHIMERA.md). Its source's hash: update with the pin.
       chimeraHashes = { "chimera-0.2.2" = "sha256-6Lb+g2rurFMoBrOZw42rvjfOjCWHSgwHmRgHZwUv1I4="; };
@@ -226,7 +237,7 @@
         '';
       };
     in {
-      packages = forAll (pkgs: { default = corinzia pkgs; }
+      packages = forAll (pkgs: { default = corinzia pkgs; lilypond-trace = lilypondTrace pkgs; }
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           appimage = appimage pkgs;
           windows = windows pkgs;

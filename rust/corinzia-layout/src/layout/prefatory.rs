@@ -185,8 +185,8 @@ impl<'a> Engraver<'a> {
     }
 
     /// The next system's key change, as a courtesy after the last barline.
-    pub(super) fn courtesy_keys(&self, c: &Measure) -> Vec<Option<KeyRows>> {
-        let Some(last) = self.ms.last() else { return vec![] };
+    pub(super) fn courtesy_keys(&self, mi: usize, c: &Measure) -> Vec<Option<KeyRows>> {
+        let Some(last) = self.ms.get(mi) else { return vec![] };
         (0..self.score.parts.len())
             .map(|pi| {
                 let k = c.key?;
@@ -201,16 +201,31 @@ impl<'a> Engraver<'a> {
     /// The prefatory items at the barline opening bar `mi` (`bar_x` its
     /// x, the closing barline of the bar before), or at the line's start.
     pub(super) fn prefatory(&self, mi: usize, bar_x: f32) -> Prefatory {
+        self.prefatory_at(mi, bar_x, mi == 0)
+    }
+
+    /// The same, at a line's start or not: a bar opening a line restates
+    /// the clef and the key (no cancellation), and has no barline before.
+    pub(super) fn prefatory_at(&self, mi: usize, bar_x: f32, line_start: bool) -> Prefatory {
         let m = &self.ms[mi];
-        let keys = self.bar_keys(mi);
-        let line_start = mi == 0;
+        let keys = if line_start && mi > 0 {
+            (0..self.score.parts.len())
+                .map(|pi| {
+                    let clef = self.clef_at(pi, m.start);
+                    let now = part_key(self.score, pi, key_at(self.score, m.start), m.start);
+                    self.key_rows(pi, now, None, &clef)
+                })
+                .collect()
+        } else {
+            self.bar_keys(mi)
+        };
         let n = self.score.parts.len();
         let clefs: Vec<Option<f32>> = (0..n).map(|pi| (line_start && !self.score.parts[pi].audio).then(|| self.width(clef_glyph(&self.clef_at(pi, m.start)).0))).collect();
         let cancels: Vec<Option<f32>> = keys.iter().map(|k| k.as_ref().map(|k| k.cancel.1).filter(|&w| w > 0.0)).collect();
         let keyw: Vec<Option<f32>> = keys.iter().map(|k| k.as_ref().map(|k| k.key.1).filter(|&w| w > 0.0)).collect();
         let time = m.show_time.then(|| self.time_width(m));
         let times: Vec<Option<f32>> = (0..n).map(|pi| time.filter(|_| !self.score.parts[pi].audio)).collect();
-        let repeat = if line_start { self.opening_repeat_extent() } else { None };
+        let repeat = if line_start { self.opening_repeat_extent(mi) } else { None };
         // The start: the line's left edge, or the barline.
         let (start, start_ext) = if line_start { (LeftEdge, (0.0, 0.0)) } else {
             let (l, r) = self.bar_extent(mi - 1);
@@ -275,12 +290,38 @@ impl<'a> Engraver<'a> {
         p
     }
 
-    /// The courtesy signatures after the last barline: where their groups
+    /// Where a rehearsal mark opening the line starts: LilyPond aligns
+    /// its left edge with the key signature's right edge (the clef's,
+    /// without a key).
+    pub(super) fn line_start_mark_x(&self) -> f32 {
+        let Some(m) = self.ms.first() else { return self.left };
+        let p = self.prefatory_at(0, self.left, true);
+        let n = self.score.parts.len();
+        let key = (0..n)
+            .filter_map(|pi| {
+                let clef = self.clef_at(pi, m.start);
+                let now = part_key(self.score, pi, key_at(self.score, m.start), m.start);
+                self.key_rows(pi, now, None, &clef).map(|k| k.key.1).filter(|&w| w > 0.0)
+            })
+            .fold(None, |a: Option<f32>, w| Some(a.map_or(w, |a| a.max(w))));
+        match key {
+            Some(w) => p.key + w,
+            None => {
+                let clef = (0..n).filter(|&pi| !self.score.parts[pi].audio).map(|pi| self.width(clef_glyph(&self.clef_at(pi, m.start)).0)).fold(0.0f32, f32::max);
+                p.clef + clef
+            }
+        }
+    }
+
+    /// The courtesy signatures after bar `mi`'s barline (the system's
+    /// last): where their groups
     /// go (cancellation, key, time) and how far they reach with the room
     /// kept after them, from the last barline's x.
-    pub(super) fn courtesy_layout(&self, c: &Measure) -> (f32, f32, f32, f32) {
-        let Some(mi) = self.ms.len().checked_sub(1) else { return (0.0, 0.0, 0.0, 0.0) };
-        let keys = self.courtesy_keys(c);
+    pub(super) fn courtesy_layout(&self, mi: usize, c: &Measure) -> (f32, f32, f32, f32) {
+        if mi >= self.ms.len() {
+            return (0.0, 0.0, 0.0, 0.0);
+        }
+        let keys = self.courtesy_keys(mi, c);
         let cancel = keys.iter().flatten().map(|k| k.cancel.1).fold(0.0f32, f32::max);
         let key = keys.iter().flatten().map(|k| k.key.1).fold(0.0f32, f32::max);
         let time = if c.show_time { self.time_width(c) } else { 0.0 };

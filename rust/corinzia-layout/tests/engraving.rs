@@ -408,7 +408,9 @@ fn grand_staff_has_a_brace_joined_barlines_and_one_name() {
 fn page_header_and_numbers() {
     use corinzia_layout::{layout_pages, PageSpec};
     let mut music = String::new();
-    for _ in 0..120 {
+    // (Enough for three pages: LilyPond's breaking fits 13 systems of
+    // this on a page.)
+    for _ in 0..300 {
         music.push_str("c''4 d'' e'' f'' | ");
     }
     let mut s = score(&[("treble", &[music.as_str()])], (4, 4), 0);

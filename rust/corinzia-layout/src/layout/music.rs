@@ -141,7 +141,7 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
             _ if shift_changes => Some(key.unwrap_or(Key { at: Frac::ZERO, fifths: 0, minor: false })),
             _ => None,
         };
-        out.push(Measure { start: at, len, num, den, show_time, meter, hidden_time, common, key: key_changed, x0: 0.0, x1: 0.0, last: false, shortest: BASE_SHORTEST, stretch: 0.0, squeeze: 0.0, phase, number: 0, multi: 1, beams });
+        out.push(Measure { start: at, len, num, den, show_time, meter, hidden_time, common, key: key_changed, x0: 0.0, x1: 0.0, last: false, shortest: BASE_SHORTEST, stretch: 0.0, squeeze: 0.0, lead: (0.0, 0.0), phase, number: 0, multi: 1, beams });
         at = at + len;
     }
     if let Some(m) = out.last_mut() {

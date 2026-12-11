@@ -25,3 +25,10 @@ pdf-writer = { version = "0.12", optional = true }
 
 [dev-dependencies]
 corinzia-export.workspace = true
+corinzia-import.workspace = true
+corinzia-model.workspace = true
+
+# The engraving debugger (docs/ENGRAVING-DEBUG.md).
+[[example]]
+name = "engrave_debug"
+required-features = ["raster"]

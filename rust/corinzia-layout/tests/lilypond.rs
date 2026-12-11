@@ -220,10 +220,17 @@ fn spacing_against_lilypond() {
     assert!(mean < 0.015 && worst < 0.10, "spacing drifted from LilyPond's");
 }
 
+/// LilyPond's staff space at its default 20-point staff: 5 TeX points
+/// (1/72.27 inch), in millimetres.
+const LY_SPACE_MM: f32 = 5.0 * 25.4 / 72.27;
+
 /// Bars that start each system, LilyPond's and ours, for one line width.
 fn breaks(s: &Score, line_sp: f32) -> Option<(Vec<i64>, Vec<i64>)> {
-    // LilyPond's 20-point staff space: 1.7638 mm.
-    let text = run_lilypond(&to_ly_with(s, &format!("indent = 0 ragged-right = ##f ragged-last = ##f line-width = {}\\mm", line_sp * 1.7638)))?;
+    // LilyPond's 20-point staff space, in its (TeX) points: 1.7573 mm.
+    if let Ok(d) = std::env::var("CORINZIA_DUMP_LY") {
+        let _ = std::fs::write(format!("{d}/{}-{line_sp}.ly", s.meter.first().map(|m| m.num).unwrap_or(0)), to_ly_with(s, &format!("ragged-right = ##f ragged-last = ##f line-width = {}\\mm paper-height = 5000\\mm ragged-bottom = ##t", line_sp * LY_SPACE_MM)));
+    }
+    let text = run_lilypond(&to_ly_with(s, &format!("ragged-right = ##f ragged-last = ##f line-width = {}\\mm paper-height = 5000\\mm ragged-bottom = ##t", line_sp * LY_SPACE_MM)))?;
     let lily = heads(&text);
     let bar = s.meter.first().map(|m| Frac::new(m.num, m.den)).unwrap_or(Frac::int(1));
     let bar_of = |t: Frac| (t.num * bar.den) / (t.den * bar.num);
@@ -240,7 +247,10 @@ fn breaks(s: &Score, line_sp: f32) -> Option<(Vec<i64>, Vec<i64>)> {
         }
     }
     let opt = Options { names: false, ..common::lilypond_options() };
-    let spec = corinzia_layout::PageSpec { width: line_sp + 2.0 * 8.0 - opt.margin, height: 10_000.0, ..Default::default() };
+    // (Both with LilyPond's 15 mm first-system indent, at its 20-point
+    // staff, on one tall page: line breaking alone, not page filling.)
+    // (The staves run from margin to margin: the page's width less both.)
+    let spec = corinzia_layout::PageSpec { width: line_sp + 2.0 * 8.0, height: 10_000.0, space_pt: LY_SPACE_MM * 72.0 / 25.4, ..Default::default() };
     let pages = corinzia_layout::layout_pages(s, &opt, &spec);
     let mut ours: Vec<i64> = Vec::new();
     for p in &pages {
@@ -255,20 +265,7 @@ fn breaks(s: &Score, line_sp: f32) -> Option<(Vec<i64>, Vec<i64>)> {
 
 #[test]
 fn line_breaks_against_lilypond() {
-    let tune = "c''4 d''8 e''8 f''4 g''4 | a''2 g''4 f''4 | e''8 d''8 c''8 d''8 e''2 | d''1 | \
-                e''4. f''8 g''4 e''4 | c''2 r4 g'4 | a'8 b'8 c''8 d''8 e''4 c''4 | g'1 | \
-                c''16 d'' e'' f'' g''8 e''8 c''2 | f''4 a''4 g''4 f''4 | e''2 d''2 | c''1";
-    let waltz = "g'4 c''4 e''4 | g''2 e''4 | f''4 d''4 b'4 | c''2. | e''8 f''8 g''4 g''4 | a''4. g''8 f''4 | \
-                 e''4 d''4 c''4 | d''2 r4 | b'4 d''4 g''4 | f''2 d''4 | c''8 b'8 a'4 b'4 | c''2.";
-    let mut a = String::new();
-    let mut b = String::new();
-    for _ in 0..3 {
-        a.push_str(tune);
-        a.push_str(" | ");
-        b.push_str(waltz);
-        b.push_str(" | ");
-    }
-    let pieces = [("4/4 tune", score(&[("treble", &[a.as_str()])], (4, 4), 0)), ("waltz", score(&[("treble", &[b.as_str()])], (3, 4), 0))];
+    let pieces = common::scores::line_break_pieces();
     let (mut same, mut total) = (0, 0);
     for (name, s) in &pieces {
         for w in [45.0, 50.0, 55.0, 60.0, 64.0, 68.0, 72.0, 75.0, 78.0, 82.0, 86.0, 90.0, 95.0, 100.0, 105.0] {

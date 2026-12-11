@@ -446,10 +446,20 @@ impl Font {
             .filter(|g| char::from_u32(g.codepoint()).and_then(|c| face.glyph_index(c)).is_some())
             .map(|g| g.codepoint())
             .collect();
+        let mut defaults = raw.engraving_defaults;
+        if music == MusicFont::Emmentaler {
+            // LilyPond's own barlines, which its font is drawn with (its
+            // BarLine in `scm/define-grobs.scm`: `hair-thickness` 1.9,
+            // `thick-thickness` 6 and `kern` 3, each times the staff's line
+            // thickness, a tenth of a space), not the metadata's.
+            defaults.thin_barline_thickness = 0.19;
+            defaults.thick_barline_thickness = 0.6;
+            defaults.barline_separation = 0.3;
+        }
         Font {
             music,
             own,
-            defaults: raw.engraving_defaults,
+            defaults,
             boxes,
             by_codepoint,
             anchors: raw.glyphs_with_anchors,

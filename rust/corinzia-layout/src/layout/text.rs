@@ -356,7 +356,8 @@ impl<'a> Engraver<'a> {
             let letter: String = std::iter::repeat_n((b'A' + (k % 26) as u8) as char, k / 26 + 1).collect();
             let size = 2.4;
             let w = text_width(&letter, size, true);
-            let x = self.bar_x(*at);
+            // (Opening a line: after the key signature, as LilyPond sets it.)
+            let x = if *at == r0 { self.line_start_mark_x() + w / 2.0 + 0.4 } else { self.bar_x(*at) };
             let (bx0, bx1) = (x - w / 2.0 - 0.4, x + w / 2.0 + 0.4);
             let bottom = self.sky[0].top_over(bx0, bx1) - 0.6;
             let top = bottom - 0.72 * size - 0.8;

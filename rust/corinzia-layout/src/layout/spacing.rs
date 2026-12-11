@@ -8,6 +8,8 @@
 //! License, version 3 or later (see `THIRD-PARTY-NOTICES.md`).
 
 use super::*;
+use super::prefatory::Prefatory;
+use super::spacer::{Spacer, Spring};
 
 // Horizontal spacing follows LilyPond's documented model and defaults
 // (SpacingSpanner): the movement's common shortest note gets
@@ -56,9 +58,6 @@ pub(super) const MERGED_SPRING_GAP: f32 = 0.3;
 /// `stem_dir_correction` against the barline: `stem-spacing-correction`
 /// 0.5, halved at a barline, per 7 half-spaces of overlap).
 pub(super) const STEM_BEFORE_BAR: f32 = 0.25;
-/// Each line's fixed cost in the breaker, against the square of its force:
-/// LilyPond prefers fewer, slightly compressed lines to more stretched ones.
-pub(super) const LINE_PENALTY: f32 = 0.2;
 /// How far a line may be compressed, as a force: each spring gives up at
 /// most this share of its stretchability.
 pub(super) const MAX_COMPRESSION: f32 = -0.9;
@@ -71,19 +70,6 @@ pub(super) const SAME_DIRECTION_CORRECTION: f32 = 0.25;
 pub(super) const STEM_LENGTH: f32 = 3.5;
 /// How far from the head's centre a stem's overlap starts counting.
 pub(super) const STEM_ATTACH: f32 = 0.193;
-
-/// The stretchability left of `x`, from the (x, stretchability) points of
-/// a line, interpolated between them.
-pub(super) fn stretch_at(breaks: &[(f32, f32)], x: f32) -> f32 {
-    let i = breaks.partition_point(|b| b.0 <= x);
-    match (i.checked_sub(1).map(|j| breaks[j]), breaks.get(i)) {
-        (None, _) => 0.0,
-        (Some(a), None) => a.1,
-        (Some(a), Some(b)) if b.0 > a.0 => a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0),
-        (Some(a), Some(_)) => a.1,
-    }
-}
-
 
 pub(super) fn overlap((l1, h1): (f32, f32), (l2, h2): (f32, f32)) -> f32 {
     (h1.min(h2) - l1.max(l2)).max(0.0)
@@ -221,33 +207,43 @@ impl<'a> Engraver<'a> {
     /// ":|.|:"), as in LilyPond, whose spacing measures to and from the
     /// barline's drawn extent.
     pub(super) fn bar_extent(&self, mi: usize) -> (f32, f32) {
+        self.bar_extent_at(mi, mi + 1 == self.ms.len())
+    }
+
+    /// The same, the barline ending a line or not: at a line's end it is
+    /// drawn right of the bar's x no more (LilyPond aligns the end of a
+    /// line's barline with the end of the staff).
+    pub(super) fn bar_extent_at(&self, mi: usize, line_end: bool) -> (f32, f32) {
         let d = self.font.defaults;
         let m = &self.ms[mi];
         let end = m.start + m.len;
         let kind = self.score.barlines.iter().find(|b| b.at == end).map(|b| b.kind);
-        let on_line = mi + 1 < self.ms.len();
+        let on_line = !line_end;
         let dots = d.repeat_barline_dot_separation + self.width(Glyph::RepeatDot);
         let thin = d.thin_barline_thickness / 2.0;
         let left = match (kind, m.last) {
-            (Some(BarKind::Final), _) | (None, true) => d.thick_barline_thickness + d.barline_separation + thin,
+            (Some(BarKind::Final), _) | (None, true) => d.thick_barline_thickness + d.barline_separation + 2.0 * thin,
             (Some(BarKind::RepeatEnd | BarKind::RepeatBoth), _) => d.thick_barline_thickness + d.barline_separation + dots,
-            (Some(BarKind::Double), _) => d.barline_separation + thin,
+            (Some(BarKind::Double), _) if on_line => d.barline_separation + thin,
+            (Some(BarKind::Double), _) => d.barline_separation + 2.0 * thin,
             (Some(BarKind::RepeatStart), _) if on_line => d.thick_barline_thickness,
-            _ => thin,
+            _ if on_line => thin,
+            _ => 2.0 * thin,
         };
         let right = match kind {
             Some(BarKind::RepeatStart | BarKind::RepeatBoth) if on_line => d.barline_separation + dots,
             Some(BarKind::Final | BarKind::RepeatEnd) => 0.0,
-            _ => thin,
+            _ if on_line => thin,
+            _ => 0.0,
         };
         (left, right)
     }
 
     /// How far a start repeat opening the line reaches right of the bar's
     /// first x (`x0`), where it is drawn.
-    pub(super) fn opening_repeat_extent(&self) -> Option<f32> {
+    pub(super) fn opening_repeat_extent(&self, mi: usize) -> Option<f32> {
         let d = self.font.defaults;
-        let m = self.ms.first()?;
+        let m = self.ms.get(mi)?;
         self.score
             .barlines
             .iter()
@@ -318,9 +314,12 @@ impl<'a> Engraver<'a> {
         // hyphen follows it, and how much squeeze the line had accrued at its
         // column (what may be taken between it and the next syllable is
         // limited by the room they have to spare).
-        let mut lyric_edge: std::collections::HashMap<(usize, u8), (f32, bool, f32)> = Default::default();
-        // Right edge of the last chord symbol per part.
-        let mut chord_edge: std::collections::HashMap<usize, (f32, f32)> = Default::default();
+        let mut lyric_edge: std::collections::HashMap<(usize, u8), (f32, bool, f32, usize)> = Default::default();
+        // Right edge of the last chord symbol per part (and its column's
+        // squeeze and index).
+        let mut chord_edge: std::collections::HashMap<usize, (f32, f32, usize)> = Default::default();
+        // LilyPond's columns: springs and rods (see `SpCol`).
+        let mut sp: Vec<SpCol> = Vec::new();
         let mut pending_chords: Vec<(usize, f32)> = Vec::new();
         // How much of the line stretches when it is justified: (x, the
         // stretchability of the springs left of x), as in LilyPond, where a
@@ -339,11 +338,17 @@ impl<'a> Engraver<'a> {
             let m = self.ms[mi].clone();
             let bar_stretch = stretch;
             let bar_squeeze = squeeze;
+            let mut lead = (0.0f32, 0.0f32);
             // The clef, key and time here, placed by LilyPond's break
             // alignment; the bar's music is measured from them.
             let pre = self.prefatory(mi, x);
+            // The same opening at a line's start (for the line breaker).
+            let pre_start = (mi > 0).then(|| self.prefatory_at(mi, x, true));
             x = pre.x0;
             self.ms[mi].x0 = x;
+            let bar_col = sp.len();
+            sp.push(SpCol { x: pre.col, when: m.start, bar: Some(mi), spring: Spring::default(), rods: vec![], start: None });
+            let mut col_ids: Vec<usize> = Vec::new();
             let end = m.start + m.len;
             let mut cols: Vec<Frac> = self.notes.iter().filter(|n| n.measure == mi).map(|n| n.start).collect();
             cols.sort();
@@ -381,16 +386,16 @@ impl<'a> Engraver<'a> {
                 let mut lyric_min = f32::MIN;
                 // (Each text's least x for this column, and the squeeze at
                 // the column of the text it must clear.)
-                let mut text_rods: Vec<(f32, f32)> = Vec::new();
+                let mut text_rods: Vec<(f32, f32, usize)> = Vec::new();
                 let lyric_style = self.opt.text.lyrics;
                 let lyric_width = |t: &str| text_width(t, LYRIC_SIZE * lyric_style.scale, lyric_style.bold);
                 for n in &here {
                     for l in &n.lyrics {
                         let w = lyric_width(&l.text);
-                        if let Some(&(edge, hyphen, at)) = lyric_edge.get(&(n.part, l.verse)) {
+                        if let Some(&(edge, hyphen, at, col)) = lyric_edge.get(&(n.part, l.verse)) {
                             let least = edge + if hyphen { HYPHEN_GAP } else { WORD_GAP } + w / 2.0 - HEAD_W / 2.0;
                             lyric_min = lyric_min.max(least);
-                            text_rods.push((least, at));
+                            text_rods.push((least, at, col));
                         }
                     }
                 }
@@ -410,26 +415,44 @@ impl<'a> Engraver<'a> {
                     // barline; not after the line's start.
                     let fills = mi > 0 && cols.len() == 1 && !here.is_empty() && here.iter().any(|n| n.dur + n.dur > m.len);
                     let main: Vec<ColBox> = boxes.iter().filter(|b| !b.grace).copied().collect();
-                    let (mut spring, mut k, mut c, _) = self.prefatory_spring(&pre.last, mi > 0, &main, &here, fills);
-                    // Grace notes first: the spring is to their column,
-                    // the heads that far after them.
-                    let graces = boxes.iter().filter(|b| b.grace).map(|b| b.x0 + DEFAULT_EXTRA_SPACING).fold(f32::INFINITY, f32::min);
-                    if graces.is_finite() {
-                        let own: Vec<ColBox> = boxes.iter().filter(|b| b.grace).map(|b| ColBox { x0: -DEFAULT_EXTRA_SPACING, x1: b.x1 - graces, ..*b }).collect();
-                        // "Correct for grace notes. Ugh. The 0.8 is
-                        // arbitrary" (`Spacing_spanner`; `Spring::operator*=`
-                        // keeps the least distance).
-                        let (g, gk, _, least) = self.prefatory_spring(&pre.last, mi > 0, &own, &[], false);
-                        let from = pre.x0 - pre.col;
-                        let g = ((g + from) * GRACE_SPRING_SCALE - from).max(least);
-                        if g - graces > spring {
-                            (spring, k, c) = (g - graces, gk * GRACE_SPRING_SCALE, g - least);
+                    // (ideal, stretchability, compressibility, least
+                    // distance) from the column's prefatory items.
+                    let opening = |pre: &Prefatory, mid_line: bool, fills: bool| -> (f32, f32, f32, f32) {
+                        let (mut spring, mut k, mut c, mut min) = self.prefatory_spring(&pre.last, mid_line, &main, &here, fills);
+                        // Grace notes first: the spring is to their column,
+                        // the heads that far after them.
+                        let graces = boxes.iter().filter(|b| b.grace).map(|b| b.x0 + DEFAULT_EXTRA_SPACING).fold(f32::INFINITY, f32::min);
+                        if graces.is_finite() {
+                            let own: Vec<ColBox> = boxes.iter().filter(|b| b.grace).map(|b| ColBox { x0: -DEFAULT_EXTRA_SPACING, x1: b.x1 - graces, ..*b }).collect();
+                            // "Correct for grace notes. Ugh. The 0.8 is
+                            // arbitrary" (`Spacing_spanner`; `Spring::operator*=`
+                            // keeps the least distance).
+                            let (g, gk, _, least) = self.prefatory_spring(&pre.last, mid_line, &own, &[], false);
+                            let from = pre.x0 - pre.col;
+                            let g = ((g + from) * GRACE_SPRING_SCALE - from).max(least);
+                            if g - graces > spring {
+                                (spring, k, c, min) = (g - graces, gk * GRACE_SPRING_SCALE, g - least, least - graces);
+                            }
                         }
+                        (spring, k, c, min)
+                    };
+                    let spring_of = |pre: &Prefatory, (ideal, k, c, min): (f32, f32, f32, f32)| {
+                        let from = pre.x0 - pre.col;
+                        let mut s = Spring::new((from + ideal) as f64, (from + min.max(0.0)).min(from + ideal) as f64);
+                        s.set_inv_stretch(k.max(0.0) as f64);
+                        s.set_inv_compress(c.max(0.0) as f64);
+                        s
+                    };
+                    let (spring, k, c, min) = opening(&pre, mi > 0, fills);
+                    sp[bar_col].spring = spring_of(&pre, (spring, k, c, min));
+                    if let Some(ps) = &pre_start {
+                        sp[bar_col].start = Some(spring_of(ps, opening(ps, false, false)));
                     }
                     cx += spring;
                     if mi > 0 {
                         stretch += k;
                         squeeze += c;
+                        lead = (k, c);
                     }
                 } else {
                     let (spring, k) = ideal(cols[j - 1], t - cols[j - 1], &prev_here).unwrap_or((0.0, 0.0));
@@ -439,21 +462,32 @@ impl<'a> Engraver<'a> {
                     // least distance (`Note_spacing::get_spacing`: their
                     // outlines, no padding, PaperColumn's
                     // `skyline-vertical-padding`).
-                    let spring = spring.max(Self::box_distance(&outlines[j - 1], &boxes, 0.0, SKYLINE_VERTICAL_PADDING) + MERGED_SPRING_GAP);
+                    let least = Self::box_distance(&outlines[j - 1], &boxes, 0.0, SKYLINE_VERTICAL_PADDING);
+                    let spring = spring.max(least + MERGED_SPRING_GAP);
                     // The rods (`set_column_rods`): clear of every earlier
                     // column of the bar by PaperColumn's padding.
+                    let ci = sp.len();
+                    for (o, &k) in outlines.iter().zip(&col_ids) {
+                        let d = Self::box_distance(o, &boxes, COLUMN_PADDING, 0.0);
+                        sp[k].rods.push((ci, d as f64));
+                    }
                     let rod = outlines.iter().zip(&xs).map(|(o, &xk)| xk + Self::box_distance(o, &boxes, COLUMN_PADDING, 0.0)).fold(f32::MIN, f32::max) - cx;
                     // Grace notes squeezed into the note before them would
                     // collide: there the rod holds under compression.
-                    squeeze += if here.iter().any(|n| !n.graces.is_empty()) { k.min((spring - rod).max(0.0) / -MAX_COMPRESSION) } else { k };
+                    let c = if here.iter().any(|n| !n.graces.is_empty()) { k.min((spring - rod).max(0.0) / -MAX_COMPRESSION) } else { k };
+                    squeeze += c;
+                    let mut s = Spring::new(spring as f64, least.max(0.0).min(spring) as f64);
+                    s.set_inv_stretch(k as f64);
+                    s.set_inv_compress(c as f64);
+                    sp[ci - 1].spring = s;
                     cx += spring.max(rod);
                 }
                 // A chord symbol here must clear the previous one on its staff.
                 for (pi, part) in self.score.parts.iter().enumerate() {
                     if let Some(c) = part.chords.iter().find(|c| c.at == t) {
-                        if let Some(&(edge, at)) = chord_edge.get(&pi) {
+                        if let Some(&(edge, at, col)) = chord_edge.get(&pi) {
                             lyric_min = lyric_min.max(edge + 1.0 + 0.3);
-                            text_rods.push((edge + 1.0 + 0.3, at));
+                            text_rods.push((edge + 1.0 + 0.3, at, col));
                         }
                         let w: f32 = chord_runs(&c.text).iter().map(|r| self.chord_run_width(r)).sum();
                         pending_chords.push((pi, w));
@@ -466,18 +500,23 @@ impl<'a> Engraver<'a> {
                 // It may be less than the column before's (springs between
                 // them, a barline's, already counted): this gap then opens
                 // a little as the others close, the columns still in order.
-                for (least, at) in text_rods {
+                let ci = sp.len();
+                for (least, at, col) in text_rods {
                     squeeze = squeeze.min(at + (cx - least) / -MAX_COMPRESSION);
+                    let from = sp[col].x;
+                    sp[col].rods.push((ci, (least - from) as f64));
                 }
                 for (pi, w) in pending_chords.drain(..) {
-                    chord_edge.insert(pi, (cx - 0.3 + w, squeeze));
+                    chord_edge.insert(pi, (cx - 0.3 + w, squeeze, ci));
                 }
                 for n in &here {
                     for l in &n.lyrics {
                         let w = lyric_width(&l.text);
-                        lyric_edge.insert((n.part, l.verse), (cx + HEAD_W / 2.0 + w / 2.0, l.hyphen, squeeze));
+                        lyric_edge.insert((n.part, l.verse), (cx + HEAD_W / 2.0 + w / 2.0, l.hyphen, squeeze, ci));
                     }
                 }
+                sp.push(SpCol { x: cx, when: t, bar: None, spring: Spring::default(), rods: vec![], start: None });
+                col_ids.push(ci);
                 xs.push(cx);
                 breaks.push((cx, stretch));
                 squeezes.push((cx, squeeze));
@@ -512,6 +551,22 @@ impl<'a> Engraver<'a> {
                 })
                 .fold(f32::MIN, f32::max);
             let mut x1 = (cx + spring).max(bar_rod + bar_left);
+            // The spring to the next barline's column (its left edge) and
+            // the rods holding it off each column of the bar.
+            let next = sp.len();
+            let bar_boxes = |o: &[ColBox]| -> Vec<ColBox> {
+                let parts = o.iter().map(|b| b.part).collect::<std::collections::BTreeSet<_>>();
+                parts.into_iter().map(|part| ColBox { part, x0: -BAR_EXTRA_SPACING, x1: 0.0, y0: -2.0, y1: 2.0, grace: false }).collect()
+            };
+            for (o, &k) in outlines.iter().zip(&col_ids) {
+                let d = Self::box_distance(o, &bar_boxes(o), COLUMN_PADDING, 0.0);
+                sp[k].rods.push((next, d as f64));
+            }
+            let least = outlines.last().map(|o| Self::box_distance(o, &bar_boxes(o), 0.0, 0.0)).unwrap_or(0.0).max(0.0);
+            let mut to_bar = Spring::new((spring - bar_left).max(0.0) as f64, least.min((spring - bar_left).max(0.0)) as f64);
+            to_bar.set_inv_stretch(k as f64);
+            to_bar.set_inv_compress(k as f64);
+            let wide = x1;
             if m.multi > 1 {
                 // A multi-bar rest: a little wider for longer ones.
                 x1 = x1.max(x + 10.0 + 2.0 * (m.multi as f32).log2());
@@ -521,9 +576,20 @@ impl<'a> Engraver<'a> {
                 let k = (ideal_space(m.len, m.shortest) - SPACING_INCREMENT as f32).max(0.1) * self.opt.spacing;
                 stretch += k;
                 squeeze += k;
+                let (ks, kc) = (to_bar.inv_stretch(), to_bar.inv_compress());
+                to_bar.set_inv_stretch(ks + k as f64);
+                to_bar.set_inv_compress(kc + k as f64);
+            }
+            if x1 > wide {
+                let from = sp[bar_col].x;
+                sp[bar_col].rods.push((next, (x1 - bar_left - from) as f64));
+            }
+            if let Some(&last) = col_ids.last() {
+                sp[last].spring = to_bar;
             }
             breaks.push((x1, stretch));
             squeezes.push((x1, squeeze));
+            self.ms[mi].lead = lead;
             self.ms[mi].stretch = stretch - bar_stretch;
             self.ms[mi].squeeze = squeeze - bar_squeeze;
             for n in self.notes.iter_mut().filter(|n| n.measure == mi) {
@@ -538,18 +604,32 @@ impl<'a> Engraver<'a> {
         }
         let end = self.ms.last().map(|m| m.start + m.len).unwrap_or(Frac::ZERO);
         self.out.columns.push(Column { quarter: end.num as f64 / end.den as f64 * 4.0, x, system: 0 });
-        // Justify: the springs share the extra room by their stretchability.
-        // A courtesy signature after the last barline takes its room.
+        // The closing barline's column.
+        if nms > 0 {
+            sp.push(SpCol { x: x - self.bar_extent(nms - 1).0, when: end, bar: Some(nms), spring: Spring::default(), rods: vec![], start: None });
+        }
+        self.cols = sp;
+        self.trace_columns();
+        // Justify: LilyPond's spring-and-rod solver (`Simple_spacer`) finds
+        // the force that brings the closing barline to the line's end, and
+        // each column moves to where its springs put it; what sits between
+        // columns moves with the column before it.
         let tail = self.courtesy_width();
         if let Some(w) = self.width {
             let target = w - self.opt.margin - tail;
-            let (total, weights) = if target < x { (squeeze, &squeezes) } else { (stretch, &breaks) };
-            if total > 0.0 && (target - x).abs() > 1e-3 {
-                // Compressed lines stop short of the springs' minimum.
-                let k = ((target - x) / total).max(MAX_COMPRESSION);
-                let f = |v: f32| v + k * stretch_at(weights, v);
+            if let (Some(first), Some(last)) = (self.cols.first(), self.cols.last()) {
+                let len = target - (x - last.x) - first.x;
+                let spacer = self.spacer(0, self.cols.len() - 1, false);
+                let sol = spacer.solve(len as f64, false);
+                crate::trace!("JUSTIFY {len:.4} {:.6} {}", sol.force, sol.fits as u8);
+                let pos = spacer.positions(sol.force, false);
+                let moved: Vec<(f32, f32)> = self.cols.iter().zip(&pos).map(|(c, &p)| (c.x, first.x + p as f32 - c.x)).collect();
+                let f = |v: f32| {
+                    let i = moved.partition_point(|&(cx, _)| cx <= v + 1e-3);
+                    v + if i == 0 { 0.0 } else { moved[i - 1].1 }
+                };
                 for n in self.notes.iter_mut() {
-                    n.x = f(n.x);
+                    n.x = f(n.x - n.col_shift) + n.col_shift;
                 }
                 for m in self.ms.iter_mut() {
                     m.x0 = f(m.x0);
@@ -557,6 +637,9 @@ impl<'a> Engraver<'a> {
                 }
                 for c in self.out.columns.iter_mut() {
                     c.x = f(c.x);
+                }
+                for (c, &(_, d)) in self.cols.iter_mut().zip(&moved) {
+                    c.x += d;
                 }
                 x = target;
             }
@@ -574,5 +657,47 @@ impl<'a> Engraver<'a> {
         }
         let digits = |v: i64| v.to_string().len() as f32;
         digits(m.num).max(digits(m.den)) * self.width(Glyph::TimeSigDigit(4))
+    }
+
+    /// The springs and rods of columns `a..=b` (`a` opening the line when
+    /// `start`: its line-start spring), from column `a`'s reference point.
+    pub(super) fn spacer(&self, a: usize, b: usize, start: bool) -> Spacer {
+        let mut sp = Spacer::new();
+        for i in a..b {
+            let c = &self.cols[i];
+            sp.add_spring(if i == a && start { c.start.unwrap_or(c.spring) } else { c.spring });
+        }
+        for i in a..b {
+            // (A line's start has no rods from the barline it replaces.)
+            if i == a && start && self.cols[i].start.is_some() {
+                continue;
+            }
+            for &(j, d) in &self.cols[i].rods {
+                if j <= b {
+                    sp.add_rod(i - a, j - a, d);
+                }
+            }
+        }
+        sp
+    }
+
+    /// The columns in the trace: each one's moment, the bar it opens and
+    /// its x; its spring, its line-start spring and its rods.
+    fn trace_columns(&self) {
+        if !crate::trace::on() {
+            return;
+        }
+        for (i, c) in self.cols.iter().enumerate() {
+            let bar = c.bar.map_or("-".to_string(), |b| b.to_string());
+            crate::trace!("COL {i} {}/{} {bar} {:.4}", c.when.num, c.when.den, c.x);
+            let s = c.spring;
+            crate::trace!("SPRING {i} {:.4} {:.4} {:.4} {:.4}", s.ideal(), s.min(), s.inv_stretch(), s.inv_compress());
+            if let Some(s) = c.start {
+                crate::trace!("START {i} {:.4} {:.4} {:.4} {:.4}", s.ideal(), s.min(), s.inv_stretch(), s.inv_compress());
+            }
+            for &(j, d) in &c.rods {
+                crate::trace!("ROD {i} {j} {d:.4}");
+            }
+        }
     }
 }

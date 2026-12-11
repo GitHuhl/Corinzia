@@ -710,7 +710,9 @@ pub fn compare(name: &str, s: &Score, page: &PageSpec) -> Option<Comparison> {
         ..Default::default()
     };
     let ly = lilypond::score(s, &o);
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("engraving");
+    // (Under the target's tmp folder; a program sharing these helpers
+    // has none: the system's.)
+    let dir = option_env!("CARGO_TARGET_TMPDIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("engraving");
     std::fs::create_dir_all(&dir).ok()?;
     std::fs::write(dir.join(format!("{name}.ly")), &ly).ok()?;
     let (text, complaints) = run(&ly, Some(&dir.join(format!("{name}-lilypond.png"))))?;

@@ -15,6 +15,7 @@ pub mod layout;
 pub mod notation;
 pub mod skyline;
 pub mod slur;
+pub mod trace;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 #[cfg(feature = "raster")]
