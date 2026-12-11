@@ -10,70 +10,8 @@
 
 use corinzia_layout::display::Item;
 use corinzia_layout::font::{Font, Glyph};
-use corinzia_layout::notation::score;
 use corinzia_layout::{layout_pages, DisplayList, Options, PageSpec};
-use corinzia_score::score::*;
-use corinzia_score::Frac;
 use std::collections::BTreeMap;
-
-/// The score: a soprano with lyrics, a piano (two voices over a pedalled
-/// left hand) and a percussion staff of every notehead shape, under tempo
-/// and rehearsal marks, repeats and endings, navigation, a key change and a
-/// change of meter.
-pub fn stress_score() -> Score {
-    let soprano = "d''8-.(\\f\\cr\\ly=Glo- e''-.\\ly=ri- fis''->\\ly=a g''--\\ly=in a''4)\\ff\\ly=ex- \\grace b''16 a''4\\fermata\\ly=cel- \
-                   | \\tuplet 3/2 { b''8\\ly=sis a''\\ly=De- g''\\ly=o } fis''4\\trill\\ly=et e''8-1\\ly=in d''-2\\ly=ter- cis''4\\mordent\\ly=ra \
-                   | <d'' fis'' a''>2\\arpeggio\\p\\decr b'4\\turn a'4\\! \
-                   | a'16\\ff\\ly=pax b' cis''\\ly=ho- d'' e''\\ly=mi- fis'' g''\\ly=ni- a'' b''2\\breathe\\ly=bus \
-                   | g''4\\upbow fis''\\downbow e''-^ d''-! \
-                   | d''1\\fermata\\pp";
-    let right = "<fis' a' d''>4-> <e' g' cis''> <d' fis' b'>2 | e''8 dis'' e'' fis'' g''4 gis'' | a''2 <a' cis'' e''>4. r8 \
-                 | \\acciaccatura b''8 a''4 g''8 fis'' e''4 eis'' | fis''1 | <d'' fis'' a'' d'''>1";
-    let inner = "a4 b cis' d' | cis'2 b | a1 | d'2 cis' | d'1 | a1";
-    let left = "d,4\\mf fis, a, d | a,2 g, | fis,8 a, d fis a4 a, | b,4 cis d eis | d,1 | d,1";
-    let drums = "f''8\\mp f'' d''4 a'8 a' e''4 | f''8 f'' d''4 a'8 a' e''4 | f''4 d'' a' e'' | f''8 f'' d''4 a'8 a' e''4 | f''2 d'' | e''1";
-    let mut s = score(&[("treble", &[soprano]), ("treble", &[right, inner]), ("bass", &[left]), ("treble", &[drums])], (4, 4), 2);
-    s.title = "Stress Test".into();
-    for (p, (name, abbr)) in s.parts.iter_mut().zip([("Soprano", "S."), ("Piano", "Pno."), ("", ""), ("Percussion", "Perc.")]) {
-        p.name = name.into();
-        p.abbr = abbr.into();
-    }
-    s.parts[1].brace = true;
-    // Every notehead shape: x, circled x, diamond, triangle.
-    s.parts[3].head_shapes = vec![(3 + 7 * 5, 1), (2 + 7 * 5, 2), (1 + 7 * 5, 3), (5 + 7 * 4, 4)];
-    s.tempo = vec![
-        Tempo { id: 0, at: Frac::ZERO, bpm: 132.0, text: "Allegro".into(), ramp: false, hidden: false },
-        Tempo { id: 0, at: Frac::int(4), bpm: 96.0, text: "Meno mosso".into(), ramp: false, hidden: false },
-    ];
-    s.marks = vec![Frac::int(1), Frac::int(4)];
-    s.barlines = vec![
-        Barline { at: Frac::int(1), kind: BarKind::RepeatStart },
-        Barline { at: Frac::int(3), kind: BarKind::RepeatEnd },
-        Barline { at: Frac::int(4), kind: BarKind::Double },
-        Barline { at: Frac::int(5), kind: BarKind::RepeatBoth },
-    ];
-    s.endings = vec![Ending { from: Frac::int(2), to: Frac::int(3), numbers: vec![1] }, Ending { from: Frac::int(3), to: Frac::int(4), numbers: vec![2] }];
-    s.navigation = vec![
-        NavMark { id: 501, at: Frac::int(1), kind: Nav::Segno },
-        NavMark { id: 502, at: Frac::int(3), kind: Nav::ToCoda },
-        NavMark { id: 503, at: Frac::int(4), kind: Nav::DalSegno(NavTo::Coda) },
-        NavMark { id: 504, at: Frac::int(5), kind: Nav::Coda },
-    ];
-    s.keys.push(Key { at: Frac::int(4), fifths: -1, minor: false });
-    s.meter.push(Meter { at: Frac::int(4), num: 2, den: 2, pickup: false, beams: [0; 8], hidden: false, common: false });
-    s.parts[0].texts = vec![Text { id: 601, at: Frac::ZERO, text: "dolce".into(), technique: false }, Text { id: 602, at: Frac::int(2), text: "molto espress.".into(), technique: false }];
-    s.parts[1].texts = vec![Text { id: 603, at: Frac::int(1), text: "sim.".into(), technique: true }];
-    s.parts[3].texts = vec![Text { id: 604, at: Frac::ZERO, text: "l.v.".into(), technique: true }];
-    s.parts[1].chords = ["D", "A7/C♯", "Bm", "E7", "Asus4", "A", "D", "Gmaj7", "D/F♯", "Em7", "A7♭9", "D"]
-        .iter()
-        .enumerate()
-        .map(|(i, t)| ChordSymbol { at: Frac::new(i as i64, 2), text: (*t).into(), id: 700 + i as u64, kind: Default::default() })
-        .collect();
-    s.parts[0].lines = vec![LineSpan { id: 801, from: Frac::int(3), to: Frac::int(4), kind: LineKind::Octave(1) }, LineSpan { id: 802, from: Frac::int(5), to: Frac::int(6), kind: LineKind::Trill }];
-    s.parts[2].lines = vec![LineSpan { id: 803, from: Frac::ZERO, to: Frac::int(2), kind: LineKind::Pedal }, LineSpan { id: 804, from: Frac::int(2), to: Frac::int(3), kind: LineKind::Pedal }];
-    s.parts[2].clefs = vec![ClefChange { at: Frac::new(9, 2), clef: "tenor".into() }];
-    s
-}
 
 /// What was drawn, for the collision check.
 #[derive(Clone, Debug)]
@@ -197,7 +135,7 @@ fn preview(name: &str, list: &DisplayList) {
 
 #[test]
 fn the_stress_test_score_collides_no_more_than_known() {
-    let s = stress_score();
+    let s = common::scores::stress_score();
     let pages = layout_pages(&s, &Options::default(), &PageSpec::default());
     let font = Font::bravura();
     let mut counts: BTreeMap<(String, String), usize> = BTreeMap::new();
@@ -240,11 +178,72 @@ mod common;
 /// list; skipped without LilyPond.
 #[test]
 fn the_stress_test_score_against_lilypond() {
-    let Some(c) = common::compare("stress", &stress_score(), &PageSpec::default()) else {
+    let Some(c) = common::compare("stress", &common::scores::stress_score(), &PageSpec::default()) else {
         eprintln!("lilypond not found: skipped");
         return;
     };
     println!("{}", c.report);
     assert!(c.complaints.is_empty(), "LilyPond could not read the export:\n{}", c.complaints.join("\n"));
     common::hold("stress", &c);
+}
+
+/// Notes against every kind of barline: heads, accidentals and chords at
+/// the end of a bar before "||", "|.", ":|" or ":|.|:" and at the start of
+/// one after them or "|:" keep over half a space from the lines and dots,
+/// on one staff and across a grand staff and a percussion staff.
+#[test]
+fn notes_keep_clear_of_special_barlines() {
+    use corinzia_layout::notation::score;
+    use corinzia_score::score::{BarKind, Barline};
+    use corinzia_score::Frac;
+    // Every kind of barline, with notes, chords, accidentals and x-heads on
+    // both sides of it (beat 1 after, the last beat before).
+    let mut s = score(
+        &[
+            ("treble", &["c''4 d'' e'' fis'' | gis''2 <cis'' eis''>2 | <bes' d'' f''>2 ais'2 | b'1 | cis''4 d'' e'' <fis'' a''> | bes'2 b'4 cis'' | dis''1 | eis''2 f''4 gis'' | aes'1"]),
+            ("bass", &["c2 g,2 | a,1 | <cis e>2 d2 | g,1 | fis,4 g, a, b, | c2 d4 e | f1 | g2 a4 b | c1"]),
+            ("treble", &["f''4 f'' f'' f'' | f''1 | f''2 f''2 | f''1 | f''4 f'' f'' f'' | f''2 f''4 f'' | f''1 | f''2 f''4 f'' | f''1"]),
+        ],
+        (4, 4),
+        0,
+    );
+    s.parts[2].head_shapes = vec![(3 + 7 * 5, 1)];
+    s.barlines = vec![
+        Barline { at: Frac::int(1), kind: BarKind::RepeatStart },
+        Barline { at: Frac::int(2), kind: BarKind::RepeatBoth },
+        Barline { at: Frac::int(3), kind: BarKind::RepeatEnd },
+        Barline { at: Frac::int(4), kind: BarKind::RepeatStart },
+        Barline { at: Frac::int(5), kind: BarKind::Double },
+        Barline { at: Frac::int(6), kind: BarKind::Final },
+        Barline { at: Frac::int(7), kind: BarKind::RepeatEnd },
+        Barline { at: Frac::int(8), kind: BarKind::RepeatBoth },
+    ];
+    let pages = layout_pages(&s, &Options::default(), &PageSpec::default());
+    let font = Font::bravura();
+    preview("special-barlines", &pages[0]);
+    // The least room between a barline (its lines and dots) and the music
+    // beside it (things at the same height): LilyPond keeps over half a
+    // space, the barline's whole drawn width counted.
+    let d = drawn(&pages[0], font);
+    let bars: Vec<&Drawn> = d.iter().filter(|x| x.kind == "repeatDot" || (x.kind == "vertical line" && x.id == 0)).collect();
+    let music: Vec<&Drawn> = d.iter().filter(|x| x.kind.starts_with("notehead") || x.kind.starts_with("accidental")).collect();
+    let mut least = (f32::MAX, String::new());
+    for a in &bars {
+        for m in &music {
+            if a.bounds[1] < m.bounds[3] && m.bounds[1] < a.bounds[3] {
+                let gap = if m.bounds[0] >= a.bounds[2] { m.bounds[0] - a.bounds[2] } else { a.bounds[0] - m.bounds[2] };
+                if gap < least.0 {
+                    least = (gap, format!("{} at ({:.1}, {:.1}) and {}", a.kind, a.bounds[0], a.bounds[1], m.kind));
+                }
+            }
+        }
+    }
+    // And spaced as LilyPond spaces it.
+    if let Some(c) = common::compare("special-barlines", &s, &PageSpec::default()) {
+        println!("{}", c.report);
+        assert!(c.complaints.is_empty(), "LilyPond could not read the export:\n{}", c.complaints.join("\n"));
+        common::hold("special-barlines", &c);
+    }
+    eprintln!("least room beside a barline: {:.2} ({})", least.0, least.1);
+    assert!(least.0 >= 0.55, "music {:.2} spaces from a barline: {}", least.0, least.1);
 }

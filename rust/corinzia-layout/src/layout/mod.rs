@@ -485,7 +485,7 @@ impl<'a> Engraver<'a> {
         let mut next_tied: Vec<(usize, u8, i32, i8)> = Vec::new();
         let mut last_start: Option<(usize, Frac)> = None;
         // Percussion staves have neither key nor accidentals.
-        let percussion: Vec<bool> = self.score.parts.iter().map(|p| p.clef == "percussion").collect();
+        let percussion: Vec<bool> = self.score.parts.iter().map(|p| p.unpitched()).collect();
         for &i in &order {
             let (part, measure, start) = (self.notes[i].part, self.notes[i].measure, self.notes[i].start);
             if last_start.is_some_and(|(p, s)| p != part || s != start) {

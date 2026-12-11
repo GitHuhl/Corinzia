@@ -349,7 +349,7 @@ impl Writer<'_> {
 
     /// Unpitched (a percussion staff): no key signature.
     fn unpitched(p: &Part) -> bool {
-        !p.head_shapes.is_empty() || !p.drums.is_empty() || p.clef == "percussion"
+        p.unpitched()
     }
 
     /// Keys, meters, barlines and breaks: in every staff (`part`'s keys), and
@@ -771,10 +771,11 @@ impl Writer<'_> {
             let flags = decompose(e.dur).first().map_or(0, |v| (v.base.max(4) as f64).log2() as i64 - 2);
             let _ = write!(out, ":{}", 8 << (span::strokes(e.spans) as i64 + flags - 1).max(0));
         }
+        if e.spans & span::HAIRPIN_END != 0 {
+            out.push_str("\\!");
+        }
         if let Some(d) = &e.dynamic {
             let _ = write!(out, "{}{}", self.tag(ids::dynamic(e.id)), dynamic(d));
-        } else if e.spans & span::HAIRPIN_END != 0 {
-            out.push_str("\\!");
         }
         let words = e.spans & span::TEXT_HAIRPIN != 0;
         if e.spans & span::CRESC_START != 0 {

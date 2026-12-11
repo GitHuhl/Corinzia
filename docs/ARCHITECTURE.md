@@ -16,8 +16,8 @@ rust/
   corinzia-perform   the performance of a movement; tempo maps; export documents
   corinzia-audio     CLAP and VST3 host, plugin editors, realtime engine, PipeWire output
   corinzia-ensemble  Corinzia Ensemble, the built-in instruments and effects (CLAP)
-  corinzia-export    MIDI and MusicXML writers
-  corinzia-import    MusicXML reader (.musicxml, .xml, compressed .mxl)
+  corinzia-export    MIDI, MusicXML and LilyPond writers
+  corinzia-import    MusicXML (.musicxml, .xml, compressed .mxl) and LilyPond (.ly) readers
   corinzia-score     fractions, note values, the engraver's input types
 ```
 
@@ -419,6 +419,24 @@ into a new project with one movement:
 
 Every example score in the W3C MusicXML repository imports and engraves
 (`CORINZIA_MUSICXML_DIR=… cargo test -p corinzia-import`).
+
+`corinzia_import::lilypond_str` reads a `.ly` file straight into a project
+(no other format between). It lexes the file, expands top-level variables,
+and walks contexts (staves, piano and grand staves, groups, voices, lyrics,
+chord names) and music (`\relative`, `\fixed`, `\transpose`, chords,
+tuplets, graces, repeats and alternatives, post-events), then hands the
+staves to the same assembly as the MusicXML reader (`add_part`,
+`finish_staff` with voices kept in order, `finish_movement`). Scheme and
+layout settings are passed over. The LilyPond popover uses it for typed
+music.
+
+**The round trip** (`tests/lilypond_round_trip.rs`): the MusicXML test
+file, the demo pieces, the stress score and the engraving corpus are
+written as LilyPond by the export, read back, and must come back the same
+music: notes as they sound (tied pieces joined), marks, dynamics,
+hairpins, lyrics, graces, fingering, slurs, tuplets, clefs, texts, chord
+symbols, lines, keys, meters, tempi, barlines, endings, navigation and
+rehearsal marks.
 
 ## 5. Performance (`corinzia-perform`)
 

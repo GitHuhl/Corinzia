@@ -30,12 +30,13 @@ impl App {
             d = d.set_directory(dir);
         }
         let d = match purpose {
-            browser::Purpose::Open if musicxml => d.set_title("Import MusicXML").add_filter("MusicXML", &["musicxml", "xml", "mxl"]),
+            browser::Purpose::Open if musicxml => d.set_title("Import").add_filter("MusicXML or LilyPond", &["musicxml", "xml", "mxl", "ly"]).add_filter("MusicXML", &["musicxml", "xml", "mxl"]).add_filter("LilyPond", &["ly"]),
             browser::Purpose::Open => d
                 .set_title("Open")
-                .add_filter("Scores (project, MusicXML)", &["project", "musicxml", "xml", "mxl"])
+                .add_filter("Scores (project, MusicXML, LilyPond)", &["project", "musicxml", "xml", "mxl", "ly"])
                 .add_filter("Corinzia project", &["project"])
-                .add_filter("MusicXML", &["musicxml", "xml", "mxl"]),
+                .add_filter("MusicXML", &["musicxml", "xml", "mxl"])
+                .add_filter("LilyPond", &["ly"]),
             browser::Purpose::Audio(_) => d.set_title("Add a sound file").add_filter("Sound files", &browser::AUDIO_EXTENSIONS),
             browser::Purpose::Picture => d.set_title("Add a picture").add_filter("Pictures (PNG, JPEG)", &browser::PICTURE_EXTENSIONS),
             browser::Purpose::Export(format) => {

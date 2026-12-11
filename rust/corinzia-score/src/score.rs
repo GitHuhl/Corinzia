@@ -271,6 +271,13 @@ impl Part {
     pub fn key_shift_at(&self, at: Frac) -> i32 {
         self.key_shifts.iter().rev().find(|(t, _)| *t <= at).map(|(_, s)| *s).unwrap_or(self.key_shift)
     }
+
+    /// Unpitched (a percussion staff, whatever its clef: a percussion
+    /// clef, a drum map or notehead shapes): no key signature, no
+    /// accidentals.
+    pub fn unpitched(&self) -> bool {
+        !self.head_shapes.is_empty() || !self.drums.is_empty() || self.clef == "percussion"
+    }
 }
 
 #[derive(Debug, Clone)]

@@ -77,10 +77,10 @@ impl App {
                 return self.drop_files(paths, Some(p));
             }
             Message::Dropped(path) => {
-                if path.extension().is_some_and(|e| e == "project") || files::is_musicxml(&path) {
+                if path.extension().is_some_and(|e| e == "project") || files::is_importable(&path) {
                     return Task::done(Message::Guarded(Box::new(Message::Opened(Some(path)))));
                 }
-                self.editor.status = format!("Cannot open {}: drop a .project or MusicXML file", path.display());
+                self.editor.status = format!("Cannot open {}: drop a .project, MusicXML or LilyPond file", path.display());
             }
             Message::Menu(msg) => return self.menu(msg),
             Message::Keypad(msg) => self.keypad(msg),

@@ -776,6 +776,8 @@ pub enum PopoverKind {
     Figures,
     Roman,
     Harp,
+    /// Music typed as LilyPond, written in at the selection or caret.
+    LilyPond,
 }
 
 impl PopoverKind {
@@ -835,6 +837,7 @@ impl PopoverKind {
             PopoverKind::Figures => "Figured bass",
             PopoverKind::Roman => "Roman numeral",
             PopoverKind::Harp => "Harp pedals",
+            PopoverKind::LilyPond => "LilyPond",
         }
     }
     pub fn placeholder(self) -> &'static str {
@@ -871,6 +874,7 @@ impl PopoverKind {
             PopoverKind::Figures => "6, 6 4, 7 #, 4/2 (top down; # b n accidentals)",
             PopoverKind::Roman => "I, V7, ii6/5, viio7, I64, V/V",
             PopoverKind::Harp => "D C# Bb | E F G A, or ^-v|v--^",
+            PopoverKind::LilyPond => "c4 d8 e f2 | <c e g>2( g4) r4 \\tuplet 3/2 { … }: from middle C",
         }
     }
 }

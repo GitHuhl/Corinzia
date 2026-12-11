@@ -24,6 +24,9 @@ use roxmltree::{Document, Node};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+mod lilypond;
+pub use lilypond::lilypond_str;
+
 /// Reads MusicXML from a file's bytes: compressed (.mxl) or plain.
 pub fn musicxml(bytes: &[u8]) -> Result<Project, String> {
     let xml = if bytes.starts_with(b"PK") { unzip_mxl(bytes)? } else { decode_text(bytes)? };
@@ -196,6 +199,8 @@ struct StaffMusic {
     beam_marks: Vec<BeamMark>,
     /// Strings of a tablature staff (line from the bottom, MIDI key).
     tuning: Vec<(i64, u8)>,
+    /// Voices kept in the order of their names (not the fullest first).
+    ordered: bool,
 }
 
 /// A <slur> mark: (time, staff and voice, note, start?, number, side).
@@ -1420,7 +1425,9 @@ fn finish_staff(mut s: StaffMusic, player: Id, inst: Id, length: Frac, p: &mut P
     let mut tuplets: Vec<Vec<Tuplet>> = Vec::new();
     // The voice with the most music first.
     let mut named: Vec<(String, Vec<Event>)> = std::mem::take(&mut s.voices).into_iter().collect();
-    named.sort_by_key(|(name, evs)| (std::cmp::Reverse(evs.iter().filter(|e| !e.is_rest()).count()), name.clone()));
+    if !s.ordered {
+        named.sort_by_key(|(name, evs)| (std::cmp::Reverse(evs.iter().filter(|e| !e.is_rest()).count()), name.clone()));
+    }
     for (name, mut evs) in named {
         evs.sort_by_key(|e| e.start);
         let ts = s.tuplets.remove(&name).unwrap_or_default();

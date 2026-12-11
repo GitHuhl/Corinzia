@@ -24,7 +24,7 @@ pub(crate) const HELP: &[(&str, &str)] = &[
     ("act <action as JSON>", "Any keyboard or menu action: act \"Undo\", act {\"Duration\":2}"),
     ("popover <kind> <text>", "Type into a popover: popover Tempo \"Allegro 132\""),
     ("get project|selection|notes [bar A[-B]] [staff S]|chant|motifs|heard|status", "Queries, answered with JSON (heard: the chord, numeral and key heard for playing along)"),
-    ("open <file> | save [file] | export <file.pdf|mid|musicxml|wav>", "Files"),
+    ("open <file> | save [file] | export <file.pdf|mid|musicxml|ly|wav>", "Files"),
     ("undo | redo", "Undo or redo the last edit"),
     ("goto <bar>|<mark>", "Go to a bar (goto 25) or a rehearsal mark (goto B): the bar selected on the caret's staff"),
     ("phrasing on|off", "Playback with the phrasing rules (phrase arches, final ritardando, accents, players' timing) or as written"),
@@ -85,7 +85,7 @@ fn variant<T: serde::de::DeserializeOwned>(name: &str, all: &[&str]) -> Option<T
 }
 
 const POPOVERS: &[&str] = &[
-    "Key", "Time", "Clef", "Barline", "Tempo", "Expression", "Technique", "Ending", "Rehearsal", "Ornament", "Lyrics", "Chord", "Tuplet", "MovementTitle", "Fingering", "Dynamic", "Title", "Composer", "Instrument", "Transpose", "Filter", "Intervals", "LyricsLanguage", "ChantLyric", "ChantMode", "ChantTitle", "GoTo", "Frame", "Fret", "Figures", "Roman", "Harp",
+    "Key", "Time", "Clef", "Barline", "Tempo", "Expression", "Technique", "Ending", "Rehearsal", "Ornament", "Lyrics", "Chord", "Tuplet", "MovementTitle", "Fingering", "Dynamic", "Title", "Composer", "Instrument", "Transpose", "Filter", "Intervals", "LyricsLanguage", "ChantLyric", "ChantMode", "ChantTitle", "GoTo", "Frame", "Fret", "Figures", "Roman", "Harp", "LilyPond",
 ];
 const NEUMES: &[&str] = &[
     "Ison", "Oligon", "Petasti", "Kentimata", "Kentima", "OligonKentimaAbove", "OligonYpsiliRight", "OligonYpsiliLeft", "Apostrofos", "Elafron", "ElafronApostrofos", "Chamili", "Yporroi", "OligonKentimataBelow", "OligonIsonKentimata",
@@ -429,7 +429,7 @@ impl App {
             }
             "export" => {
                 let path = PathBuf::from(text());
-                let format = files::format_of(&path).ok_or("export: a .pdf, .mid, .musicxml, .wav, .wv or .mp3 file")?;
+                let format = files::format_of(&path).ok_or("export: a .pdf, .mid, .musicxml, .ly, .wav, .wv or .mp3 file")?;
                 if format.is_audio() {
                     return Err("export: audio is rendered with --export file.wav (or .wv, .mp3)".into());
                 }

@@ -116,7 +116,13 @@ impl<'a> Engraver<'a> {
                 }
                 if n.art & (art::BREATH | art::CAESURA) != 0 {
                     let g = if n.art & art::BREATH != 0 { Glyph::BreathMark } else { Glyph::Caesura };
-                    let x = n.x + HEAD_W + 0.6 + n.value.dots as f32 * 0.5;
+                    // As LilyPond: at the note's end, just before what
+                    // comes next (the next column, or the barline).
+                    let after = n.x + HEAD_W + 0.6 + n.value.dots as f32 * 0.5;
+                    let end = n.start + n.dur;
+                    let at_bar = end >= self.range.1 || self.ms.iter().any(|m| m.start == end);
+                    let next = if at_bar { self.bar_x(end) - 0.3 } else { self.col_x(end) - 0.6 };
+                    let x = (next - self.font.bbox(g).width()).max(after);
                     let y = if g == Glyph::BreathMark { top - 0.5 } else { top + 1.0 };
                     self.push(Item::glyph(g, x, y, n.id));
                 }

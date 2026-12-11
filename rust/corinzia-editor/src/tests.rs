@@ -797,3 +797,36 @@ fn a_bar_changed_from_six_four_to_four_four_holds_only_its_own_music() {
         }
     }
 }
+
+#[test]
+fn music_typed_as_lilypond_is_written_at_the_caret() {
+    let mut e = blank();
+    e.caret_lane = 0;
+    e.caret = Frac::ZERO;
+    // (As LilyPond reads it: after a chord, from its first note.)
+    e.apply_popover(PopoverKind::LilyPond, "c4 d8 e f2 | <c e g>2( a'4) r4").unwrap();
+    assert_eq!(rhythm(&e, 0)[..7], ["C4:1", "D4:1/2", "E4:1/2", "F4:2", "C4:2", "A4:1", "r:1"]);
+    assert_eq!(events(&e, 0, 0)[4].heads.len(), 3);
+    assert_eq!(e.movement().unwrap().slurs.len(), 1);
+    // What was written is selected, as a paste is.
+    assert_eq!(e.range.map(|r| (r.lane_from, r.from, r.to)), Some((0, Frac::ZERO, f(1, 1) + f(1, 1))));
+    // In bass clef, from the C below middle C.
+    (e.range, e.selection) = (None, None);
+    e.caret_lane = 1;
+    e.apply_popover(PopoverKind::LilyPond, "g4-. \\tuplet 3/2 { a8 b c }").unwrap();
+    assert_eq!(notes(&e, 1)[..4], ["G2", "A2", "B2", "C3"]);
+    assert!(events(&e, 1, 0)[0].articulations & art::STACCATO != 0);
+    assert_eq!(e.movement().unwrap().lanes[1].voices[0].tuplets.len(), 1);
+    // One step to undo.
+    e.undo();
+    assert_eq!(notes(&e, 1)[0], "r");
+    assert!(e.apply_popover(PopoverKind::LilyPond, "").is_err());
+}
+
+#[test]
+fn lilypond_typed_in_a_transposed_score_is_written_pitch() {
+    let mut e = Editor::new(crate::instruments::new_project("T", "Clarinet", 2).unwrap());
+    e.transposed = true;
+    e.apply_popover(PopoverKind::LilyPond, "d'4 e").unwrap();
+    assert_eq!(notes(&e, 0)[..2], ["C5", "D5"]);
+}

@@ -10,6 +10,9 @@ The design is described in [ARCHITECTURE.md](ARCHITECTURE.md); how
 Corinzia compares with DAWproject, in [DAW-PARITY.md](DAW-PARITY.md).
 How ready it is to publish scores, against the professional notation
 editors and MuseScore, is in [NOTATION-PARITY.md](NOTATION-PARITY.md).
+Which of the engraver's rules are ported from LilyPond's source, and which
+are still measured or our own, is charted in
+[ENGRAVING-SOURCES.md](ENGRAVING-SOURCES.md).
 The singing voice comes from CHIMERA, built from our fork of it; the
 version pinned, our changes to it and how to update are in
 [CHIMERA.md](CHIMERA.md).
@@ -62,7 +65,7 @@ cargo test --release -p corinzia-ensemble make_level_table -- --ignored
 | `rust/corinzia-perform` | performance: repeats, ties, ornaments, dynamics; tempo maps; export documents |
 | `rust/corinzia-audio` | CLAP and VST3 host, plugin editors, realtime engine, PipeWire output |
 | `rust/corinzia-ensemble` | Corinzia Ensemble, the built-in instruments and effects (CLAP) |
-| `rust/corinzia-export` | MIDI and MusicXML writers |
+| `rust/corinzia-export` | MIDI, MusicXML and LilyPond writers |
 | `rust/corinzia-score` | exact fractions, note values, the engraver's input types |
 | `assets/fonts/bravura` | Bravura (SIL OFL) and its SMuFL metadata |
 | `assets/fonts/neanes` | Neanes (SIL OFL), a Byzantine notation font, and its SBMuFL metadata |

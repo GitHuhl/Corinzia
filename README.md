@@ -275,8 +275,9 @@ read, edit and export your scores for you.
 ## Plays well with others
 
 Open and save MusicXML, including compressed `.mxl`, to move scores to
-and from other notation programs. Export PDF (score and parts), MIDI, and
-audio as WAV, WavPack or MP3.
+and from other notation programs. Open and save LilyPond `.ly` files too,
+or type LilyPond straight into the score. Export PDF (score and parts),
+MIDI, and audio as WAV, WavPack or MP3.
 
 ## Download
 

@@ -202,7 +202,7 @@ impl<'a> Engraver<'a> {
             }
             let mut x = last.x1 + 1.0;
             let clef = self.clef_at(pi, c.start);
-            if let Some(k) = c.key.filter(|_| clef != "percussion") {
+            if let Some(k) = c.key.filter(|_| clef != "percussion" && !self.score.parts[pi].unpitched()) {
                 let now = part_key(self.score, pi, k.fifths, c.start);
                 let prev = part_key(self.score, pi, key_at(self.score, last.start), last.start);
                 if now != prev {
@@ -220,7 +220,12 @@ impl<'a> Engraver<'a> {
         let clef_w = self.score.parts.iter().map(|p| self.width(clef_glyph(&p.clef).0)).fold(0.0f32, f32::max);
         for mi in 0..self.ms.len() {
             let m = self.ms[mi].clone();
-            let mut x = if mi == 0 { self.left + 0.8 + clef_w + 0.8 } else { self.ms[mi - 1].x1 + 1.0 };
+            // A signature after a barline starts past its right edge.
+            let mut x = if mi == 0 { self.left + 0.8 + clef_w + 0.8 } else { self.ms[mi - 1].x1 + 1.0 + (self.bar_extent(mi - 1).1 - BAR_HALF_WIDTH).max(0.0) };
+            // Keys first; the time signatures then share one column, after
+            // the widest key (as LilyPond aligns them: a staff with no key,
+            // or a transposing staff's shorter one, waits for the others).
+            let mut time_x = x;
             for pi in 0..self.score.parts.len() {
                 // An audio staff: no key or time signature.
                 if self.score.parts[pi].audio {
@@ -228,7 +233,7 @@ impl<'a> Engraver<'a> {
                 }
                 let mut kx = x;
                 let clef = self.clef_at(pi, m.start);
-                if let Some(k) = m.key.filter(|_| clef != "percussion") {
+                if let Some(k) = m.key.filter(|_| clef != "percussion" && !self.score.parts[pi].unpitched()) {
                     let now = part_key(self.score, pi, k.fifths, m.start);
                     let prev = (mi > 0).then(|| {
                         let prev_at = self.ms[mi - 1].start;
@@ -236,6 +241,13 @@ impl<'a> Engraver<'a> {
                     });
                     kx = self.draw_key(pi, kx, now, prev, &clef);
                 }
+                time_x = time_x.max(kx);
+            }
+            for pi in 0..self.score.parts.len() {
+                if self.score.parts[pi].audio {
+                    continue;
+                }
+                let kx = time_x;
                 let id = m.meter.map_or(0, ids::meter);
                 if m.show_time {
                     self.draw_time(pi, kx, &m);
@@ -291,12 +303,20 @@ impl<'a> Engraver<'a> {
                         self.push(Item::line(x1 - d.barline_separation, top, x1 - d.barline_separation, bot, d.thin_barline_thickness, 0));
                         self.push(Item::line(x1, top, x1, bot, d.thin_barline_thickness, 0));
                     }
+                    // A start repeat on the next bar of this system takes
+                    // the barline's place (".|:", drawn with that bar).
+                    (Some(BarKind::RepeatStart), _) if mi + 1 < self.ms.len() => {}
                     _ => self.push(Item::line(x1, top, x1, bot, d.thin_barline_thickness, 0)),
                 }
                 if start_repeat {
-                    // Start repeat: thick-thin with dots after, at this bar's opening.
-                    let x0 = if mi == 0 { m.x0 } else { self.ms[mi - 1].x1 + 0.6 };
-                    self.push(Item::line(x0, top, x0, bot, d.thick_barline_thickness, 0));
+                    // Start repeat: thick-thin with dots after, at this bar's
+                    // opening; after an end repeat (":|.|:") they share the
+                    // thick line.
+                    let both = mi > 0 && self.score.barlines.iter().any(|b| b.at == m.start && b.kind == BarKind::RepeatBoth);
+                    let x0 = if mi == 0 { m.x0 } else { self.ms[mi - 1].x1 - d.thick_barline_thickness / 2.0 };
+                    if !both {
+                        self.push(Item::line(x0, top, x0, bot, d.thick_barline_thickness, 0));
+                    }
                     let tx = x0 + d.thick_barline_thickness / 2.0 + d.barline_separation;
                     self.push(Item::line(tx, top, tx, bot, d.thin_barline_thickness, 0));
                     for y in [top + 1.5, top + 2.5] {
@@ -343,11 +363,17 @@ impl<'a> Engraver<'a> {
     pub(super) fn draw_clef_changes(&mut self) {
         for (part, at, clef) in self.clef_changes.clone() {
             let here: Vec<&Note> = self.notes.iter().filter(|n| n.part == part && n.start == at && !n.whole_bar).collect();
-            if here.is_empty() {
-                continue;
-            }
-            let left = here.iter().map(|n| self.note_extents(n).0).fold(0.0f32, f32::max);
-            let x = here[0].x - left - 0.3 - self.clef_change_width();
+            let x = if here.is_empty() {
+                // Inside a held note (no note of its own starts there): at
+                // that time's column, as LilyPond places it.
+                if at <= self.range.0 || at >= self.range.1 || self.ms.iter().any(|m| m.start == at) {
+                    continue;
+                }
+                self.col_x(at) - 0.3 - self.clef_change_width()
+            } else {
+                let left = here.iter().map(|n| self.note_extents(n).0).fold(0.0f32, f32::max);
+                here[0].x - left - 0.3 - self.clef_change_width()
+            };
             let (g, dy) = clef_glyph(&clef);
             let top = self.top(part);
             self.push(Item::glyph_scaled(g, x, top + dy, CLEF_CHANGE_SCALE, 0));

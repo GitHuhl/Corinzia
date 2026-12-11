@@ -238,6 +238,10 @@ pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
     if alt && !ctrl && (c == '[' || c == ']') {
         return Some(GridStep(if c == '[' { -1 } else { 1 }));
     }
+    // Alt+Shift+L: music typed as LilyPond.
+    if alt && !ctrl && c == 'L' {
+        return Some(Popover(PopoverKind::LilyPond));
+    }
     if alt && !ctrl && c == 'l' {
         return Some(Cycle);
     }

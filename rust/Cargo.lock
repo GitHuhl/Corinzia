@@ -812,6 +812,7 @@ dependencies = [
  "corinzia-byz",
  "corinzia-edit",
  "corinzia-editor",
+ "corinzia-export",
  "corinzia-import",
  "corinzia-layout",
  "corinzia-model",

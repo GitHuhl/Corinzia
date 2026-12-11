@@ -1,6 +1,6 @@
 # corpus-bass-clef against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.
 Accidental 0.02 0.01 0 0
-BarLine 1.32 0.00 0 1
+BarLine 1.30 0.00 0 1
 Beam 0.00 0.00 0 0
 Clef 0.15 0.00 0 0
 Dots 0.40 0.00 0 0

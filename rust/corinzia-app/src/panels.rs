@@ -419,6 +419,7 @@ pub fn structure(ed: &Editor, all_movements: bool) -> Element<'_, Action> {
         pop("Instrument change…", PopoverKind::Instrument, "Shift+I: a doubling (Piccolo…), from here on"),
         pop("Transpose…", PopoverKind::Transpose, "Ctrl+Shift+T: the passage, or the whole score"),
         pop("Add to chord…", PopoverKind::Intervals, "Alt+I: 3 5 (a triad), -8, m3, P5"),
+        pop("Type LilyPond…", PopoverKind::LilyPond, "Alt+Shift+L: c4 d8 e f2, chords, voices, tuplets"),
         wide("Explode chords", false, "Select the chords' staff and the staves to fill: top note to the top staff", Action::Explode),
         wide("Reduce to chords", false, "Select staves: combined on an empty one among them, else the top one", Action::Reduce),
         wide("Tablature", false, "On or off for the staff's instrument: frets under the staff", Action::Tab),

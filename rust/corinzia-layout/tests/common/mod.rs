@@ -11,6 +11,8 @@
 
 #![allow(dead_code)]
 
+pub mod scores;
+
 use corinzia_export::lilypond;
 use corinzia_layout::display::Item;
 use corinzia_layout::font::{Font, Glyph};
