@@ -75,30 +75,22 @@ fn menu_button<'a>(label: &'static str, open: bool, toggle: fn(bool) -> Message,
     crate::dropdown::anchored(base, menu, toggle(false)).into()
 }
 
-/// The Export menu's formats.
-fn export_menu(transposed: bool) -> Element<'static, Message> {
-    let item = |label: &'static str, hint: &'static str, f: files::Format| {
-        button(column![text(label).size(13), text(hint).size(11).style(theme::dim)].spacing(1)).width(Length::Fill).padding([6, 10]).style(theme::flat(false)).on_press(Message::Export(f))
-    };
+/// The Export button and its menu of formats, opening under it.
+fn export_menu<'a>(open: bool, transposed: bool) -> Element<'a, Message> {
     let what = if transposed { "as shown (transposed)" } else { "as shown (concert pitch)" };
-    container(
-        column![
-            item("PDF…", what, files::Format::Pdf),
-            item("Parts (PDF)…", "each player's part, as written", files::Format::Parts),
-            item("MIDI…", "the performance, track by track", files::Format::Midi),
-            item("MusicXML…", "for other notation programs", files::Format::MusicXml),
-            item("LilyPond…", "a .ly file to engrave with LilyPond", files::Format::LilyPond),
-            item("Audio (WAV)…", "the movement as it plays, mixed", files::Format::Audio),
-            item("Audio (WavPack)…", "the same, lossless, in less room", files::Format::AudioWavPack),
-            item("Audio (MP3)…", "the same, lossy, the smallest: for sharing", files::Format::AudioMp3),
-            item("Audio stems (WAV)…", "each track on its own, a file each", files::Format::Stems),
-        ]
-        .spacing(2)
-        .width(250),
-    )
-    .padding(6)
-    .style(theme::card)
-    .into()
+    let entries = [
+        ("PDF…", what, files::Format::Pdf),
+        ("Parts (PDF)…", "each player's part, as written", files::Format::Parts),
+        ("MIDI…", "the performance, track by track", files::Format::Midi),
+        ("MusicXML…", "for other notation programs", files::Format::MusicXml),
+        ("LilyPond…", "a .ly file to engrave with LilyPond", files::Format::LilyPond),
+        ("Audio (WAV)…", "the movement as it plays, mixed", files::Format::Audio),
+        ("Audio (WavPack)…", "the same, lossless, in less room", files::Format::AudioWavPack),
+        ("Audio (MP3)…", "the same, lossy, the smallest: for sharing", files::Format::AudioMp3),
+        ("Audio stems (WAV)…", "each track on its own, a file each", files::Format::Stems),
+    ];
+    let entries = entries.into_iter().map(|(name, below, f)| (name.to_string(), below.to_string(), Message::Export(f))).collect();
+    menu_button("Export ▾", open, Message::ExportMenu, entries)
 }
 
 /// The status bar's movement: its title between previous and next.
@@ -285,7 +277,7 @@ impl App {
             panels::tip(flat("Open", true, Message::Act(Action::Open)), "Open a project or MusicXML file (Ctrl+O)"),
             panels::tip(flat("Import", true, Message::Import), "Import MusicXML (.musicxml, .xml, .mxl) or LilyPond (.ly) as a new score"),
             panels::tip(flat("Save", true, Message::Act(Action::Save)), "Save (Ctrl+S)"),
-            button(text("Export ▾").size(13)).padding([5, 7]).style(theme::flat(self.dialogs.export_menu)).on_press(Message::ExportMenu(!self.dialogs.export_menu)),
+            export_menu(self.dialogs.export_menu, self.editor.transposed),
             panels::tip(self.recent_picker(), "Scores opened or saved lately"),
             panels::tip(self.demo_picker(), "Demo pieces to hear what Corinzia plays: an orchestra, a choir, a singer with piano, a string quartet, a jazz band, a Beethoven quartet, a chant"),
             panels::spacer(),
@@ -341,7 +333,7 @@ impl App {
         container(column![tabs, panels::panel(&self.editor, self.score.panel, self.score.all_movements, self.prefs.voice_colours).map(Message::Act)]).width(self.side_width()).height(Length::Fill).style(theme::panel).into()
     }
 
-    /// The score canvas, with the popover, the cards and the Export menu over it.
+    /// The score canvas, with the popover, and the cards over it.
     fn desk(&self) -> Element<'_, Message> {
         let score = crate::score_canvas::ScoreCanvas::new(self.score_view());
         let mut desk = stack![container(Element::from(score).map(Message::Canvas)).width(Length::Fill).height(Length::Fill)];
@@ -401,9 +393,6 @@ impl App {
         }
         if self.dialogs.confirm.is_some() {
             desk = desk.push(card_centred(confirm_card()));
-        }
-        if self.dialogs.export_menu {
-            desk = desk.push(container(iced::widget::opaque(export_menu(self.editor.transposed))).padding([6, 10]).width(Length::Fill).align_x(iced::Alignment::End));
         }
         desk.into()
     }
