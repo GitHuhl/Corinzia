@@ -104,7 +104,12 @@ pub fn run(ly: &str, png: Option<&std::path::Path>) -> Option<(String, Vec<Strin
     // LilyPond's text fonts, pinned (the flake sets this in the dev shell
     // and the build alike): its words then measure the same everywhere.
     if let Some(conf) = std::env::var_os("CORINZIA_LILYPOND_FONTCONFIG") {
-        cmd.env("FONTCONFIG_FILE", conf).env("XDG_CACHE_HOME", std::env::temp_dir().join("corinzia-lilypond-cache"));
+        // The font cache's folder made before LilyPond runs: tests run
+        // side by side, and a LilyPond finding it missing while another
+        // makes it reports no writable cache (in the Nix build's sandbox).
+        let cache = std::env::temp_dir().join("corinzia-lilypond-cache");
+        let _ = std::fs::create_dir_all(cache.join("fontconfig"));
+        cmd.env("FONTCONFIG_FILE", conf).env("XDG_CACHE_HOME", cache);
     }
     let out = cmd.output().ok()?;
     if let Some(png) = png {
@@ -117,7 +122,7 @@ pub fn run(ly: &str, png: Option<&std::path::Path>) -> Option<(String, Vec<Strin
     // squeezed to hold the systems we asked for).
     let complaints = err
         .lines()
-        .filter(|l| (l.contains("error") || l.contains("warning")) && !l.contains("unsupported formats") && !l.contains("ignoring option") && !l.contains("compressing over-full page") && !l.contains("has been compressed"))
+        .filter(|l| (l.contains("error") || l.contains("warning")) && !l.contains("Fontconfig") && !l.contains("unsupported formats") && !l.contains("ignoring option") && !l.contains("compressing over-full page") && !l.contains("has been compressed"))
         .map(str::to_string)
         .collect();
     Some((String::from_utf8_lossy(&out.stdout).into_owned(), complaints))
