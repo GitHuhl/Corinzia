@@ -53,9 +53,6 @@ pub(super) const MERGED_SPRING_GAP: f32 = 0.3;
 /// `stem_dir_correction` against the barline: `stem-spacing-correction`
 /// 0.5, halved at a barline, per 7 half-spaces of overlap).
 pub(super) const STEM_BEFORE_BAR: f32 = 0.25;
-/// Notehead widths of LilyPond's font, used for spacing so that bars come
-/// out as wide as LilyPond's (the heads are drawn in Bravura).
-pub(super) const SPACING_HEAD_WIDTHS: [(Glyph, f32); 3] = [(Glyph::NoteheadBlack, 1.304), (Glyph::NoteheadHalf, 1.377), (Glyph::NoteheadWhole, 1.962)];
 /// Each line's fixed cost in the breaker, against the square of its force:
 /// LilyPond prefers fewer, slightly compressed lines to more stretched ones.
 pub(super) const LINE_PENALTY: f32 = 0.2;
@@ -84,9 +81,6 @@ pub(super) fn stretch_at(breaks: &[(f32, f32)], x: f32) -> f32 {
     }
 }
 
-pub(super) fn spacing_head_width(g: Glyph) -> Option<f32> {
-    SPACING_HEAD_WIDTHS.iter().find(|h| h.0 == g).map(|h| h.1)
-}
 
 pub(super) fn overlap((l1, h1): (f32, f32), (l2, h2): (f32, f32)) -> f32 {
     (h1.min(h2) - l1.max(l2)).max(0.0)
@@ -202,7 +196,7 @@ impl<'a> Engraver<'a> {
         if !n.graces.is_empty() {
             left += GRACE_TO_MAIN - GRACE_GAP + self.grace_widths(n).iter().sum::<f32>();
         }
-        let mut right = if n.rest { self.width(rest_glyph(n.value.base)) } else { spacing_head_width(n.head_glyph()).unwrap_or(HEAD_W) };
+        let mut right = if n.rest { self.width(rest_glyph(n.value.base)) } else { self.width(n.head_glyph()) };
         right += n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max) + n.col_shift;
         if n.value.dots > 0 {
             right += 0.4 + n.value.dots as f32 * 0.5;
@@ -304,7 +298,7 @@ impl<'a> Engraver<'a> {
                     return self.width(rest_glyph(n.value.base));
                 }
                 let g = n.head_glyph();
-                let w = spacing_head_width(g).unwrap_or_else(|| self.width(g));
+                let w = self.width(g);
                 w + n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max) + n.col_shift
             })
             .fold(0.0f32, f32::max)

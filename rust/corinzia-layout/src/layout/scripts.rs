@@ -7,6 +7,9 @@
 
 use super::*;
 
+/// Glissando's `bound-details` padding at each end.
+const GLISS_PADDING: f32 = 0.5;
+
 impl<'a> Engraver<'a> {
     pub(super) fn draw_marks(&mut self) {
         for i in 0..self.notes.len() {
@@ -235,19 +238,21 @@ impl<'a> Engraver<'a> {
                 }
             }
             if n.gliss {
-                let right = n.x + HEAD_W + n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max) + 0.3;
+                // LilyPond's Glissando `bound-details`: from the head (or
+                // its dots, `start-at-dot`) to the next head (or its
+                // accidental, `end-on-accidental`), `padding` 0.5 each end.
+                let head_right = n.x + self.width(n.head_glyph()) + n.heads.iter().map(|h| h.shift.max(0.0)).fold(0.0f32, f32::max);
+                let dots_right = if n.value.dots > 0 { head_right + 0.25 + (n.value.dots as f32 - 1.0) * 0.5 + self.width(Glyph::Dot) } else { head_right };
+                let right = dots_right + GLISS_PADDING;
                 match next {
                     Some(j) => {
                         let m = self.notes[j].clone();
-                        let left = m.x - 0.3 - m.heads.iter().filter_map(|h| h.accidental.map(|a| self.width(a) + 0.2)).fold(0.0f32, f32::max);
+                        let left = m.x + m.heads.iter().filter(|h| h.accidental.is_some()).map(|h| h.acc_x).fold(0.0f32, f32::min) - GLISS_PADDING;
                         for k in 0..n.heads.len().min(m.heads.len()).max(1) {
                             let (h0, h1) = (&n.heads[k.min(n.heads.len() - 1)], &m.heads[k.min(m.heads.len() - 1)]);
                             let (ya, yb) = (self.y(n.part, h0.pos), self.y(m.part, h1.pos));
-                            // Shortened a little at each end along the line.
-                            let (dx, dy) = (left - right, yb - ya);
-                            if dx > 0.5 {
-                                let t = (0.25 / (dx * dx + dy * dy).sqrt()).min(0.2);
-                                self.gliss_line(right + dx * t, ya + dy * t, left - dx * t, yb - dy * t, n.wavy, n.id);
+                            if left > right {
+                                self.gliss_line(right, ya, left, yb, n.wavy, n.id);
                                 if k == 0 {
                                     self.gliss_words(right, ya, left, yb, n.id);
                                 }

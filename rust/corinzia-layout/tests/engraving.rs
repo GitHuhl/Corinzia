@@ -1432,7 +1432,7 @@ fn trill_lines_glissandi_and_tremolos_between_notes() {
     assert_eq!(tr.len(), 1);
     assert!(!wiggles.is_empty() && wiggles.iter().all(|w| w.0 > tr[0].0 && w.1 < l.staves[0].top), "{wiggles:?}");
     // The glissando: a line rising from G4 to C5.
-    let lines: Vec<(f32, f32, f32, f32)> = l.items.iter().filter_map(|i| match i { Item::Line { from, to, id, .. } if *id == gliss_id && (to.x - from.x) > 1.0 => Some((from.x, from.y, to.x, to.y)), _ => None }).collect();
+    let lines: Vec<(f32, f32, f32, f32)> = l.items.iter().filter_map(|i| match i { Item::Line { from, to, id, .. } if *id == gliss_id && (to.x - from.x) > 0.0 => Some((from.x, from.y, to.x, to.y)), _ => None }).collect();
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].3 < lines[0].1, "rising");
     // The tremolo: two half-note heads, three strokes between them.

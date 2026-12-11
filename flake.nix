@@ -19,6 +19,19 @@
 
       # The serif text font of the score (the engraver measures and outlines text with it).
       textFont = pkgs: "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSerif.ttf";
+      # LilyPond's text fonts for the engraving comparisons: TeX Gyre
+      # Schola, Heros and Cursor (the OpenType stand-ins LilyPond's own font
+      # list names for URW's C059 and Nimbus), and none of the host's, the
+      # same in the dev shell and the build's sandbox. The tests point the
+      # font cache at a writable folder (XDG_CACHE_HOME).
+      lilypondFonts = pkgs: pkgs.writeText "lilypond-fonts.conf" ''
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+        <fontconfig>
+          <dir>${pkgs.gyre-fonts}/share/fonts</dir>
+          <cachedir prefix="xdg">fontconfig</cachedir>
+        </fontconfig>
+      '';
 
       # CHIMERA, the singing voice: a git dependency (our fork, pinned to a
       # commit; see docs/CHIMERA.md). Its source's hash: update with the pin.
@@ -44,6 +57,7 @@
         # The engraving tests measure text with the real font.
         preCheck = ''
           export CORINZIA_TEXT_FONT=${textFont pkgs}
+          export CORINZIA_LILYPOND_FONTCONFIG=${lilypondFonts pkgs}
         '';
         postInstall = ''
           # The built-in instrument as a regular CLAP bundle, for other hosts too.
@@ -231,6 +245,7 @@
           packages = with pkgs; [ sqlite-interactive xvfb-run mesa wireplumber lilypond ] ++ guiLibs pkgs;
           shellHook = ''
             export CORINZIA_TEXT_FONT=${textFont pkgs}
+            export CORINZIA_LILYPOND_FONTCONFIG=${lilypondFonts pkgs}
             # The app (cargo run -p corinzia-app) dlopens these.
             export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath (guiLibs pkgs)}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
             # Software Vulkan (Mesa lavapipe) for headless runs: scripts/screenshot.sh

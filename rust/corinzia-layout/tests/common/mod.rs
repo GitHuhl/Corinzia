@@ -15,7 +15,7 @@ pub mod scores;
 
 use corinzia_export::lilypond;
 use corinzia_layout::display::Item;
-use corinzia_layout::font::{Font, Glyph};
+use corinzia_layout::font::{Font, Glyph, MusicFont};
 use corinzia_layout::{layout_pages, DisplayList, Options, PageSpec};
 use corinzia_score::score::*;
 use corinzia_score::Frac;
@@ -99,15 +99,27 @@ pub fn run(ly: &str, png: Option<&std::path::Path>) -> Option<(String, Vec<Strin
     std::fs::create_dir_all(&dir).ok()?;
     std::fs::write(dir.join("t.ly"), ly).ok()?;
     let args: &[&str] = if png.is_some() { &["--png", "-dresolution=192", "-o", "t", "t.ly"] } else { &["-dbackend=svg", "-o", "t", "t.ly"] };
-    let out = std::process::Command::new("lilypond").current_dir(&dir).args(args).output().ok()?;
+    let mut cmd = std::process::Command::new("lilypond");
+    cmd.current_dir(&dir).args(args);
+    // LilyPond's text fonts, pinned (the flake sets this in the dev shell
+    // and the build alike): its words then measure the same everywhere.
+    if let Some(conf) = std::env::var_os("CORINZIA_LILYPOND_FONTCONFIG") {
+        cmd.env("FONTCONFIG_FILE", conf).env("XDG_CACHE_HOME", std::env::temp_dir().join("corinzia-lilypond-cache"));
+    }
+    let out = cmd.output().ok()?;
     if let Some(png) = png {
         let first = if dir.join("t.png").exists() { dir.join("t.png") } else { dir.join("t-page1.png") };
         let _ = std::fs::copy(first, png);
     }
     std::fs::remove_dir_all(&dir).ok();
     let err = String::from_utf8_lossy(&out.stderr);
-    // Complaints about the file (not about the output formats).
-    let complaints = err.lines().filter(|l| (l.contains("error") || l.contains("warning")) && !l.contains("unsupported formats") && !l.contains("ignoring option")).map(str::to_string).collect();
+    // Complaints about the file (not about the output formats, nor a page
+    // squeezed to hold the systems we asked for).
+    let complaints = err
+        .lines()
+        .filter(|l| (l.contains("error") || l.contains("warning")) && !l.contains("unsupported formats") && !l.contains("ignoring option") && !l.contains("compressing over-full page") && !l.contains("has been compressed"))
+        .map(str::to_string)
+        .collect();
     Some((String::from_utf8_lossy(&out.stdout).into_owned(), complaints))
 }
 
@@ -344,7 +356,7 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
         let mut keyed: BTreeMap<(String, u64, usize, usize), usize> = BTreeMap::new();
         for item in &p.items {
             let name = match item {
-                Item::Glyph { glyph, .. } => names.get(glyph).copied().unwrap_or(""),
+                Item::Glyph { glyph, .. } => names.get(&(glyph & !corinzia_layout::font::FONT_FLAGS)).copied().unwrap_or(""),
                 _ => "",
             };
             let b = item.bounds(font);
@@ -588,9 +600,15 @@ impl Comparison {
 }
 
 /// Fails when the comparison stands worse than recorded; prints what is better.
+///
+/// The records are made with LilyPond's text fonts pinned
+/// (`CORINZIA_LILYPOND_FONTCONFIG`, set by the flake): without them its
+/// words measure differently, so the standing is only reported.
 pub fn hold(name: &str, c: &Comparison) {
+    let pinned = std::env::var_os("CORINZIA_LILYPOND_FONTCONFIG").is_some();
     match c.ratchet(name) {
         Ok(better) => better.iter().for_each(|l| println!("{l}")),
+        Err(worse) if !pinned => println!("LilyPond's fonts not pinned (use the flake's shell); not held:\n{}", worse.join("\n")),
         Err(worse) => panic!("worse against LilyPond than recorded (reports in target/tmp/engraving):\n{}", worse.join("\n")),
     }
 }
@@ -667,11 +685,19 @@ fn pair_up(ly: &Side, us: &Side) -> Comparison {
     Comparison { complaints: vec![], pairs, missing, extra, report: String::new() }
 }
 
+/// Our options for comparing with LilyPond: its own music font
+/// (Emmentaler), so that both sides draw the same glyphs and only the rules
+/// differ. Scores are engraved in Bravura otherwise; the rules are the
+/// same, measuring whatever font is chosen.
+pub fn lilypond_options() -> Options {
+    Options { music_font: MusicFont::Emmentaler, ..Options::default() }
+}
+
 /// Lays `s` out on `page` as we do and as LilyPond does, and compares the
 /// two; with `name`, pictures of both first pages and the report go to
 /// target/tmp/engraving/<name>-*. None without LilyPond.
 pub fn compare(name: &str, s: &Score, page: &PageSpec) -> Option<Comparison> {
-    let pages = layout_pages(s, &Options::default(), page);
+    let pages = layout_pages(s, &lilypond_options(), page);
     let o = lilypond::Options {
         report: true,
         page: Some(lilypond::Page { width: page.width, height: page.height, margin_x: page.margin_x, margin_y: page.margin_y, space_mm: space_mm(page) }),
@@ -689,7 +715,7 @@ pub fn compare(name: &str, s: &Score, page: &PageSpec) -> Option<Comparison> {
     }
     let lys = lilypond_side(&text);
     assert!(!lys.objs.is_empty(), "LilyPond engraved nothing for {name}:\n{}", complaints.join("\n"));
-    let us = our_side(s, &pages, Font::bravura());
+    let us = our_side(s, &pages, Font::get(MusicFont::Emmentaler));
     let mut c = pair_up(&lys, &us);
     c.complaints = complaints;
     c.report = report(name, &c, &lys, &us);
