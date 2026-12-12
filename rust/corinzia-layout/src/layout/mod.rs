@@ -467,8 +467,6 @@ impl<'a> Engraver<'a> {
         self.draw_tuplets();
         self.draw_fingering();
         self.draw_ornaments();
-        // Dynamics are still placed by their own code, before the marks
-        // stacked by outside-staff-priority.
         self.draw_dynamics_and_hairpins();
         self.draw_lines(false);
         self.draw_texts(true);

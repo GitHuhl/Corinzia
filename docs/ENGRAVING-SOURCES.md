@@ -79,17 +79,16 @@ collision tests run in Bravura, as scores are engraved.
 ## Marks around the staff
 
 Marks outside the staff are stacked by LilyPond's rule
-(`layout/outside.rs`) where the chart says so; the others (dynamics,
-fermatas and other scripts, fingering, chord names, lyrics) are still placed
+(`layout/outside.rs`) where the chart says so; the others (fermatas and other scripts, fingering, chord names, lyrics) are still placed
 by their own code against our box skylines, before the stacked ones.
 
 | Part | Status | LilyPond source | Notes |
 |---|---|---|---|
 | Scripts (articulations, ornaments, fermatas): order and side position near the note | Partly ported | `scm/script.scm`, `side-position-interface.cc` | `script-priority` and `padding` are LilyPond's; scripts outside the staff (fermatas, trills) are not stacked by `outside-staff-priority` |
 | Tuplet brackets and numbers | Ported | `tuplet-bracket.cc` | |
-| Dynamics and hairpins (side position, hairpin ends at barlines) | Partly ported | `hairpin.cc`, `side-position-interface.cc` | Paddings `DYN_PAD`, `DYN_BAR_PAD`, `PIN_PAD` are measured |
+| Dynamics and hairpins (side position, hairpin ends at barlines) | Partly ported | `hairpin.cc`, `side-position-interface.cc`; DynamicLineSpanner and Hairpin in `define-grobs.scm` | DynamicLineSpanner `padding` 0.6 and `staff-padding` 0.1, Hairpin `bound-padding` 1.0 and `height` 0.6666 are LilyPond's, then stacked as below; `DYN_BAR_PAD` (a dynamic's room from barlines) and `DYN_CENTRE` are measured, and the bound padding next to a note (a third of 1.0) is ours |
 | Skylines that stack marks | Our own | LilyPond also uses skylines (`skyline.cc`) | Our own simpler box skylines, for speed; boxes per item, not glyph outlines |
-| Stacking outside the staff: side position from the staff (`staff-padding`, `padding`), then by `outside-staff-priority` and from the left, moved the least way out to be `outside-staff-padding` (0.46) clear of the staff's contents and the marks before, widened by `outside-staff-horizontal-padding`; `left-to-right-polite` | Partly ported | `axis-group-interface.cc` `skyline_spacing`, `add_grobs_of_one_priority`, `avoid_outside_staff_collisions`; `side-position-interface.cc`; priorities and paddings in `define-grobs.scm` | Used by text, tempo (and rit.), rehearsal, segno, coda, jumps, bar numbers above, voltas, ottavas, trills, pedals, cue lines. Not yet: dynamics (DynamicLineSpanner 250), scripts; side position is from the staff only (LilyPond's note support is covered by the stacking's 0.46); boxes, not outlines |
+| Stacking outside the staff: side position from the staff (`staff-padding`, `padding`), then by `outside-staff-priority` and from the left, moved the least way out to be `outside-staff-padding` (0.46) clear of the staff's contents and the marks before, widened by `outside-staff-horizontal-padding`; `left-to-right-polite` | Partly ported | `axis-group-interface.cc` `skyline_spacing`, `add_grobs_of_one_priority`, `avoid_outside_staff_collisions`; `side-position-interface.cc`; priorities and paddings in `define-grobs.scm` | Used by dynamics with their hairpins (DynamicLineSpanner 250), text, tempo (and rit.), rehearsal, segno, coda, jumps, bar numbers above, voltas, ottavas, trills, pedals, cue lines. Not yet: scripts; side position is from the staff only (LilyPond's note support is covered by the stacking's 0.46); boxes, not outlines (sloped lines such as hairpins as runs of short boxes) |
 | Breath marks and caesuras | Measured | `breathing-sign.cc`, BreathingSign `space-alist` | |
 | Segno and coda at barlines | Partly ported | `scm/define-grobs.scm` SegnoMark, CodaMark | The font's own glyphs, centred on the barline |
 | Glissando ends (0.5 from the head or its dots, to the next head or its accidental) | Ported, checked | Glissando `bound-details` in `define-grobs.scm` | The "gliss." words are our own |

@@ -21,6 +21,7 @@ pub(super) const OUTSIDE_STAFF_PADDING: f32 = 0.46;
 pub(super) mod priority {
     pub const TRILL: f32 = 50.0; // TrillSpanner
     pub const BAR_NUMBER: f32 = 100.0; // BarNumber
+    pub const DYNAMIC: f32 = 250.0; // DynamicLineSpanner
     pub const TEXT_SPANNER: f32 = 350.0; // TextSpanner
     pub const OTTAVA: f32 = 400.0; // OttavaBracket
     pub const TEXT: f32 = 450.0; // TextScript
@@ -88,6 +89,27 @@ fn nearest_free(mut f: Vec<(f32, f32)>, up: bool) -> f32 {
     }
 }
 
+/// An item's outline as boxes: a sloped line (a hairpin's) as a run of
+/// short boxes along it, as LilyPond's skylines follow it; anything else
+/// its bounding box.
+fn outline(i: &Item, font: &crate::font::Font) -> Vec<Rect> {
+    match i {
+        Item::Line { from, to, width, .. } if (from.x - to.x).abs() > 1.0 && (from.y - to.y).abs() > 0.05 => {
+            let n = (((to.x - from.x).abs() / 1.0).ceil() as usize).clamp(2, 64);
+            let h = width / 2.0;
+            (0..n)
+                .map(|k| {
+                    let (a, b) = (k as f32 / n as f32, (k + 1) as f32 / n as f32);
+                    let (x0, y0) = (from.x + (to.x - from.x) * a, from.y + (to.y - from.y) * a);
+                    let (x1, y1) = (from.x + (to.x - from.x) * b, from.y + (to.y - from.y) * b);
+                    [x0.min(x1), y0.min(y1) - h, x0.max(x1), y0.max(y1) + h]
+                })
+                .collect()
+        }
+        _ => vec![i.bounds(font)],
+    }
+}
+
 impl<'a> Engraver<'a> {
     /// Queues a mark to be placed outside the staff.
     pub(super) fn outside(&mut self, o: Outside) {
@@ -100,7 +122,7 @@ impl<'a> Engraver<'a> {
     pub(super) fn place_outside(&mut self) {
         let mut all = std::mem::take(&mut self.outside);
         let font = self.font;
-        let bounds = |o: &Outside| -> Vec<Rect> { o.items.iter().map(|i| i.bounds(font)).filter(|r| r.iter().all(|v| v.is_finite())).collect() };
+        let bounds = |o: &Outside| -> Vec<Rect> { o.items.iter().flat_map(|i| outline(i, font)).filter(|r| r.iter().all(|v| v.is_finite())).collect() };
         let left = |o: &Outside| bounds(o).iter().map(|r| r[0]).fold(f32::INFINITY, f32::min);
         all.sort_by(|a, b| (a.part, a.priority).partial_cmp(&(b.part, b.priority)).unwrap().then(left(a).total_cmp(&left(b))));
         let mut i = 0;

@@ -7,6 +7,7 @@
 //! License, version 3 or later (see `THIRD-PARTY-NOTICES.md`).
 
 use super::*;
+use super::outside::{priority, Outside};
 
 /// How far above a dynamic's baseline its letters' middle (an 'm') sits:
 /// hairpins are centred there (LilyPond's DynamicText Y-offset).
@@ -127,6 +128,11 @@ impl<'a> Engraver<'a> {
         // Hairpins that touch (one ends where the next starts) share one
         // line, below everything under any of them.
         placed.sort_by_key(|a| (a.sp.part, a.sp.voice, a.sp.from));
+        // One DynamicLineSpanner per run of hairpins (with the dynamics at
+        // their ends), one per dynamic on its own: placed by
+        // outside-staff-priority (`outside.rs`).
+        let mut spanners: Vec<(usize, Vec<Item>)> = Vec::new();
+        let mut spanner_of: std::collections::HashMap<usize, usize> = Default::default();
         let mut k = 0;
         while k < placed.len() {
             let mut end = k + 1;
@@ -171,6 +177,8 @@ impl<'a> Engraver<'a> {
                     Some(self.dynamic_clearance(part, x - 0.2, x + w + 0.2) + ascent)
                 })
                 .fold(base, f32::max);
+            spanners.push((part, Vec::new()));
+            let at = spanners.len() - 1;
             for p in &placed[k..end] {
                 let sp = &p.sp;
                 let c = base - DYN_CENTRE;
@@ -196,23 +204,25 @@ impl<'a> Engraver<'a> {
                     let mut x = p.x0;
                     if p.si.is_some() {
                         let word = if sp.kind == SpanKind::Cresc { "cresc." } else { "dim." };
-                        self.place(part, Item::Text { text: word.into(), at: pt(x, c + 0.5), size: TEXT_SIZE, italic: true, bold: false, anchor: 0, id: sp.id, angle: 0.0 });
+                        spanners[at].1.push(Item::Text { text: word.into(), at: pt(x, c + 0.5), size: TEXT_SIZE, italic: true, bold: false, anchor: 0, id: sp.id, angle: 0.0 });
                         x += text_width(word, TEXT_SIZE, false) + 0.4;
                     }
                     while x < p.x1 {
                         let e = (x + 0.6).min(p.x1);
-                        self.place(part, Item::line(x, c, e, c, 0.12, sp.id));
+                        spanners[at].1.push(Item::line(x, c, e, c, 0.12, sp.id));
                         x += 1.0;
                     }
                 } else {
-                    self.place(part, Item::line(p.x0, c - a, p.x1, c - b, w, sp.id));
-                    self.place(part, Item::line(p.x0, c + a, p.x1, c + b, w, sp.id));
+                    spanners[at].1.push(Item::line(p.x0, c - a, p.x1, c - b, w, sp.id));
+                    spanners[at].1.push(Item::line(p.x0, c + a, p.x1, c + b, w, sp.id));
                 }
                 if let Some(i) = p.si {
                     baseline_for.insert(i, base);
+                    spanner_of.insert(i, at);
                 }
                 if let Some(e) = p.ei {
                     baseline_for.insert(e, base);
+                    spanner_of.insert(e, at);
                 }
             }
             k = end;
@@ -229,13 +239,27 @@ impl<'a> Engraver<'a> {
             let ascent = Self::dynamic_glyphs(&text).iter().map(|g| self.font.bbox(*g).ne.1).fold(0.0f32, f32::max);
             let own = self.dynamic_clearance(n.part, x - 0.2, x + w + 0.2) + ascent;
             let y = baseline_for.get(&i).map_or(own, |&b| b.max(own));
+            let at = match spanner_of.get(&i) {
+                Some(&a) => a,
+                None => {
+                    spanners.push((n.part, Vec::new()));
+                    spanners.len() - 1
+                }
+            };
             for g in Self::dynamic_glyphs(&text) {
                 // Bravura's letters reach left of their origin (p by 0.36,
                 // f by 0.56): set the ink, not the origin, at `x`.
                 let sw = self.font.bbox(g).sw.0;
-                self.place(n.part, Item::glyph(g, x - sw, y, ids::dynamic(n.id)));
+                spanners[at].1.push(Item::glyph(g, x - sw, y, ids::dynamic(n.id)));
                 x += self.width(g) - 0.05;
             }
+        }
+        // Each is already where its side position puts it (`padding` 0.6
+        // from what is over it, the staff included).
+        for (part, items) in spanners {
+            let mut o = Outside::new(part, priority::DYNAMIC, false, 0.0);
+            o.items = items;
+            self.outside(o);
         }
     }
 
