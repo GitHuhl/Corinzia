@@ -3,9 +3,9 @@ BarLine 0.11 0.02 0 0
 BarNumber 0.32 0.16 0 0
 Clef 0.24 0.11 0 0
 Dots 0.20 0.00 0 0
-DynamicText 0.29 0.73 0 0
+DynamicText 0.29 0.30 0 0
 Hairpin 0.01 0.21 0 0
-InstrumentName 0.90 0.80 0 0
+InstrumentName 0.90 0.14 0 0
 KeySignature 0.26 0.01 0 0
 LyricHyphen 0.26 0.36 0 0
 LyricText 0.02 0.21 0 0
@@ -14,6 +14,6 @@ NoteHead 0.00 0.00 0 0
 Rest 0.03 0.00 0 0
 Script 0.04 0.07 0 0
 Stem 0.02 0.03 0 0
-SystemStartBar 0.24 0.89 0 0
-SystemStartBrace 0.38 1.41 0 0
+SystemStartBar 0.24 0.57 0 0
+SystemStartBrace 0.38 0.05 0 0
 TimeSignature 0.07 0.00 0 0

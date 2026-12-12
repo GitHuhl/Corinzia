@@ -627,6 +627,19 @@ impl<'a> Engraver<'a> {
                 owner.insert(h.id, n.part);
             }
         }
+        // Stems and beams of a beam joining notes on different staves are
+        // cross-staff: LilyPond leaves them out of the skylines (they
+        // reach as far as the staves are apart, so would push them ever
+        // further apart).
+        let mut parts_of = std::collections::HashMap::<usize, (usize, bool)>::new();
+        for (i, n) in self.notes.iter().enumerate() {
+            let g = self.beam_of.get(i).copied().unwrap_or(0);
+            if g > 0 {
+                let e = parts_of.entry(g).or_insert((n.part, false));
+                e.1 |= e.0 != n.part;
+            }
+        }
+        let cross: std::collections::HashSet<u64> = self.notes.iter().enumerate().filter(|(i, _)| parts_of.get(&self.beam_of.get(*i).copied().unwrap_or(0)).is_some_and(|e| e.1)).map(|(_, n)| n.id).collect();
         // Slurs and the like belong to their part too: a slur high over a
         // staff is nearer the staff above, and as that staff's it would
         // let the two come too close.
@@ -634,16 +647,26 @@ impl<'a> Engraver<'a> {
             owner.entry(sp.id).or_insert(sp.part);
         }
         for item in &self.out.items {
-            if let Item::Text { anchor: 2, .. } = item {
-                continue; // instrument names live left of the system
-            }
             let r = item.bounds(self.font);
-            if let Some(&p) = owner.get(&item.id()).filter(|_| item.id() != 0) {
-                sky[p].add(r);
+            // Instrument names, braces and brackets live left of the
+            // staves, the System's and not a staff's (LilyPond's
+            // SystemStartBrace, a grand staff's InstrumentName): spanning
+            // the staves, they would move apart with them.
+            if r[0] < self.left {
                 continue;
             }
-            // Barlines and brackets that join staves belong to none of them.
+            // Barlines and brackets that join staves belong to none of
+            // them, nor do cross-staff stems and beams (LilyPond leaves
+            // `cross-staff` grobs out of the skylines): they reach as far
+            // as the staves are apart, so would push them ever further.
             if (0..sky.len()).filter(|&p| r[1] < self.top(p) + 4.0 && r[3] > self.top(p)).count() >= 2 {
+                continue;
+            }
+            if matches!(item, Item::Line { .. } | Item::Quad { .. }) && cross.contains(&item.id()) {
+                continue;
+            }
+            if let Some(&p) = owner.get(&item.id()).filter(|_| item.id() != 0) {
+                sky[p].add(r);
                 continue;
             }
             let cy = (r[1] + r[3]) / 2.0;

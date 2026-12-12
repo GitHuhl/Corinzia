@@ -6,49 +6,113 @@
 //! under the GNU General Public License, version 3 or later (see
 //! `THIRD-PARTY-NOTICES.md`).
 
+use super::spacer::{Spacer, Spring};
 use super::*;
+use crate::contour::Contour;
 
-/// LilyPond's `staff-staff-spacing` padding: the least room between one
-/// staff's music and the next staff's, where they overlap horizontally.
-pub(super) const STAFF_PADDING: f32 = 1.0;
+/// The spacing spec between staff `p` and the next (LilyPond's
+/// `staff-staff-spacing`): basic distance, least distance, padding and
+/// stretchability (None: its basic distance, LilyPond's default strength),
+/// between the two staves' top lines.
+///
+/// Ungrouped staves take the VerticalAxisGroup's
+/// `default-staff-staff-spacing` (basic 9, minimum 8, padding 1); staves in
+/// a grand staff or a bracketed group take the StaffGrouper's
+/// `staff-staff-spacing` (basic 9, minimum 7, padding 1, stretch 5), and
+/// the staff below a group's last its `staffgroup-staff-spacing` (basic
+/// 10.5, minimum 8, padding 1, stretch 9). The basic distances follow
+/// `Options::staff_distance` (9 by default).
+pub(super) fn staff_spec(score: &Score, opt: &Options, p: usize) -> (f32, f32, f32, Option<f32>) {
+    let parts = &score.parts;
+    let (Some(a), Some(b)) = (parts.get(p), parts.get(p + 1)) else { return (opt.staff_distance, 8.0, 1.0, None) };
+    let basic = opt.staff_distance;
+    let in_brace = a.brace;
+    let same_group = a.group != 0 && a.group == b.group;
+    // A grand staff ends at the staff after the one with the brace.
+    let brace_ends = p > 0 && parts[p - 1].brace && !a.brace;
+    if in_brace || same_group {
+        (basic, 7.0, 1.0, Some(5.0))
+    } else if a.group != 0 || brace_ends {
+        (basic + 1.5, 8.0, 1.0, Some(9.0))
+    } else {
+        (basic, 8.0, 1.0, None)
+    }
+}
 
-/// Engraves, then, where the music of neighbouring staves would come closer
-/// than `STAFF_PADDING` (lyrics, chord symbols, high or low notes), moves
-/// the staves apart and engraves again. As in LilyPond, the skylines are
-/// compared column by column, and staves never come closer than
-/// `staff_distance` (`basic-distance`).
+/// The staff-to-staff spring of a spec, as LilyPond's `append_system` makes
+/// it before the skylines raise its least length.
+pub(super) fn staff_spring(spec: (f32, f32, f32, Option<f32>)) -> Spring {
+    let mut s = Spring::new(spec.0 as f64, spec.1 as f64);
+    if let Some(st) = spec.3 {
+        s.set_inv_stretch(st as f64);
+    }
+    s
+}
+
 /// What a system has besides its bars: the next system's change of key or
-/// time (shown after its last barline), and which of the score's staves it
-/// shows (empty: all).
+/// time (shown after its last barline), which of the score's staves it
+/// shows (empty: all), and the distances its staves are to be apart (each
+/// staff's top line from the one above; empty: their basic distances).
 #[derive(Clone, Default)]
 pub(super) struct Extra {
     pub courtesy: Option<Measure>,
     pub orig: Vec<usize>,
+    pub gaps: Vec<f32>,
+}
+
+/// An engraved system and the springs between its staves (LilyPond's
+/// staff-staff springs, with least lengths from the staves' skylines), so
+/// that the page can stretch or squeeze them with the systems.
+pub(super) struct Engraved {
+    pub list: DisplayList,
+    pub gaps: Vec<Spring>,
 }
 
 pub(super) fn engrave_spaced(score: &Score, opt: &Options, ms: Vec<Measure>, notes: Vec<Note>, first: bool, width: Option<f32>) -> DisplayList {
-    engrave_with(score, opt, ms, notes, first, width, &Extra::default())
+    engrave_with(score, opt, ms, notes, first, width, &Extra::default()).list
 }
 
-fn engrave_with(score: &Score, opt: &Options, ms: Vec<Measure>, notes: Vec<Note>, first: bool, width: Option<f32>, extra: &Extra) -> DisplayList {
+/// Engraves with the staves the given distances apart (their basic
+/// distances by default), but where the music of neighbouring staves would
+/// come closer than the spec's padding (lyrics, chord symbols, high or low
+/// notes) or the staves closer than its minimum, moves them apart and
+/// engraves again. As in LilyPond (`Align_interface`), each staff's
+/// skylines are compared: the lower edge of what is above against the upper
+/// edge of the staff below, wherever they overlap horizontally.
+fn engrave_with(score: &Score, opt: &Options, ms: Vec<Measure>, notes: Vec<Note>, first: bool, width: Option<f32>, extra: &Extra) -> Engraved {
     let new = |ms: Vec<Measure>, notes: Vec<Note>| {
         let mut e = Engraver::new(score, opt, ms, notes, first, width);
         e.courtesy = extra.courtesy.clone();
         e.orig = extra.orig.clone();
         e
     };
-    let (mut list, mut sky) = new(ms.clone(), notes.clone()).engrave();
-    let mut tops: Vec<f32> = (0..sky.len()).map(|p| p as f32 * opt.staff_distance).collect();
+    let n = score.parts.len();
+    let specs: Vec<_> = (0..n.saturating_sub(1)).map(|p| staff_spec(score, opt, p)).collect();
+    let target = |p: usize| extra.gaps.get(p - 1).copied().unwrap_or(specs[p - 1].0);
+    let mut tops: Vec<f32> = (0..n).map(|p| p as f32 * opt.staff_distance).collect();
+    let mut e = new(ms.clone(), notes.clone());
+    if !extra.gaps.is_empty() {
+        for p in 1..n {
+            tops[p] = tops[p - 1] + target(p);
+        }
+        e.tops = tops.clone();
+    }
+    let (mut list, mut sky) = e.engrave();
+    let mut need = vec![0.0f32; n];
     // Spread apart, things placed against the staves (dynamics under a
     // staff, slurs over the next) can land differently: engrave again until
     // no staff needs more room than it has (a few rounds at most).
-    for _ in 0..3 {
-        let mut want = vec![0.0f32; sky.len()];
-        for p in 1..sky.len() {
-            let need = sky[p - 1].clearance_above(&sky[p], STAFF_PADDING);
-            want[p] = want[p - 1] + need.max(opt.staff_distance).max(tops[p] - tops[p - 1]);
+    for round in 0..4 {
+        let mut want = vec![0.0f32; n];
+        for p in 1..n.min(sky.len()) {
+            let (upper, lower) = (&sky[p - 1], &sky[p]);
+            let down = Contour::from_boxes(upper.all_boxes(), upper.staff_top, false);
+            let up = Contour::from_boxes(lower.all_boxes(), lower.staff_top, true);
+            let (_, min, padding, _) = specs[p - 1];
+            need[p] = ((up.distance(&down, 0.0) as f32) + padding).max(min);
+            want[p] = want[p - 1] + need[p].max(target(p)).max(tops[p] - tops[p - 1]);
         }
-        if want.iter().zip(&tops).all(|(w, t)| (w - t).abs() < 0.01) {
+        if round == 3 || want.iter().zip(&tops).all(|(w, t)| (w - t).abs() < 0.01) {
             break;
         }
         tops = want;
@@ -56,7 +120,14 @@ fn engrave_with(score: &Score, opt: &Options, ms: Vec<Measure>, notes: Vec<Note>
         e.tops = tops.clone();
         (list, sky) = e.engrave();
     }
-    list
+    let gaps = (1..n)
+        .map(|p| {
+            let mut s = staff_spring(specs[p - 1]);
+            s.ensure_min(need[p] as f64);
+            s
+        })
+        .collect();
+    Engraved { list, gaps }
 }
 
 /// The staves a system shows when empty ones are left out: those with
@@ -90,7 +161,8 @@ fn staves_shown(score: &Score, sm: &[Measure], sn: &[Note]) -> Vec<usize> {
 }
 
 /// One system of bars [a, b) from prepared notes, optionally justified.
-pub(super) fn system(score: &Score, opt: &Options, ms: &[Measure], notes: &[Note], a: usize, b: usize, width: Option<f32>) -> DisplayList {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn system(score: &Score, opt: &Options, ms: &[Measure], notes: &[Note], a: usize, b: usize, width: Option<f32>, gaps: &[f32]) -> Engraved {
     let mut sm: Vec<Measure> = ms[a..b].to_vec();
     for m in sm.iter_mut() {
         m.x0 = 0.0;
@@ -128,10 +200,10 @@ pub(super) fn system(score: &Score, opt: &Options, ms: &[Measure], notes: &[Note
                     Some(n)
                 })
                 .collect();
-            return engrave_with(&sub, opt, sm, sn, false, width, &Extra { courtesy, orig: shown });
+            return engrave_with(&sub, opt, sm, sn, false, width, &Extra { courtesy, orig: shown, gaps: gaps.to_vec() });
         }
     }
-    engrave_with(score, opt, sm, sn, a == 0, width, &Extra { courtesy, orig: vec![] })
+    engrave_with(score, opt, sm, sn, a == 0, width, &Extra { courtesy, orig: vec![], gaps: gaps.to_vec() })
 }
 
 /// Page geometry in staff spaces (A4 at an 18 pt staff: 132.3 × 187.1).
@@ -386,6 +458,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     if title_page {
         y = page.height * 0.3;
     }
+    let header_from = cur.items.len();
     if !title.is_empty() {
         cur.items.push(text(title, page.width / 2.0, y + 3.0 * ts.scale, 3.2, true, 1, title_id));
         y += 5.0 * ts.scale;
@@ -411,11 +484,13 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
             }
             y += 2.5 * cs.scale;
         }
-        y += 2.0;
     }
+    // The title block on the first page of music (a markup, in LilyPond's
+    // terms): its ink's top and bottom.
+    let header: Option<(f32, f32)> = (!title_page && cur.items.len() > header_from)
+        .then(|| cur.items[header_from..].iter().map(|it| it.bounds(Font::bravura())).fold((f32::MAX, f32::MIN), |(a, b), r| (a.min(r[1]), b.max(r[3]))));
     if title_page {
         pages.push(std::mem::replace(&mut cur, new_page()));
-        y = page.margin_y;
     }
     // Engrave every system, then break pages and space the systems with
     // LilyPond's flexible vertical spacing (in staff spaces, between the
@@ -428,24 +503,40 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     let font = Font::bravura();
     struct Sys {
         list: DisplayList,
-        boxes: Vec<[f32; 4]>,
         top_ref: f32, // the top staff's middle line, system y
         bot_ref: f32, // the bottom staff's middle line
-        y0: f32,      // highest ink
-        y1: f32,      // lowest ink
+        // The springs between its staves (empty: its height is fixed).
+        gaps: Vec<Spring>,
+        // Its outline above its top reference line and below its bottom
+        // one (LilyPond's system skylines).
+        up: Contour,
+        down: Contour,
+        // A frame (a markup, in LilyPond's terms), not music.
+        frame: bool,
+        // The bars it holds, to engrave it again with its staves spread.
+        bars: (usize, usize),
     }
+    let outline = |boxes: &[[f32; 4]], top_ref: f32, bot_ref: f32| (Contour::from_boxes(boxes, top_ref, true), Contour::from_boxes(boxes, bot_ref, false));
+    let measure = |list: &DisplayList| {
+        let mut boxes: Vec<[f32; 4]> = list.items.iter().map(|it| it.bounds(font)).filter(|r| r.iter().all(|v| v.is_finite())).collect();
+        boxes.extend(list.staves.iter().map(|st| [st.left, st.top, st.right, st.top + if st.single { 2.0 } else { 4.0 }]));
+        let top_ref = list.staves.first().map(|st| st.top + 2.0).unwrap_or(0.0);
+        let bot_ref = list.staves.last().map(|st| st.top + 2.0).unwrap_or(top_ref);
+        (boxes, top_ref, bot_ref)
+    };
     let built_systems: Vec<(usize, Sys)> = systems
         .iter()
         .map(|&(a, b)| {
             crate::trace!("STAGE system {a} {b}");
-            let list = system(score, opt, &ms, &notes, a, b, Some(line + opt.margin));
-            let mut boxes: Vec<[f32; 4]> = list.items.iter().map(|it| it.bounds(font)).filter(|r| r.iter().all(|v| v.is_finite())).collect();
-            boxes.extend(list.staves.iter().map(|st| [st.left, st.top, st.right, st.top + if st.single { 2.0 } else { 4.0 }]));
-            let y0 = boxes.iter().map(|r| r[1]).fold(0.0f32, f32::min);
-            let y1 = boxes.iter().map(|r| r[3]).fold(list.height, f32::max);
-            let top_ref = list.staves.first().map(|st| st.top + 2.0).unwrap_or(0.0);
-            let bot_ref = list.staves.last().map(|st| st.top + 2.0).unwrap_or(top_ref);
-            (a, Sys { list, boxes, top_ref, bot_ref, y0, y1 })
+            let Engraved { list, mut gaps } = system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), &[]);
+            let (boxes, top_ref, bot_ref) = measure(&list);
+            // (Staves that aren't one per spring, such as an ossia's
+            // extra, keep the system's height as engraved.)
+            if list.staves.len() != gaps.len() + 1 {
+                gaps.clear();
+            }
+            let (up, down) = outline(&boxes, top_ref, bot_ref);
+            (a, Sys { list, top_ref, bot_ref, gaps, up, down, frame: false, bars: (a, b) })
         })
         .collect();
     // Frames go in before the system starting at their bar (at the end:
@@ -486,7 +577,8 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
             }
         }
         let boxes = vec![[centre - line / 2.0, 0.0, centre + line / 2.0, h.max(0.5)]];
-        (Sys { list, boxes, top_ref: 0.0, bot_ref: h.max(0.5), y0: 0.0, y1: h.max(0.5) }, blank)
+        let (up, down) = outline(&boxes, 0.0, h.max(0.5));
+        (Sys { list, top_ref: 0.0, bot_ref: h.max(0.5), gaps: vec![], up, down, frame: true, bars: (0, 0) }, blank)
     };
     let mut frames: Vec<&Frame> = score.frames.iter().collect();
     frames.sort_by_key(|f| f.at);
@@ -522,61 +614,100 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
         breaks_before.push(blank || after_blank);
         after_blank = blank;
     }
-    // How far apart two systems' reference points must be for their ink to
-    // keep `padding` apart where it overlaps horizontally.
-    let skyline = |u: &Sys, l: &Sys, padding: f32| -> f32 {
-        let mut need = f32::MIN;
-        for p in &u.boxes {
-            for q in &l.boxes {
-                if p[0] < q[2] && q[0] < p[2] {
-                    need = need.max((p[3] - u.bot_ref) - (q[1] - l.top_ref) + padding);
-                }
-            }
+    // LilyPond's flexible vertical spacing (`Page_layout_problem`): a
+    // spring from each system's (or frame's) reference line to the next's,
+    // its least length raised to keep the skylines `padding` apart (the
+    // System's `skyline-horizontal-padding` 1 between them sideways), and
+    // the springs between each system's staves, all solved together.
+    let spec_spring = |basic: f64, min: f64, stretch: Option<f64>| {
+        let mut s = Spring::new(basic, min);
+        if let Some(st) = stretch {
+            s.set_inv_stretch(st);
         }
-        need
+        s
     };
-    // A spring: (minimum, ideal, stretchability).
     let between = |u: &Sys, l: &Sys| {
-        let min = skyline(u, l, page.system_gap).max(8.0);
-        (min, min.max(12.0), 60.0)
+        let (mut s, padding) = match (u.frame, l.frame) {
+            // system-system-spacing
+            (false, false) => (spec_spring(12.0, 8.0, Some(60.0)), page.system_gap),
+            // markup-system-spacing
+            (true, false) => (spec_spring(5.0, 0.0, Some(30.0)), 0.5),
+            // score-markup-spacing
+            (false, true) => (spec_spring(12.0, 0.0, Some(60.0)), 0.5),
+            // markup-markup-spacing
+            (true, true) => (spec_spring(1.0, 0.0, None), 0.5),
+        };
+        let horizon = if u.frame || l.frame { 0.0 } else { 1.0 };
+        let d = l.up.distance(&u.down, horizon);
+        if d.is_finite() {
+            s.ensure_min(d + padding as f64);
+        }
+        s
     };
-    let header_bottom = y; // below the title block, first page only
+    // (Built once: the page breaker asks for the same pairs many times.)
+    let between_springs: Vec<Spring> = (0..built.len()).map(|k| if k == 0 { Spring::default() } else { between(&built[k - 1].1, &built[k].1) }).collect();
     let top_spring = |sys: &Sys, first: bool| {
-        if first && header_bottom > page.margin_y {
-            let min = header_bottom + 0.5 - page.margin_y + (sys.top_ref - sys.y0);
-            (min, min, 30.0)
+        let above = sys.up.max_height().max(0.0);
+        if first && header.is_some() {
+            // markup-system-spacing below the title block.
+            let mut s = spec_spring(5.0, 0.0, Some(30.0));
+            s.ensure_min(above + 0.5);
+            s
         } else {
-            let min = (sys.top_ref - sys.y0 + 1.0).max(0.0);
-            (min, min.max(6.0), 0.0)
+            // top-system-spacing: basic 6, minimum 0, padding 1.
+            let mut s = spec_spring(6.0, 0.0, None);
+            s.ensure_min(above + 1.0);
+            s
         }
     };
+    // last-bottom-spacing: basic 1, minimum 0, padding 1, stretch 30.
     let bottom_spring = |sys: &Sys| {
-        let min = (sys.y1 - sys.bot_ref + 1.0).max(0.0);
-        (min, min.max(1.0), 30.0)
+        let mut s = spec_spring(1.0, 0.0, Some(30.0));
+        s.ensure_min(sys.down.max_height().max(0.0) + 1.0);
+        s
     };
     let avail = page.height - 2.0 * page.margin_y;
-    // The springs and fixed heights of systems lo..hi on one page.
-    let springs_of = |lo: usize, hi: usize, first: bool| -> (Vec<(f32, f32, f32)>, f32) {
-        let mut sp = vec![top_spring(&built[lo].1, first)];
-        for k in lo + 1..hi {
-            sp.push(between(&built[k - 1].1, &built[k].1));
+    // The springs of systems lo..hi on one page (each system's: the one
+    // above it, then those between its staves), and the heights that
+    // don't stretch (frames, staves kept as engraved).
+    let springs_of = |lo: usize, hi: usize, first: bool| -> (Vec<Spring>, f32) {
+        let mut sp = Vec::new();
+        let mut fixed = 0.0;
+        // Above the title block: top-markup-spacing (basic 4, minimum 0,
+        // padding 1), its top the block's reference line; the block's
+        // height doesn't stretch.
+        if let (true, Some((top, bottom))) = (first, header) {
+            let mut s = spec_spring(4.0, 0.0, None);
+            s.ensure_min(1.0);
+            sp.push(s);
+            fixed += bottom - top;
+        }
+        for k in lo..hi {
+            let sys = &built[k].1;
+            sp.push(if k == lo { top_spring(sys, first) } else { between_springs[k] });
+            if sys.gaps.is_empty() {
+                fixed += sys.bot_ref - sys.top_ref;
+            }
+            sp.extend(sys.gaps.iter().copied());
         }
         sp.push(bottom_spring(&built[hi - 1].1));
-        let fixed = (lo..hi).map(|k| built[k].1.bot_ref - built[k].1.top_ref).sum::<f32>();
         (sp, fixed)
     };
-    // The force that fills `room` (positive: stretched, negative: pressed
-    // towards the minima; None: the minima don't fit).
-    let force = |sp: &[(f32, f32, f32)], room: f32| -> Option<f32> {
-        let min: f32 = sp.iter().map(|s| s.0).sum();
-        if min > room + 1e-3 {
-            return None;
+    // The force that fills `room` (LilyPond's `Simple_spacer`; positive:
+    // stretched, negative: pressed towards the minima; None: the minima
+    // don't fit).
+    let solve = |sp: &[Spring], room: f32| -> (f64, bool) {
+        let mut spacer = Spacer::new();
+        for s in sp {
+            spacer.add_spring(*s);
         }
-        let ideal: f32 = sp.iter().map(|s| s.1).sum();
-        let stretch: f32 = sp.iter().map(|s| s.2).sum();
-        Some(if ideal <= room { if stretch > 0.0 { (room - ideal) / stretch } else { 0.0 } } else { -(ideal - room) / (ideal - min).max(1e-3) })
+        let sol = spacer.solve(room as f64, false);
+        (sol.force, sol.fits)
     };
-    let length = |s: (f32, f32, f32), f: f32| if f >= 0.0 { s.1 + f * s.2 } else { s.1 + f * (s.1 - s.0) };
+    let force = |sp: &[Spring], room: f32| -> Option<f32> {
+        let (f, fits) = solve(sp, room);
+        fits.then_some(f as f32)
+    };
     // Page breaks as LilyPond's optimal page breaker weighs them: each page
     // costs its force squared, stretched or squeezed (the last page only if
     // squeezed: it may stay short), and the cheapest set of pages wins.
@@ -622,20 +753,75 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
         hi = from[hi];
     }
     ranges.reverse();
+    // The force of the page before (the last page is spaced with it).
+    let mut last_page_force = 0.0f64;
     for (pi, &(lo, hi)) in ranges.iter().enumerate() {
         if pi > 0 {
             pages.push(std::mem::replace(&mut cur, new_page()));
         }
         let (sp, fixed) = springs_of(lo, hi, lo == 0);
         let last = pi + 1 == ranges.len();
-        // The last page stays ragged at the bottom (ragged-last-bottom),
-        // pressed only if it must be.
-        let f = force(&sp, avail - fixed).unwrap_or(-1.0);
-        let f = if last { f.min(0.0) } else { f };
+        // LilyPond's `solve_rod_spring_problem`: the last page
+        // (ragged-last-bottom) takes the force of the page before, where
+        // that fits; the others fill the page.
+        let room = (avail - fixed) as f64;
+        let mut spacer = Spacer::new();
+        for s in &sp {
+            spacer.add_spring(*s);
+        }
+        let sol = spacer.solve(room, false);
+        let (mut f, fits) = (sol.force, sol.fits);
+        if last && spacer.configuration_length(last_page_force) <= room {
+            f = last_page_force;
+        } else if !last && fits {
+            last_page_force = f;
+        }
+        let mut pos = spacer.positions(f, false);
+        // An overfull page: squeezed evenly, the first system staying put.
+        let overflow = pos.last().copied().unwrap_or(0.0) - room;
+        if !fits && overflow > 1e-6 && pos.len() > 2 {
+            let inc = overflow / (pos.len() - 2) as f64;
+            for (i, p) in pos.iter_mut().enumerate().skip(2) {
+                *p -= (i - 1) as f64 * inc;
+            }
+        }
+        // (The vertical debugger's trace, as LilyPond's `LYVPAGE`.)
+        crate::trace!("VPAGE {room:.4} {f:.6} {}", sp.len());
+        for (i, s) in sp.iter().enumerate() {
+            crate::trace!("VSPRING {i} {:.4} {:.4} {:.4} {:.4} {:.4}", s.ideal(), s.min(), s.inv_stretch(), s.inv_compress(), pos[i + 1] - pos[i]);
+        }
+        let len = |i: usize| (pos[i + 1] - pos[i]) as f32;
+        let mut next = 0;
         let mut y = page.margin_y;
-        for (k, idx) in (lo..hi).enumerate() {
-            y += length(sp[k], f);
-            let sys = &built[idx].1;
+        if let (0, Some((top, bottom))) = (lo, header) {
+            // The title block where the page's springs put it.
+            let dy = y + len(0) - top;
+            for it in &mut cur.items[header_from..] {
+                *it = it.clone().translated(0.0, dy);
+            }
+            y += len(0) + bottom - top;
+            next = 1;
+        }
+        for (_, built_sys) in &built[lo..hi] {
+            y += len(next);
+            next += 1;
+            // Its staves as far apart as the page has them: engraved again
+            // where that is not as they are (LilyPond moves the staves).
+            let k = built_sys.gaps.len();
+            let want: Vec<f32> = (next..next + k).map(len).collect();
+            next += k;
+            let respaced;
+            let mut sys = built_sys;
+            let has: Vec<f32> = sys.list.staves.windows(2).map(|w| w[1].top - w[0].top).collect();
+            if k > 0 && want.iter().zip(&has).any(|(w, h)| (w - h).abs() > 0.01) {
+                let (a, b) = sys.bars;
+                crate::trace!("STAGE respace {a} {b}");
+                let list = system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), &want).list;
+                let (boxes, top_ref, bot_ref) = measure(&list);
+                let (up, down) = outline(&boxes, top_ref, bot_ref);
+                respaced = Sys { list, top_ref, bot_ref, gaps: vec![], up, down, frame: false, bars: (a, b) };
+                sys = &respaced;
+            }
             let dy = y - sys.top_ref;
             let dx = page.margin_x - opt.margin;
             let sys_index = cur.staves.last().map(|s| s.system + 1).unwrap_or(0);
