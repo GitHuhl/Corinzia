@@ -904,6 +904,30 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
             if legato {
                 cc(&mut notes, to_sample(perf.length_q), 68, 0.0);
             }
+            // The sustain pedal as written (the score's pedal lines on the
+            // track's staves), through the playback order: down just after
+            // the line's first note (a legato pedal, the old sound damped),
+            // up at its end.
+            for lane in m.lanes.iter().filter(|l| !l.ossia) {
+                for line in lane.lines.iter().filter(|l| l.kind == corinzia_model::LineKind::Pedal) {
+                    if lane.instrument_at(line.from).and_then(|i| project.instrument(i)).and_then(|i| i.track) != Some(track) {
+                        continue;
+                    }
+                    let (from, to) = (line.from.num as f64 * 4.0 / line.from.den as f64, line.to.num as f64 * 4.0 / line.to.den as f64);
+                    for sp in &perf.spans {
+                        let (a, b) = (from.max(sp.written_q), to.min(sp.written_q + sp.length_q));
+                        if a >= b {
+                            continue;
+                        }
+                        let down = to_sample(sp.performed_q + a - sp.written_q) + (0.04 * sample_rate) as i64;
+                        let up = to_sample(sp.performed_q + b - sp.written_q) - 2;
+                        if down < up {
+                            cc(&mut notes, down, 64, 1.0);
+                            cc(&mut notes, up, 64, 0.0);
+                        }
+                    }
+                }
+            }
         }
         // Dynamics as a controller, where a track asks for it: at each onset.
         // By track: tracks sharing an instance each have their channel.

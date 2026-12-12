@@ -40,6 +40,12 @@ plays in real time on an ordinary four-core computer.
   say: fourteen first violins are fourteen players, each with their own
   instrument, tuning, vibrato speed and entry, so the section sounds as
   large as it is. Chamber music gets soloists.
+* **A piano that is really a piano.** The piano is the physical piano
+  engine of [unsampled-piano](https://github.com/mgth/unsampled-piano) by
+  Mathieu Grenet: hammers striking stiff strings, dampers, and a shared
+  soundboard, so chords bloom and the open strings ring in sympathy under
+  the pedal. The pedal marks in your score press its sustain pedal. Many
+  thanks to its author for releasing it as free software (GPL-3.0-or-later).
 * **Winds and brass, measured.** Each woodwind and brass sound is shaped by
   measurements of real players (how bright a trumpet gets as it swells to
   fortissimo, why a clarinet sounds hollow in its low register), with a

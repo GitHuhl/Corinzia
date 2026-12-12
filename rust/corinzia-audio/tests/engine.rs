@@ -1223,3 +1223,21 @@ fn an_effects_bypass_needs_no_new_plan() {
     pool.apply_bypass(&p);
     assert!(!fx.bypassed.load(std::sync::atomic::Ordering::Relaxed));
 }
+
+/// A pianist's sustain pedal as the score marks it: down just after the
+/// line starts, up at its end, as controller 64 (the piano's engine
+/// rings its strings and their sympathy through it).
+#[test]
+fn the_score_pedal_reaches_the_builtin_piano_as_its_sustain_pedal() {
+    let mut p = project();
+    p.instruments[0].kind = corinzia_model::catalog::kind("piano");
+    p.tracks[0].program = Some(0);
+    p.movements[0].lanes[0].lines = vec![corinzia_model::LineSpan { id: 7, from: Frac::ZERO, to: Frac::new(1, 2), kind: corinzia_model::LineKind::Pedal }];
+    let mut pool = PluginPool::new(SR, 256);
+    let snap = snapshot::build_from_pool(&p, SR, 1, &[0], &mut pool);
+    let pedal: Vec<(f64, bool)> = snap.notes.iter().filter(|e| e.kind == snapshot::Kind::Cc(64)).map(|e| (e.at as f64 / SR, e.velocity > 0.5)).collect();
+    // Two quarters at 120: down at 40 ms, up at one second.
+    assert_eq!(pedal.len(), 2, "{pedal:?}");
+    assert!(pedal[0].1 && (pedal[0].0 - 0.04).abs() < 0.01, "{pedal:?}");
+    assert!(!pedal[1].1 && (pedal[1].0 - 1.0).abs() < 0.01, "{pedal:?}");
+}

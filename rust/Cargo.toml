@@ -44,6 +44,12 @@ opt-level = 3
 debug-assertions = false
 overflow-checks = false
 
+# The physical piano (unsampled-piano): real time too.
+[profile.dev.package.piano-core]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
 [profile.dev.package.corinzia-sing]
 opt-level = 3
 

@@ -633,6 +633,29 @@ output), automation, VST3 state in the project.
   fresh instrument as every other sound is) and the channel's volume and
   expression. Pitch bend and CC120/123 reach it.
 
+### Corinzia Ensemble's piano (`corinzia-ensemble`)
+
+* **The model**: unsampled-piano's engine (`piano-core`, by Mathieu Grenet,
+  GPL-3.0-or-later), a git dependency pinned to a commit in
+  `rust/corinzia-ensemble/Cargo.toml` (its source hash in `flake.nix`).
+  Every change to the model is made in its own repository,
+  https://github.com/mgth/unsampled-piano. Hammers with a nonlinear felt,
+  stiff strings as modes with two polarisations and unison coupling,
+  dampers, and a soundboard, frame and rim shared by all strings
+  (sympathetic resonance, the pedal's halo). Its own room is off: the piano
+  sounds in Corinzia's room. Built at `Quality::Balanced`.
+* **Sounds** (`patches.rs`, `piano.rs`): the Piano sound (`Model::Piano`,
+  General MIDI programs 0 to 5, as before).
+* **One instrument per pianist** (`piano::PianoPool`): two engines sharing
+  one instrument (built once, ≈ 0.5 s, when the plugin activates); a
+  channel playing the piano binds one, its notes and pedals (CC 64, 66,
+  67) go to it. The voices keep the notes' account; a note ends when its
+  key is up, the pedal is up and its damper has had 0.5 s (4 s above the
+  dampers). Calibrated like every other sound (`patches::trims`).
+* **Pedals from the score** (`corinzia-audio` `snapshot.rs`): each pedal
+  line on the track's staves sends CC 64 down 40 ms after it starts (a
+  legato pedal) and up at its end, through the playback order.
+
 ### Corinzia Ensemble's bowed strings (`corinzia-ensemble`)
 
 * **The model** (`bowed.rs`, adapted from Strings, MIT; see

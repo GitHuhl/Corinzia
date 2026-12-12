@@ -24,6 +24,10 @@ fn note(patch: usize, key: i16, vel: f32, secs: f32, hold: f32) -> Vec<f32> {
     if corinzia_ensemble::bass::play(patch, SR, key, vel, (hold * SR as f32) as usize, &mut out) {
         return out;
     }
+    // So does the piano (unsampled-piano's engine).
+    if corinzia_ensemble::piano::play(patch, SR, key, vel, (hold * SR as f32) as usize, &mut out) {
+        return out;
+    }
     let mut v = Voice::new(SR);
     v.start(patch, tech::ORD, 0, 0, 0, key, vel, Some(vel), 0, 7);
     let mut pool = pool();
@@ -115,6 +119,8 @@ fn a_clarinet_lacks_even_harmonics_in_the_chalumeau() {
 
 #[test]
 fn renders_faster_than_real_time() {
+    // (The calibration, made once when the plugin starts, is not rendering.)
+    let _ = patches::trims();
     let t = std::time::Instant::now();
     // 32 string and brass notes for a second.
     for k in 0..32 {
@@ -292,7 +298,8 @@ fn split_blocks_play_like_whole_ones() {
     // The host splits its blocks at every event: a note in pieces of odd
     // sizes is the same note (no silent starts of a piece, no clicks).
     let trims = patches::trims();
-    for patch in [0usize, 5, 13, 16, 23, 28, 32] {
+    // (The piano, 32, renders in its own engine, in blocks of its own.)
+    for patch in [0usize, 5, 13, 16, 23, 28] {
         let key = patches::PATCHES[patch].ref_key as i16;
         let render = |sizes: &[usize]| {
             let mut v = Voice::new(SR);
