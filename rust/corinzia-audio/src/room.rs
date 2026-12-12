@@ -128,7 +128,7 @@ pub fn place(room: &Room, seat: (f64, f64), sample_rate: f64) -> Placement {
     let mics = all(room);
     let r = reflection(room);
     // The images of the source: itself, mirrored in the four walls (x = 0,
-    // x = width, y = 0, y = depth) and in the floor, with how many
+    // x = width, y = 0, y = depth), in the floor and in the ceiling, with how many
     // reflections each took.
     let (sx, sy) = seat;
     let images = [
@@ -138,6 +138,7 @@ pub fn place(room: &Room, seat: (f64, f64), sample_rate: f64) -> Placement {
         (sx, -sy, PLAYER_HEIGHT, 1),
         (sx, 2.0 * room.depth - sy, PLAYER_HEIGHT, 1),
         (sx, sy, -PLAYER_HEIGHT, 1),
+        (sx, sy, 2.0 * room.height - PLAYER_HEIGHT, 1),
     ];
     let mut taps = Vec::with_capacity(mics.len() * images.len());
     for (m, mic) in mics.iter().enumerate() {
@@ -239,18 +240,28 @@ impl Voice {
 
 /// The shared reverberation: eight delay lines feeding back through a
 /// Householder matrix, each line losing what the reverberation time asks
-/// for its length, its highs damped by the walls' dullness.
+/// for its length: at low frequencies the room's reverberation time, at
+/// high ones a shorter time by the walls' dullness and the air ([`high_time`]),
+/// both exact for every line's length (a one-pole absorption filter, Jot).
 pub struct Reverb {
     lines: [Vec<f32>; 8],
     at: [usize; 8],
     len: [usize; 8],
     gain: [f32; 8],
     lp: [f32; 8],
-    damp: f32,
+    damp: [f32; 8],
     pre: Vec<f32>,
     pre_at: usize,
     pre_len: usize,
     set: Option<Space>,
+}
+
+/// The reverberation time at high frequencies (≈ 4 kHz and up) for a room
+/// of `reverb_time` at low ones: the walls absorb more of the highs the
+/// duller they are, and the air takes its share (a stone hall keeps about
+/// 0.8 of its time, a curtained one about 0.4).
+pub fn high_time(reverb_time: f64, brightness: f64) -> f64 {
+    reverb_time * (0.4 + 0.4 * brightness.clamp(0.0, 1.0))
 }
 
 /// The lines' lengths at size 1 (samples at 48 kHz; mutually prime).
@@ -258,7 +269,7 @@ const LENGTHS: [usize; 8] = [1543, 1747, 1907, 2111, 2311, 2531, 2713, 2939];
 
 impl Default for Reverb {
     fn default() -> Self {
-        Reverb { lines: std::array::from_fn(|_| vec![0.0; 2939 * 4 + 1]), at: [0; 8], len: LENGTHS, gain: [0.0; 8], lp: [0.0; 8], damp: 0.0, pre: vec![0.0; LINE], pre_at: 0, pre_len: 1, set: None }
+        Reverb { lines: std::array::from_fn(|_| vec![0.0; 2939 * 4 + 1]), at: [0; 8], len: LENGTHS, gain: [0.0; 8], lp: [0.0; 8], damp: [0.0; 8], pre: vec![0.0; LINE], pre_at: 0, pre_len: 1, set: None }
     }
 }
 
@@ -284,10 +295,14 @@ impl Reverb {
         for i in 0..8 {
             self.len[i] = ((LENGTHS[i] as f64 * k) as usize).clamp(64, self.lines[i].len() - 1);
             // −60 dB over the reverberation time: this much a pass.
-            self.gain[i] = 10f64.powf(-3.0 * self.len[i] as f64 / (s.reverb_time as f64 * sample_rate)) as f32;
+            let pass = |t: f64| 10f64.powf(-3.0 * self.len[i] as f64 / (t * sample_rate));
+            let (low, high) = (pass(s.reverb_time as f64), pass(high_time(s.reverb_time as f64, s.brightness as f64)));
+            self.gain[i] = low as f32;
+            // DC gain `low`, Nyquist gain `high`: b = (1 − r)/(1 + r), r = high/low.
+            let r = high / low;
+            self.damp[i] = ((1.0 - r) / (1.0 + r)) as f32;
             self.at[i] %= self.len[i];
         }
-        self.damp = 0.15 + 0.6 * (1.0 - s.brightness);
         self.pre_len = (s.predelay as usize).clamp(1, LINE - 1);
         self.pre_at %= self.pre_len;
     }
@@ -308,7 +323,7 @@ impl Reverb {
             for i in 0..8 {
                 let y = self.lines[i][self.at[i]];
                 // The walls' damping, then the line's loss.
-                self.lp[i] = y + self.damp * (self.lp[i] - y);
+                self.lp[i] = y + self.damp[i] * (self.lp[i] - y);
                 out[i] = self.lp[i] * self.gain[i];
             }
             // Householder feedback: y − (2/8)·Σy keeps the energy.
@@ -347,11 +362,30 @@ mod tests {
         let (l, r) = energy(&p.taps);
         assert!(l > 1.3 * r, "{l} {r}");
         // The direct path to the left microphone comes before the right's.
-        let direct = |m: usize| p.taps[m * 6].delay;
+        let direct = |m: usize| p.taps[m * 7].delay;
         assert!(direct(0) < direct(2));
         // In the middle: as loud on both sides.
         let (l, r) = energy(&place(&room, (cx, cy - 4.0), 48_000.0).taps);
         assert!((l - r).abs() < 0.01 * l);
+    }
+
+    #[test]
+    fn the_highs_die_away_sooner_in_a_duller_room() {
+        // An impulse: its tail's high band against its low, late on.
+        let tail = |brightness: f32| {
+            let mut rv = Reverb::default();
+            rv.set(Space { reverb_time: 2.0, brightness, size: 1.0, predelay: 1 }, 48_000.0);
+            let mut x = vec![0.0f32; 96_000];
+            x[0] = 1.0;
+            let mut mics = vec![vec![0.0f32; 96_000]];
+            rv.process(&x, &[[1.0; 8]], &mut mics);
+            let y = &mics[0][48_000..];
+            let low: f32 = y.windows(8).map(|w| w.iter().sum::<f32>().powi(2)).sum();
+            let high: f32 = y.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum();
+            high / low
+        };
+        assert!(tail(0.1) < tail(0.9) * 0.5, "{} {}", tail(0.1), tail(0.9));
+        assert!((high_time(2.0, 0.0) - 0.8).abs() < 1e-9 && high_time(2.0, 1.0) < 2.0);
     }
 
     #[test]
@@ -360,16 +394,16 @@ mod tests {
         let (cx, cy) = room.tree;
         let near = place(&room, (cx, cy - 2.0), 48_000.0);
         let far = place(&room, (cx, cy - 14.0), 48_000.0);
-        assert!(far.taps[6].gain < near.taps[6].gain / 3.0, "the direct sound falls with distance");
-        assert!(far.taps[6].delay > near.taps[6].delay + 1000);
+        assert!(far.taps[7].gain < near.taps[7].gain / 3.0, "the direct sound falls with distance");
+        assert!(far.taps[7].delay > near.taps[7].delay + 1000);
         assert!(far.air > near.air, "the air takes more highs");
         // The direct sound against the (equal) reverberation send.
-        assert!(far.taps[6].gain / far.reverb_send < near.taps[6].gain / near.reverb_send);
+        assert!(far.taps[7].gain / far.reverb_send < near.taps[7].gain / near.reverb_send);
         // Sound takes 2.91 ms a metre (at 20 °C), along the true path from
         // the middle microphone (above the players) to each.
         let [_, (mx, my), _] = microphones(&room);
         let path = |y: f64| ((cx - mx).powi(2) + (y - my).powi(2) + (MIC_HEIGHT - PLAYER_HEIGHT).powi(2)).sqrt();
-        let ms = (far.taps[6].delay - near.taps[6].delay) as f64 / 48.0;
+        let ms = (far.taps[7].delay - near.taps[7].delay) as f64 / 48.0;
         let expected = (path(cy - 14.0) - path(cy - 2.0)) / SPEED * 1000.0;
         assert!((ms - expected).abs() < 0.05, "{ms} ms against {expected} ms");
     }
