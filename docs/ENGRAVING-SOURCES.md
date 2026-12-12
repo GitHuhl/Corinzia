@@ -19,6 +19,7 @@ default): only the rules are LilyPond's, never its font's shapes or sizes.
   conditions in it are still measured or simplified (listed).
 - **Measured**: values fitted to LilyPond's output, not taken from its code.
   These are the next to port.
+- **Not ported**: LilyPond has a rule for it; we have nothing like it yet.
 - **Our own**: no LilyPond counterpart (or a deliberately different design,
   for speed or because LilyPond has no such feature).
 
@@ -64,7 +65,7 @@ collision tests run in Bravura, as scores are engraved.
 | Beam quanting (quants, demerits, damping, collisions) | Ported | `beam-quanting.cc`, `stem.cc` `calc_stem_info` | |
 | Default beam grouping | Partly ported | `scm/time-signature-settings.scm` (beatStructure, beamExceptions) | LilyPond's defaults are written out as rules, not read from its tables |
 | Grace and cue sizes (0.707, 0.75) | Ported | font-size −3 and −2 (`define-grobs.scm`) | Sizes are relative to the chosen font |
-| Ledger lines (`LEDGER_GAP`) | Measured | `ledger-line-spanner.cc` | |
+| Ledger lines: per column and staff side, a quarter of the head's width past it each side (`length-fraction` 0.25); cut at the midpoint between neighbouring columns' heads, less half the `gap` (0.1) each when both reach past the first space beyond the staff; one height's lines merged | Ported | `ledger-line-spanner.cc` `print`; LedgerLineSpanner in `define-grobs.scm` | Shortening beside accidentals (`ledger_shortening_range`) is not ported; grace notes' ledgers are drawn on their own, not in their main note's spanner |
 | Tablature | Our own | | |
 
 ## Curves (`slur.rs`, `layout/ties.rs`, `layout/spanners.rs`)
@@ -73,20 +74,27 @@ collision tests run in Bravura, as scores are engraved.
 |---|---|---|---|
 | Slur scoring (ends, slope, encompass, edges) and shape | Ported | `slur-scoring.cc`, `slur-configuration.cc`, `bezier-bow.cc`, `scm/layout-slur.scm` | |
 | Tie formatting, directions and shape | Ported | `tie-formatting-problem.cc`, `tie-configuration.cc`, `tie.cc` | |
+| Grace-note slurs: an acciaccatura or appoggiatura slurred to its main note | Ported | `ly/grace-init.ly` (`\acciaccatura`, `\appoggiatura` add a slur), scored as any slur | PR 107 |
 
 ## Marks around the staff
 
+Marks outside the staff are stacked by LilyPond's rule
+(`layout/outside.rs`) where the chart says so; the others (fermatas and other scripts, fingering, chord names, lyrics) are still placed
+by their own code against our box skylines, before the stacked ones.
+
 | Part | Status | LilyPond source | Notes |
 |---|---|---|---|
-| Scripts (articulations, ornaments, fermatas): order and side position | Ported | `scm/script.scm`, `side-position-interface.cc` | |
+| Scripts (articulations, ornaments, fermatas): order and side position near the note | Partly ported | `scm/script.scm`, `side-position-interface.cc` | `script-priority` and `padding` are LilyPond's; scripts outside the staff (fermatas, trills) are not stacked by `outside-staff-priority` |
 | Tuplet brackets and numbers | Ported | `tuplet-bracket.cc` | |
-| Dynamics and hairpins (side position, hairpin ends at barlines) | Partly ported | `hairpin.cc`, `side-position-interface.cc` | Paddings `DYN_PAD`, `DYN_BAR_PAD`, `PIN_PAD` are measured |
-| Skylines that stack marks | Our own | LilyPond also uses skylines (`skyline.cc`) | Our own simpler box skylines, for speed |
+| Dynamics and hairpins (side position, hairpin ends at barlines) | Partly ported | `hairpin.cc`, `side-position-interface.cc`; DynamicLineSpanner and Hairpin in `define-grobs.scm` | DynamicLineSpanner `padding` 0.6 and `staff-padding` 0.1, Hairpin `bound-padding` 1.0 and `height` 0.6666 are LilyPond's, then stacked as below; `DYN_BAR_PAD` (a dynamic's room from barlines) and `DYN_CENTRE` are measured, and the bound padding next to a note (a third of 1.0) is ours |
+| Skylines that stack marks | Our own | LilyPond also uses skylines (`skyline.cc`) | Our own simpler box skylines, for speed; boxes per item, not glyph outlines |
+| Stacking outside the staff: side position from the staff (`staff-padding`, `padding`), then by `outside-staff-priority` and from the left, moved the least way out to be `outside-staff-padding` (0.46) clear of the staff's contents and the marks before, widened by `outside-staff-horizontal-padding`; `left-to-right-polite` | Partly ported | `axis-group-interface.cc` `skyline_spacing`, `add_grobs_of_one_priority`, `avoid_outside_staff_collisions`; `side-position-interface.cc`; priorities and paddings in `define-grobs.scm` | Used by dynamics with their hairpins (DynamicLineSpanner 250), text, tempo (and rit.), rehearsal, segno, coda, jumps, bar numbers above, voltas, ottavas, trills, pedals, cue lines. Not yet: scripts; side position is from the staff only (LilyPond's note support is covered by the stacking's 0.46); boxes, not outlines (sloped lines such as hairpins as runs of short boxes) |
 | Breath marks and caesuras | Measured | `breathing-sign.cc`, BreathingSign `space-alist` | |
-| Segno and coda at barlines | Measured | `scm/define-grobs.scm` SegnoMark, CodaMark | The font's own glyphs, centred on the barline |
+| Segno and coda at barlines | Partly ported | `scm/define-grobs.scm` SegnoMark, CodaMark | The font's own glyphs, centred on the barline |
 | Glissando ends (0.5 from the head or its dots, to the next head or its accidental) | Ported, checked | Glissando `bound-details` in `define-grobs.scm` | The "gliss." words are our own |
-| Text, tempo marks, rehearsal marks, endings, pedal, octave lines | Measured | `define-grobs.scm` paddings, `volta-bracket.cc`, `piano-pedal-engraver.cc` | |
-| Lyrics (`WORD_GAP`, `HYPHEN_GAP`) | Measured | `lyric-hyphen.cc`, LyricText `extra-spacing-width` | LilyPond also drops hyphens between close syllables; not yet |
+| Text, tempo marks, rehearsal marks, endings, pedal, octave lines: vertical place | Ported | TextScript, MetronomeMark, RehearsalMark, VoltaBracketSpanner, SustainPedalLineSpanner, OttavaBracket, TrillSpanner, TextSpanner in `define-grobs.scm`; stacked as above | Their drawing (box sizes, dash lengths, hooks, text sizes) and horizontal place are still measured |
+| Lyrics: horizontal spacing (LyricSpace `minimum-distance` 0.45 between words, LyricHyphen 0.1 inside one) and hyphens (dashes of `length` 0.66 every `dash-period` 10 at `height` 0.42, shortened to `minimum-length` 0.3 in narrow gaps, left out where none fits, none without a next syllable) | Ported | `lyric-hyphen.cc` `print`, `set_spacing_rods`; LyricSpace, LyricHyphen in `define-grobs.scm` | Extenders and the verses' vertical place are still measured |
+| Text sizes: `text-font-size` 11 pt over a 20 pt staff (2.2 spaces per em), scaled by each grob's `font-size` (lyrics 1, chord names 1.5, rehearsal marks 2, bar numbers and volta labels −2) | Ported | `paper-defaults-init.ly`, `font-interface`; `define-grobs.scm` | Widths now match LilyPond's (TeX Gyre pinned); offsets fitted to the old sizes (lyric baselines, rehearsal box) still stand. Rehearsal marks are boxed, where LilyPond's default (`format-mark-letters`) is not |
 | Chord symbols | Our own | | |
 | Fretboards, figured bass, Roman numerals, harp pedals | Our own | | |
 
@@ -97,7 +105,8 @@ collision tests run in Bravura, as scores are engraved.
 | Barline drawing | Our own drawing, with the font's engraving defaults | `bar-line.cc` | |
 | Clef changes (size, placement before the column) | Partly ported | font-size −2 for clef changes; `break-alignment-interface.cc` | Placement padding is measured |
 | Key and time signatures aligned across staves | Ported | `break-alignment-interface.cc` | |
-| Braces, brackets | Measured | `system-start-delimiter.cc`, `define-grobs.scm` | |
+| Braces: gap to the system's barline (SystemStartBrace `padding` 0.3 from SystemStartBar, 1.6 line thicknesses) | Ported | `define-grobs.scm`, `side-position-interface.cc` | The brace's shape is our own drawing, not the font's brace glyph (LilyPond picks an Emmentaler brace by height) |
+| Brackets | Measured | `system-start-delimiter.cc`, `define-grobs.scm` | |
 | Instrument names | Partly ported | `system-start-text::calc-x-offset` (`output-lib.scm`); `indent` (`paper-defaults-init.ly`) | On pages the first system is indented 15 mm and its names centred in it, as LilyPond does; later systems' short names are set flush right, a space from the delimiters (`short-indent` is not ported) |
 | Bar numbers: horizontal place | Ported | BarNumber `self-alignment-X` (`break-alignment-list LEFT LEFT RIGHT`), `break-align-symbols` | Ending at the line's left edge at a system start; from the barline elsewhere |
 | Skylines for vertical spacing (buildings, merging, horizontal padding, distance) | Ported | `skyline.cc` (`internal_build_skyline`, `internal_merge_skyline`, `padded`, `internal_distance`) | `contour.rs`; built from item boxes, not glyph outlines (LilyPond's are from each stencil's shape) |

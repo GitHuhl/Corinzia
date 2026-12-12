@@ -4,7 +4,7 @@ BarLine 1.00 0.00 0 1
 Beam 0.00 0.00 0 0
 Clef 0.03 0.25 0 0
 Dots 0.20 0.00 0 0
-InstrumentName 0.38 0.20 0 0
+InstrumentName 0.69 0.15 0 0
 KeySignature 0.07 0.04 0 0
 NoteHead 0.00 0.00 0 0
 Rest 0.00 0.01 0 0

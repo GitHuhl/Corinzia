@@ -198,7 +198,7 @@ fn class_of(item: &Item, name: &str, by_id: &BTreeMap<u64, &'static str>) -> Opt
     // Ties are known by their heads' ids, which other things carry too.
     let marked = by_id.get(&id).copied().filter(|&c| c != "Tie");
     if ids::as_lyric(id).is_some() {
-        return Some("LyricText");
+        return Some(if matches!(item, Item::Line { .. }) { "LyricHyphen" } else { "LyricText" });
     }
     if ids::as_dynamic(id).is_some() {
         return Some("DynamicText");
@@ -408,7 +408,7 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
             }
             for bx in boxes {
                 let y = -(bx[1] + bx[3]) / 2.0;
-                let above = matches!(class, "RehearsalMark" | "TextMark" | "MetronomeMark" | "VoltaBracket" | "BarNumber" | "SegnoMark" | "CodaMark" | "Loose");
+                let above = matches!(class, "RehearsalMark" | "TextMark" | "MetronomeMark" | "VoltaBracket" | "BarNumber" | "SegnoMark" | "CodaMark" | "TrillSpanner" | "Loose");
                 let below = staves.iter().filter(|st| st.top > y).min_by(|a, b| a.top.total_cmp(&b.top));
                 let first_of_system = below.is_some_and(|st| staves.iter().all(|o| o.system != st.system || o.top >= st.top));
                 let sys = base + if above && first_of_system { below.unwrap().system as usize } else { system_at(y) };
@@ -445,7 +445,9 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
         let (loose, mut rest): (Vec<Obj>, Vec<Obj>) = groups.into_iter().partition(|o| o.class == "Loose");
         for l in loose {
             let marks = ["VoltaBracket", "RehearsalMark", "TextMark", "BarNumber", "MetronomeMark"];
-            match rest.iter_mut().find(|o| o.system == l.system && marks.contains(&o.class.as_str()) && touches(o.bx, l.bx, 0.4)) {
+            // In the marks' order: a volta's label before a mark stacked against its line.
+            let at = marks.iter().find_map(|m| rest.iter().position(|o| o.system == l.system && o.class == *m && touches(o.bx, l.bx, 0.4)));
+            match at.map(|k| &mut rest[k]) {
                 Some(o) => o.bx = union(o.bx, l.bx),
                 None => rest.push(Obj { class: "VoltaBracket".into(), ..l }),
             }

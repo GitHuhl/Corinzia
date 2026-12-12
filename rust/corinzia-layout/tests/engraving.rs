@@ -258,7 +258,7 @@ fn pages_break_into_justified_systems() {
     let numbers: Vec<usize> = pages
         .iter()
         .flat_map(|p| p.items.iter())
-        .filter_map(|i| match i { Item::Text { text, size, .. } if (*size - 1.6).abs() < 1e-6 => text.parse().ok(), _ => None })
+        .filter_map(|i| match i { Item::Text { text, size, .. } if (*size - 11.0 / 5.0 * 0.793_700_5).abs() < 1e-4 => text.parse().ok(), _ => None })
         .collect();
     assert_eq!(numbers.len(), systems - 1, "{numbers:?}");
     assert!(numbers[0] > 1 && numbers.windows(2).all(|w| w[0] < w[1]), "{numbers:?}");
@@ -316,17 +316,21 @@ fn lyrics_and_chord_symbols() {
         assert!((y_of(syl) - v1).abs() < 1e-4, "{syl} on the verse-1 baseline");
     }
     assert!(v1 > 4.0 + 2.0, "below the staff: {v1}");
-    assert!((y_of("Ah") - v1 - 2.4).abs() < 1e-3 && (y_of("men") - y_of("Ah")).abs() < 1e-4);
+    assert!((y_of("Ah") - v1 - 1.2 * 11.0 / 5.0 * 1.122_462_1).abs() < 1e-3 && (y_of("men") - y_of("Ah")).abs() < 1e-4);
     // Hyphens inside words; one hangs after "De" at the end of the line.
-    let hyphens = texts.iter().filter(|t| t.0 == "-").count();
-    assert_eq!(hyphens, 5, "Glo-ri-a, ex-cel-sis, De-");
-    // "in" has an extender through nothing (one note), so no line; but syllables never overlap.
+    // (LilyPond's dashes: lines carrying the syllable's id.)
+    let hyphens = l.items.iter().filter(|i| matches!(i, Item::Line { id, .. } if corinzia_score::score::ids::as_lyric(*id).is_some())).count();
+    // Four gaps inside words (Glo-ri-a, ex-cel-sis); as in LilyPond a
+    // hyphen is left out where the gap is too narrow for its shortest
+    // dash, and none follows "De" (no next syllable anywhere).
+    assert!((1..=4).contains(&hyphens), "{hyphens} hyphens");
+    // "in" has an extender through nothing (one note), so no line; syllables keep LyricHyphen's 0.1 apart at least.
     let mut v1s: Vec<&(String, f32, f32, f32)> = texts.iter().filter(|t| (t.2 - v1).abs() < 1e-4 && t.0 != "-").collect();
     v1s.sort_by(|a, b| a.1.total_cmp(&b.1));
     for w in v1s.windows(2) {
         let (a, b) = (w[0], w[1]);
         let (wa, wb) = (corinzia_layout::display::text_width(&a.0, a.3, false), corinzia_layout::display::text_width(&b.0, b.3, false));
-        assert!(b.1 - wb / 2.0 > a.1 + wa / 2.0 + 0.5, "{} and {} collide", a.0, b.0);
+        assert!(b.1 - wb / 2.0 > a.1 + wa / 2.0 + 0.1 - 1e-3, "{} and {} collide", a.0, b.0);
     }
     // Chord symbols on one baseline above the staff, accidentals as SMuFL chord glyphs.
     let gy = y_of("G");
@@ -1538,7 +1542,7 @@ fn bar_numbers_every_bar_boxed_or_under_and_headers_footers_and_a_title_page() {
         layout_pages(&s, opt, spec)
             .iter()
             .flat_map(|p| p.items.iter())
-            .filter_map(|i| match i { Item::Text { text, at, size, .. } if (*size - 1.6).abs() < 1e-6 => text.parse().ok().map(|n| (n, at.x, at.y)), _ => None })
+            .filter_map(|i| match i { Item::Text { text, at, size, .. } if (*size - 11.0 / 5.0 * 0.793_700_5).abs() < 1e-4 => text.parse().ok().map(|n| (n, at.x, at.y)), _ => None })
             .collect()
     };
     let with = |show, boxed, below| Options { bar_numbers: BarNumberStyle { show, boxed, below }, ..Options::default() };
@@ -1796,7 +1800,7 @@ fn verse_lines(p: &corinzia_layout::DisplayList) -> Vec<Vec<Syllable>> {
     let mut rows: Vec<(f32, Vec<Syllable>)> = Vec::new();
     for i in &p.items {
         if let Item::Text { text, at, size, anchor: 1, .. } = i {
-            if (*size - 2.0).abs() > 1e-3 || text == "-" {
+            if (*size - 11.0 / 5.0 * 1.122_462_1).abs() > 1e-3 || text == "-" {
                 continue;
             }
             let w = corinzia_layout::display::text_width(text, *size, false);
@@ -1833,7 +1837,10 @@ fn lyrics_keep_apart_in_full_systems() {
         for row in verse_lines(p) {
             for w in row.windows(2) {
                 let ((a, _, ar), (b, bl, _)) = (&w[0], &w[1]);
-                assert!(bl - ar >= 0.85, "\"{a}\" and \"{b}\" too close: {:.2}", bl - ar);
+                // LyricSpace minimum-distance 0.45 between words,
+                // LyricHyphen minimum-distance 0.1 inside one.
+                let least = if ["trem", "pass"].contains(&a.as_str()) { 0.1 } else { 0.45 };
+                assert!(bl - ar >= least - 1e-3, "\"{a}\" and \"{b}\" too close: {:.2}", bl - ar);
                 checked += 1;
             }
         }

@@ -60,10 +60,10 @@ fn main() {
     if let Some(w) = opt("--line-width").and_then(|w| w.parse::<f32>().ok()) {
         spec.width = w + 2.0 * spec.margin_x;
         // One tall page: line breaking alone, not page filling.
+        spec.height = 10_000.0;
+    }
     if let Some(h) = opt("--page-height").and_then(|h| h.parse::<f32>().ok()) {
         spec.height = h;
-    }
-        spec.height = 10_000.0;
     }
     let out = opt("--out").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/engrave-debug").join(slug(&name)));
     std::fs::create_dir_all(&out).expect("the output folder");

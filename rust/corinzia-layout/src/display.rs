@@ -248,6 +248,27 @@ pub fn engraving_text_font() -> &'static str {
     CURRENT_TEXT.with(|c| c.get())
 }
 
+/// How far `text`'s ink reaches above and below its baseline (staff
+/// spaces), from its glyphs' outlines in the text family being engraved
+/// with, as LilyPond measures a text stencil (digits have no descent);
+/// estimated where the font can't be read.
+pub fn text_ink(text: &str, size: f32, bold: bool) -> (f32, f32) {
+    let estimate = (0.72 * size, 0.22 * size);
+    let bold_face = if bold { TEXT_FONT_BOLD.get() } else { None };
+    let data = text_family(engraving_text_font()).map(|fam| fam.face(false, bold).0).or(bold_face.or(TEXT_FONT.get()).map(|b| &b[..]));
+    let Some(face) = data.and_then(|d| ttf_parser::Face::parse(d, 0).ok()) else { return estimate };
+    let k = size / face.units_per_em() as f32;
+    let (mut up, mut down, mut any) = (f32::MIN, f32::MIN, false);
+    for c in text.chars() {
+        if let Some(b) = face.glyph_index(c).and_then(|g| face.glyph_bounding_box(g)) {
+            up = up.max(b.y_max as f32 * k);
+            down = down.max(-(b.y_min as f32) * k);
+            any = true;
+        }
+    }
+    if any { (up, down) } else { estimate }
+}
+
 /// Advance of `text` (staff spaces) in the text family being engraved with
 /// (else the font set with `set_text_font`, else estimated).
 pub fn text_width(text: &str, size: f32, bold: bool) -> f32 {
@@ -304,7 +325,8 @@ impl Item {
             Item::Text { text, at, size, bold, anchor, angle, .. } => {
                 let w = text_width(text, *size, *bold);
                 let x0 = at.x - w * (*anchor as f32) / 2.0;
-                let r = [x0, at.y - 0.72 * size, x0 + w, at.y + 0.22 * size];
+                let (up, down) = text_ink(text, *size, *bold);
+                let r = [x0, at.y - up, x0 + w, at.y + down];
                 if *angle == 0.0 {
                     return r;
                 }

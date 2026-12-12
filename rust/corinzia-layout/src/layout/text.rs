@@ -2,19 +2,46 @@
 //! endings.
 
 use super::*;
+use super::outside::{priority, Outside};
 
-pub(super) const TEXT_SIZE: f32 = 2.0;
+/// LilyPond's text size for a grob's `font-size` (in staff spaces per em):
+/// `text-font-size` 11 pt over a 20 pt staff's 5 pt staff space, times
+/// 2^(font-size/6) (`font-interface`). Exact powers for the steps used.
+pub(super) const fn lily_text_size(font_size: f32) -> f32 {
+    let em = 11.0 / 5.0;
+    if font_size == 1.0 {
+        em * 1.122_462_1
+    } else if font_size == 1.5 {
+        em * 1.189_207_1
+    } else if font_size == 2.0 {
+        em * 1.259_921
+    } else if font_size == -2.0 {
+        em * 0.793_700_5
+    } else {
+        em
+    }
+}
 
-pub(super) const TEMPO_SIZE: f32 = 2.2;
+pub(super) const TEXT_SIZE: f32 = lily_text_size(0.0); // TextScript
 
-pub(super) const LYRIC_SIZE: f32 = 2.0;
+pub(super) const TEMPO_SIZE: f32 = lily_text_size(0.0); // MetronomeMark
 
-pub(super) const CHORD_SIZE: f32 = 2.3;
+pub(super) const LYRIC_SIZE: f32 = lily_text_size(1.0); // LyricText font-size 1
 
-/// Space between two words of a verse; room for a hyphen inside a word.
-pub(super) const WORD_GAP: f32 = 0.9;
+pub(super) const CHORD_SIZE: f32 = lily_text_size(1.5); // ChordName font-size 1.5
 
-pub(super) const HYPHEN_GAP: f32 = 2.0;
+/// Least space between two words of a verse: LyricSpace `minimum-distance`.
+pub(super) const WORD_GAP: f32 = 0.45;
+/// Least space between two syllables of a word: LyricHyphen `minimum-distance`.
+pub(super) const HYPHEN_GAP: f32 = 0.1;
+/// LyricHyphen (`define-grobs.scm`): dash `length`, `padding`, `minimum-length`,
+/// `dash-period`, `height` over the baseline, `thickness` in line thicknesses.
+const HYPHEN_LENGTH: f32 = 0.66;
+const HYPHEN_PADDING: f32 = 0.07;
+const HYPHEN_MIN_LENGTH: f32 = 0.3;
+const HYPHEN_PERIOD: f32 = 10.0;
+const HYPHEN_HEIGHT: f32 = 0.42;
+const HYPHEN_THICKNESS: f32 = 1.3;
 
 pub(super) const CHORD_GLYPH_SCALE: f32 = 0.55;
 
@@ -82,13 +109,18 @@ impl<'a> Engraver<'a> {
                         let at_end = if on_bar { self.bar_x(l.to) - up.width() - 0.4 } else { self.col_x(l.to) - up.width() / 2.0 };
                         let after_sign = if starts { x0 - 0.2 + ped.width() + 0.6 } else { x0 };
                         let release = if ends { at_end.max(last_note - 0.2).max(after_sign) } else { x1 };
-                        let y = self.sky[pi].bottom_over(x0, release + up.width()) + 0.6 + ped.ne.1;
+                        // SustainPedalLineSpanner: staff-padding 1.2 below the staff.
+                        let y = ped.ne.1;
+                        let mut items = Vec::new();
                         if starts {
-                            self.place(pi, Item::glyph(Glyph::PedalPed, x0 - 0.2, y, id));
+                            items.push(Item::glyph(Glyph::PedalPed, x0 - 0.2, y, id));
                         }
                         if ends {
-                            self.place(pi, Item::glyph(Glyph::PedalUp, release, y, id));
+                            items.push(Item::glyph(Glyph::PedalUp, release, y, id));
                         }
+                        let mut o = Outside::new(pi, priority::PEDAL, false, 0.0);
+                        o.items = self.side(pi, false, 1.2, items);
+                        self.outside(o);
                     }
                     LineKind::Cue if part.audio => {
                         // An audio clip: its file's name in bold in a box
@@ -122,18 +154,23 @@ impl<'a> Engraver<'a> {
                         let x0 = if starts { self.col_x(l.from) } else { x0 };
                         let x1 = if ends { self.col_x(l.to.min(r1)).max(x0 + 1.0) } else { x1 };
                         let w = if starts { text_width(&t.text, TEXT_SIZE, false) } else { 0.0 };
-                        let base = self.sky[pi].top_over(x0, x1) - 0.4 - 0.22 * TEXT_SIZE;
+                        // A TextSpanner: staff-padding 0.8 above the staff.
+                        let base = 0.0;
+                        let mut items = Vec::new();
                         if starts {
-                            self.place(pi, Item::Text { text: t.text.clone(), at: pt(x0, base), size: TEXT_SIZE, italic: false, bold: false, anchor: 0, id, angle: 0.0 });
+                            items.push(Item::Text { text: t.text.clone(), at: pt(x0, base), size: TEXT_SIZE, italic: false, bold: false, anchor: 0, id, angle: 0.0 });
                         }
                         let ly = base - 0.3 * TEXT_SIZE;
                         let from = x0 + w + if starts { 0.4 } else { 0.0 };
                         if from < x1 {
-                            self.place(pi, Item::line(from, ly, x1, ly, 0.12, id));
+                            items.push(Item::line(from, ly, x1, ly, 0.12, id));
                         }
                         if ends {
-                            self.place(pi, Item::line(x1, ly, x1, ly + 0.9, 0.12, id));
+                            items.push(Item::line(x1, ly, x1, ly + 0.9, 0.12, id));
                         }
+                        let mut o = Outside::new(pi, priority::TEXT_SPANNER, true, 0.0);
+                        o.items = self.side(pi, true, 0.8, items);
+                        self.outside(o);
                     }
                     LineKind::Trill => {
                         // "tr" over its first note, then a wavy line to the
@@ -142,18 +179,23 @@ impl<'a> Engraver<'a> {
                         let wb = self.font.bbox(Glyph::WiggleTrill);
                         let end = if ends { self.col_x(l.to.min(r1)) - 0.6 } else { x1 };
                         let x1 = end.max(last_note);
-                        let y = self.sky[pi].top_over(x0, x1) - 0.5 + b.sw.1;
+                        // TrillSpanner: staff-padding 1.0 above the staff.
+                        let y = b.sw.1;
                         let sx = x0 + HEAD_W / 2.0 - b.width() / 2.0;
+                        let mut items = Vec::new();
                         if starts {
-                            self.place(pi, Item::glyph(Glyph::Trill, sx, y, id));
+                            items.push(Item::glyph(Glyph::Trill, sx, y, id));
                         }
                         let w = wb.width().max(0.3);
                         let mut x = if starts { sx + b.width() + 0.2 } else { x0 };
                         let wy = y - b.ne.1 / 2.0;
                         while x + w <= x1 + 1e-3 {
-                            self.place(pi, Item::glyph(Glyph::WiggleTrill, x, wy, id));
+                            items.push(Item::glyph(Glyph::WiggleTrill, x, wy, id));
                             x += w;
                         }
+                        let mut o = Outside::new(pi, priority::TRILL, true, 0.0);
+                        o.items = self.side(pi, true, 1.0, items);
+                        self.outside(o);
                     }
                     LineKind::Octave(k) => {
                         let above = k > 0;
@@ -164,22 +206,26 @@ impl<'a> Engraver<'a> {
                             _ => Glyph::QuindicesimaBassa,
                         };
                         let b = self.font.bbox(g);
-                        let y = if above { self.sky[pi].top_over(x0, x1) - 0.5 + b.sw.1 } else { self.sky[pi].bottom_over(x0, x1) + 0.5 + b.ne.1 };
+                        // OttavaBracket: staff-padding 2.0 from the staff.
+                        let y = 0.0;
                         let sx = x0 - 0.3;
-                        self.place(pi, Item::glyph(g, sx, y, id));
+                        let mut items = vec![Item::glyph(g, sx, y, id)];
                         // The dashed line at the sign's middle.
                         let ly = y - (b.ne.1 + b.sw.1) / 2.0;
                         let t = 0.12;
                         let mut x = sx + b.width() + 0.3;
                         while x < x1 {
                             let e = (x + 0.6).min(x1);
-                            self.place(pi, Item::line(x, ly, e, ly, t, id));
+                            items.push(Item::line(x, ly, e, ly, t, id));
                             x += 1.0;
                         }
                         if ends {
                             let hook = if above { 0.9 } else { -0.9 };
-                            self.place(pi, Item::line(x1, ly, x1, ly + hook, t, id));
+                            items.push(Item::line(x1, ly, x1, ly + hook, t, id));
                         }
+                        let mut o = Outside::new(pi, priority::OTTAVA, above, 0.0);
+                        o.items = self.side(pi, above, 2.0, items);
+                        self.outside(o);
                     }
                 }
             }
@@ -191,20 +237,19 @@ impl<'a> Engraver<'a> {
         for (pi, part) in self.score.parts.iter().enumerate() {
             // A cue's text is drawn with its line.
             let cued = |id: u64| part.lines.iter().any(|l| l.kind == LineKind::Cue && l.id == id);
-            for t in part.texts.iter().filter(|t| t.technique == above && t.at >= self.range.0 && t.at < self.range.1 && !cued(t.id)) {
+            let (r0, r1) = self.range;
+            for t in part.texts.iter().filter(|t| t.technique == above && t.at >= r0 && t.at < r1 && !cued(t.id)) {
                 let x = self.col_x(t.at);
                 let st = if above { self.opt.text.technique } else { self.opt.text.expression };
                 let size = TEXT_SIZE * st.scale;
                 let w = text_width(&t.text, size, st.bold);
-                let y = if above {
-                    self.sky[pi].top_over(x, x + w) - 0.4 - 0.22 * size
-                } else {
-                    self.sky[pi].bottom_over(x, x + w) + 0.4 + 0.72 * size
-                };
-                let item = Item::Text { text: t.text.clone(), at: pt(x, y), size, italic: st.italic, bold: st.bold, anchor: 0, id: t.id, angle: 0.0 };
-                let r = item.bounds(self.font);
-                self.sky[pi].add(r);
-                self.out.items.push(item);
+                let _ = w;
+                // TextScript: staff-padding 0.5 from the staff, then
+                // stacked (outside-staff-horizontal-padding 0.2).
+                let item = Item::Text { text: t.text.clone(), at: pt(x, 0.0), size, italic: st.italic, bold: st.bold, anchor: 0, id: t.id, angle: 0.0 };
+                let mut o = Outside::new(pi, priority::TEXT, above, 0.2);
+                o.items = self.side(pi, above, 0.5, vec![item]);
+                self.outside(o);
             }
         }
     }
@@ -287,13 +332,36 @@ impl<'a> Engraver<'a> {
                     let next = syl.get(k + 1).filter(|(j, _)| self.notes[*j].voice == n.voice);
                     let next_left = next.map(|(j, nl)| self.head_mid(&self.notes[*j]) - text_width(&nl.text, LYRIC_SIZE * self.opt.text.lyrics.scale, self.opt.text.lyrics.bold) / 2.0);
                     if l.hyphen {
-                        // Centred in the gap; at the end of the system when the word goes on in the next one.
-                        let hx = match next_left {
-                            Some(nl) if nl - right > 0.7 => (right + nl) / 2.0,
-                            Some(_) => continue,
-                            None => right + 0.9,
-                        };
-                        self.out.items.push(Item::Text { text: "-".into(), at: pt(hx, y), size: LYRIC_SIZE, italic: false, bold: false, anchor: 1, id: 0, angle: 0.0 });
+                        // LilyPond's `Lyric_hyphen::print`: dashes every
+                        // dash-period, centred in the gap; shortened down to
+                        // minimum-length in a narrow gap, left out where even
+                        // that does not fit, except at the end of the system
+                        // (the word goes on in the next one).
+                        // Broken over the system's end only when the word goes on
+                        // (LilyPond draws no hyphen without a next syllable).
+                        let broken = next_left.is_none();
+                        let goes_on = self.score.parts[pi].voices.iter().filter(|vo| vo.index == n.voice).flat_map(|vo| &vo.events).any(|e| e.start >= self.range.1 && e.lyrics.iter().any(|x| x.verse == l.verse));
+                        if broken && !goes_on {
+                            continue;
+                        }
+                        let end = next_left.unwrap_or_else(|| self.ms.last().map_or(right + 1.0, |m| m.x1));
+                        let len = end - right;
+                        let count = ((len / HYPHEN_PERIOD - 0.5).ceil() as i32).max(1);
+                        let mut dash = HYPHEN_LENGTH;
+                        if len < dash + 2.0 * HYPHEN_PADDING && !broken {
+                            dash = (len - 2.0 * HYPHEN_PADDING).max(HYPHEN_MIN_LENGTH);
+                        }
+                        let left = len - dash - (count - 1) as f32 * HYPHEN_PERIOD;
+                        if left < 0.0 && !broken {
+                            continue;
+                        }
+                        let th = HYPHEN_THICKNESS * self.font.defaults.staff_line_thickness;
+                        // `height` scaled by the hyphen's font-size 1 (2^(1/6)).
+                        let hy = y - HYPHEN_HEIGHT * 2f32.powf(1.0 / 6.0) - th / 2.0;
+                        for i in 0..count {
+                            let x = right + i as f32 * HYPHEN_PERIOD + left.max(0.0) / 2.0;
+                            self.out.items.push(Item::line(x, hy, x + dash, hy, th, ids::lyric(n.id, l.verse)));
+                        }
                     } else if l.extend {
                         // Through the following notes of the voice up to the next syllable.
                         let until = next.map(|(j, _)| self.notes[*j].start).unwrap_or(self.range.1);
@@ -329,24 +397,28 @@ impl<'a> Engraver<'a> {
             }
             let label: Vec<String> = e.numbers.iter().map(|n| format!("{n}.")).collect();
             let label = label.join(", ");
-            let lw = text_width(&label, 1.6, false);
+            let lw = text_width(&label, lily_text_size(-2.0), false);
             // The line clears everything under it; the label (hanging below the
             // line at the start) clears what is under the label.
-            let y = (self.sky[0].top_over(x0, x1) - 0.8)
-                .min(self.sky[0].top_over(x0, x0 + lw + 0.8) - 2.2)
-                .min(self.top(0) - 2.5);
+            let _ = lw;
+            // VoltaBracketSpanner: padding 1 above the staff, then stacked.
+            let y = 0.0;
+            let mut items = Vec::new();
             let w = d.repeat_ending_line_thickness;
             let closed = e.to <= r1 && self.score.barlines.iter().any(|b| b.at == e.to && matches!(b.kind, BarKind::RepeatEnd | BarKind::RepeatBoth));
             if starts_here {
-                self.place(0, Item::line(x0, y + 2.0, x0, y, w, 0));
+                items.push(Item::line(x0, y + 2.0, x0, y, w, 0));
             }
-            self.place(0, Item::line(x0, y, x1, y, w, 0));
+            items.push(Item::line(x0, y, x1, y, w, 0));
             if closed {
-                self.place(0, Item::line(x1, y, x1, y + 2.0, w, 0));
+                items.push(Item::line(x1, y, x1, y + 2.0, w, 0));
             }
             if starts_here {
-                self.place(0, Item::Text { text: label, at: pt(x0 + 0.4, y + 1.6), size: 1.6, italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
+                items.push(Item::Text { text: label, at: pt(x0 + 0.4, y + 1.6), size: lily_text_size(-2.0), italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
             }
+            let mut o = Outside::new(0, priority::VOLTA, true, 0.0);
+            o.items = self.side(0, true, 1.0, items);
+            self.outside(o);
         }
         // Rehearsal marks: boxed letters at their barline.
         let mut marks = self.score.marks.clone();
@@ -354,21 +426,27 @@ impl<'a> Engraver<'a> {
         self.draw_bar_numbers();
         for (k, at) in marks.iter().enumerate().filter(|(_, at)| **at >= r0 && **at < r1) {
             let letter: String = std::iter::repeat_n((b'A' + (k % 26) as u8) as char, k / 26 + 1).collect();
-            let size = 2.4;
+            let size = lily_text_size(2.0); // RehearsalMark font-size 2
             let w = text_width(&letter, size, true);
             // (Opening a line: after the key signature, as LilyPond sets it.)
             let x = if *at == r0 { self.line_start_mark_x() + w / 2.0 + 0.4 } else { self.bar_x(*at) };
             let (bx0, bx1) = (x - w / 2.0 - 0.4, x + w / 2.0 + 0.4);
-            let bottom = self.sky[0].top_over(bx0, bx1) - 0.6;
+            // RehearsalMark: padding 0.8 above the staff, then stacked
+            // (outside-staff-horizontal-padding 0.2).
+            let bottom = 0.0;
+            let mut items = Vec::new();
             let top = bottom - 0.72 * size - 0.8;
             let t = 0.16;
             // (The top and bottom run half a stroke past the sides: square
             // corners, with no notch where the strokes meet.)
             let h = t / 2.0;
             for (a, b) in [((bx0 - h, top), (bx1 + h, top)), ((bx1, top), (bx1, bottom)), ((bx1 + h, bottom), (bx0 - h, bottom)), ((bx0, bottom), (bx0, top))] {
-                self.place(0, Item::line(a.0, a.1, b.0, b.1, t, 0));
+                items.push(Item::line(a.0, a.1, b.0, b.1, t, 0));
             }
-            self.place(0, Item::Text { text: letter, at: pt(x, bottom - 0.4), size, italic: false, bold: true, anchor: 1, id: 0, angle: 0.0 });
+            items.push(Item::Text { text: letter, at: pt(x, bottom - 0.4), size, italic: false, bold: true, anchor: 1, id: 0, angle: 0.0 });
+            let mut o = Outside::new(0, priority::REHEARSAL, true, 0.2);
+            o.items = self.side(0, true, 0.8, items);
+            self.outside(o);
         }
         // Navigation: the segno and coda signs over their barline; Fine,
         // "To Coda" and the jumps in italics, ending at their barline.
@@ -389,8 +467,15 @@ impl<'a> Engraver<'a> {
                     let repeat = self.score.barlines.iter().any(|b| b.at == n.at && b.kind == BarKind::RepeatBoth) && n.at > r0;
                     let centre = if repeat { x + (d.barline_separation + d.repeat_barline_dot_separation + self.font.bbox(Glyph::RepeatDot).width()) / 2.0 } else { x };
                     let x0 = centre - w / 2.0;
-                    let y = self.sky[0].top_over(x0, x0 + w) - 0.6 + sw;
-                    self.place(0, Item::glyph(g, x0, y, n.id));
+                    // SegnoMark: padding 0.8; CodaMark: padding 0.4,
+                    // outside-staff-padding 0.4; both horizontal padding 0.2.
+                    let coda = n.kind == Nav::Coda;
+                    let mut o = Outside::new(0, priority::SEGNO_CODA, true, 0.2);
+                    if coda {
+                        o = o.with_padding(0.4);
+                    }
+                    o.items = self.side(0, true, if coda { 0.4 } else { 0.8 }, vec![Item::glyph(g, x0, sw, n.id)]);
+                    self.outside(o);
                 }
                 k => {
                     let text = k.text();
@@ -401,13 +486,18 @@ impl<'a> Engraver<'a> {
                     let cw = if k == Nav::ToCoda { coda.width() * SIGN + 0.3 } else { 0.0 };
                     let x1 = x - 0.2;
                     let x0 = x1 - w - cw;
-                    let y = self.sky[0].top_over(x0, x1) - 0.6;
-                    self.place(0, Item::Text { text: text.into(), at: pt(x0, y), size: TEXT_SIZE, italic: true, bold: false, anchor: 0, id: n.id, angle: 0.0 });
+                    // JumpScript: padding 0.8, horizontal padding 0.2 (above,
+                    // where LilyPond's default is below).
+                    let y = 0.0;
+                    let mut items = vec![Item::Text { text: text.into(), at: pt(x0, y), size: TEXT_SIZE, italic: true, bold: false, anchor: 0, id: n.id, angle: 0.0 }];
                     if k == Nav::ToCoda {
                         // Centred on the words' middle.
                         let yg = y - 0.6 + (coda.ne.1 + coda.sw.1) / 2.0 * SIGN;
-                        self.place(0, Item::glyph_scaled(Glyph::Coda, x1 - coda.width() * SIGN, yg, SIGN, n.id));
+                        items.push(Item::glyph_scaled(Glyph::Coda, x1 - coda.width() * SIGN, yg, SIGN, n.id));
                     }
+                    let mut o = Outside::new(0, priority::JUMP, true, 0.2);
+                    o.items = self.side(0, true, 0.8, items);
+                    self.outside(o);
                 }
             }
         }
@@ -451,19 +541,26 @@ impl<'a> Engraver<'a> {
             let open = if words.is_empty() { String::new() } else { " (".to_string() };
             let tail = format!(" = {bpm}{}", if words.is_empty() { "" } else { ")" });
             let total = text_width(&words, TEMPO_SIZE, true) + text_width(&open, TEMPO_SIZE, false) + 1.0 + text_width(&tail, TEMPO_SIZE, false);
-            let y = (self.sky[0].top_over(x, x + total) - 0.6).min(self.top(0) - 2.0);
+            let _ = total;
+            // MetronomeMark: padding 0.8 above the staff, then stacked
+            // (outside-staff-horizontal-padding 0.2).
+            let y = 0.0;
+            let mut items = Vec::new();
             if !words.is_empty() {
                 let st = self.opt.text.tempo;
                 let item = Item::Text { text: words.clone(), at: pt(x, y), size: TEMPO_SIZE * st.scale, italic: st.italic, bold: st.bold, anchor: 0, id: t.id, angle: 0.0 };
                 x += text_width(&words, TEMPO_SIZE * st.scale, st.bold);
-                self.place(0, item);
+                items.push(item);
                 let item = Item::Text { text: open.clone(), at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: false, anchor: 0, id: t.id, angle: 0.0 };
                 x += text_width(&open, TEMPO_SIZE, false) + 0.35;
-                self.place(0, item);
+                items.push(item);
             }
-            self.place(0, Item::glyph_scaled(Glyph::MetNoteQuarterUp, x, y - 0.1, 0.6, t.id));
+            items.push(Item::glyph_scaled(Glyph::MetNoteQuarterUp, x, y - 0.1, 0.6, t.id));
             x += 0.9;
-            self.place(0, Item::Text { text: tail, at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: false, anchor: 0, id: t.id, angle: 0.0 });
+            items.push(Item::Text { text: tail, at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: false, anchor: 0, id: t.id, angle: 0.0 });
+            let mut o = Outside::new(0, priority::METRONOME, true, 0.2);
+            o.items = self.side(0, true, 0.8, items);
+            self.outside(o);
         }
     }
 
@@ -476,11 +573,16 @@ impl<'a> Engraver<'a> {
         let x0 = if starts { if t.at == Frac::ZERO { self.left + 1.0 } else { self.col_x(t.at) - 0.5 } } else { self.ms.first().map(|m| m.x0).unwrap_or(self.left) };
         let x1 = if ends { self.col_x(to) - 0.8 } else { self.ms.last().map(|m| m.x1).unwrap_or(x0) };
         let w = if starts { text_width(&t.text, TEMPO_SIZE, false) } else { 0.0 };
-        let y = (self.sky[0].top_over(x0, x1.max(x0 + w)) - 0.6).min(self.top(0) - 2.0);
+        // A TextSpanner: staff-padding 0.8 above the staff, then stacked.
+        let y = 0.0;
+        let mut items = Vec::new();
         if starts {
-            self.place(0, Item::Text { text: t.text.clone(), at: pt(x0, y), size: TEMPO_SIZE, italic: true, bold: false, anchor: 0, id: t.id, angle: 0.0 });
+            items.push(Item::Text { text: t.text.clone(), at: pt(x0, y), size: TEMPO_SIZE, italic: true, bold: false, anchor: 0, id: t.id, angle: 0.0 });
         }
-        dashes(self, x0 + w + if starts { 0.4 } else { 0.0 }, x1, y - 0.5, t.id);
+        dashes(&mut items, x0 + w + if starts { 0.4 } else { 0.0 }, x1, y - 0.5, t.id);
+        let mut o = Outside::new(0, priority::TEXT_SPANNER, true, 0.0);
+        o.items = self.side(0, true, 0.8, items);
+        self.outside(o);
     }
 }
 
@@ -491,16 +593,30 @@ pub(super) fn gradual_words(text: &str) -> bool {
 }
 
 /// A dashed line (dashes of 0.6, gaps of 0.4) from x0 to x1 at y.
-pub(super) fn dashes(e: &mut Engraver, x0: f32, x1: f32, y: f32, id: u64) {
+pub(super) fn dashes(items: &mut Vec<Item>, x0: f32, x1: f32, y: f32, id: u64) {
     let mut x = x0;
     while x < x1 {
         let end = (x + 0.6).min(x1);
-        e.place(0, Item::line(x, y, end, y, 0.12, id));
+        items.push(Item::line(x, y, end, y, 0.12, id));
         x += 1.0;
     }
 }
 
 impl<'a> Engraver<'a> {
+    /// LilyPond's side position against the staff alone: `items` moved
+    /// as one so that their edge toward the staff is `gap` from it.
+    pub(super) fn side(&self, part: usize, up: bool, gap: f32, items: Vec<Item>) -> Vec<Item> {
+        let b: Vec<[f32; 4]> = items.iter().map(|i| i.bounds(self.font)).filter(|r| r.iter().all(|v| v.is_finite())).collect();
+        if b.is_empty() {
+            return items;
+        }
+        let dy = if up {
+            self.top(part) - gap - b.iter().map(|r| r[3]).fold(f32::MIN, f32::max)
+        } else {
+            self.top(part) + 4.0 + gap - b.iter().map(|r| r[1]).fold(f32::MAX, f32::min)
+        };
+        items.into_iter().map(|i| i.translated(0.0, dy)).collect()
+    }
 
     /// Bar numbers as the options ask: at a system's start ending at its
     /// left edge (or under the bottom staff), elsewhere from the barline;
@@ -531,16 +647,27 @@ impl<'a> Engraver<'a> {
                 let under = self.sky[bottom].bottom_over(x - pad, x + w + pad);
                 (bottom, (under + 0.6 + pad + 0.72 * BAR_NUMBER_SIZE).max(self.top(bottom) + 5.5))
             } else {
-                (0, (self.sky[0].top_over(x - pad, x + w + pad) - 0.5 - pad - 0.22 * BAR_NUMBER_SIZE).min(self.top(0) - 1.0))
+                (0, 0.0)
             };
+            let mut items = Vec::new();
             if style.boxed {
                 let (a, b) = (x - pad, x + w + pad);
                 let (t, u) = (y - 0.72 * BAR_NUMBER_SIZE - pad, y + 0.22 * BAR_NUMBER_SIZE + pad);
                 for (x0, y0, x1, y1) in [(a, t, b, t), (b, t, b, u), (b, u, a, u), (a, u, a, t)] {
-                    self.place(part, Item::line(x0, y0, x1, y1, 0.12, 0));
+                    items.push(Item::line(x0, y0, x1, y1, 0.12, 0));
                 }
             }
-            self.place(part, Item::Text { text, at: pt(x, y), size: BAR_NUMBER_SIZE, italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
+            items.push(Item::Text { text, at: pt(x, y), size: BAR_NUMBER_SIZE, italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
+            if style.below {
+                for it in items {
+                    self.place(part, it);
+                }
+            } else {
+                // BarNumber: padding 1.0 above the staff, then stacked.
+                let mut o = Outside::new(0, priority::BAR_NUMBER, true, 0.0);
+                o.items = self.side(0, true, 1.0, items);
+                self.outside(o);
+            }
         }
     }
 }

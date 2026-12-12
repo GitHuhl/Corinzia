@@ -1,17 +1,17 @@
 # old-hundredth against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.
-BarLine 0.99 0.01 0 0
-BarNumber 0.20 0.28 0 0
+BarLine 1.01 0.01 0 0
+BarNumber 0.12 0.05 0 0
 Clef 0.24 0.11 0 0
 DynamicText 0.44 0.50 0 0
 Hairpin 0.01 0.16 0 0
-InstrumentName 0.43 0.20 0 0
+InstrumentName 0.65 0.09 0 0
 KeySignature 0.25 0.01 0 0
-LyricHyphen 0.20 2.39 2 6
-LyricText 0.41 2.40 17 17
+LyricHyphen 0.09 2.94 2 6
+LyricText 0.02 3.02 17 17
 MetronomeMark 5.16 0.06 0 0
 NoteHead 0.00 0.00 0 0
 Script 0.04 0.12 0 0
 Stem 0.01 0.05 0 0
-SystemStartBar 0.22 0.49 0 0
-SystemStartBracket 0.77 0.49 0 0
+SystemStartBar 0.22 0.07 0 0
+SystemStartBracket 0.77 0.07 0 0
 TimeSignature 0.27 0.00 0 0

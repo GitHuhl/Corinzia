@@ -4,7 +4,7 @@ Beam 0.00 0.10 0 0
 Clef 0.06 0.03 0 0
 Dots 0.19 0.00 0 0
 Flag 0.07 0.09 0 0
-InstrumentName 0.40 0.20 0 0
+InstrumentName 0.71 0.15 0 0
 NoteHead 0.00 0.00 0 0
 Stem 0.00 0.04 0 0
 Tie 0.43 0.15 0 0
