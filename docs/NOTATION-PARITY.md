@@ -53,7 +53,10 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Real-time MIDI recording, quantised | yes (varies) | partly | — | no | The play-along listens, but does not record |
 | Insert mode (pushing music along) | yes | yes | — | partly | Overwrite only; Ctrl+B inserts a bar |
 | Voices (up to 4) | yes | yes | 4 | yes | Coloured on screen; notes moved between voices (a chord's head alone too), voices swapped, upper voices' rests left out |
-| Tuplets, any ratio, nested | yes | yes | yes | yes | |
+| Tuplets, any ratio, nested | yes | yes | yes | yes | Any actual:normal over any span; input, playback, .ly and MusicXML both ways |
+| Tuplet number display options (ratio, ratio with note, none, bracket on/off) | yes | yes | yes | no | Only the actual number is shown; .ly `TupletNumber.text` and fraction text not imported |
+| Tuplets across barlines | yes | partly | yes | unverified | Untested; a note crossing a tuplet's end drops the tuplet |
+| .ly `\tuplet 3/2 8 { … }` grouping span | — | — | yes | no | The span is skipped, so a long run imports as one tuplet |
 | Grace notes (slashed, plain, groups) | yes | yes | yes | yes | |
 | Cross-staff notes and beams | yes | yes | yes | yes | |
 | Copy, paste, repeat, paste as cue | yes | partly | yes | yes | Paste-as-cue is a professional-editor feature MuseScore lacks |
