@@ -184,7 +184,7 @@ fn outer_marks_avoid_each_other() {
     // (The letters of one dynamic stand an advance apart, their italic
     // ink overlapping as in LilyPond's ff: they are one mark.)
     let dyn_letter = |i: &Item| matches!(i, Item::Glyph { glyph, .. } if [Glyph::DynamicF, Glyph::DynamicP].iter().any(|g| g.codepoint() == *glyph));
-    let outer: Vec<([f32; 4], u64, bool)> = l
+    let outer: Vec<([f32; 4], u64, bool, corinzia_layout::shape::SkyPair)> = l
         .items
         .iter()
         .filter(|i| match i {
@@ -194,14 +194,17 @@ fn outer_marks_avoid_each_other() {
                 .any(|g| g.codepoint() == *glyph),
             _ => false,
         })
-        .map(|i| (i.bounds(font), i.id(), dyn_letter(i)))
+        .map(|i| (i.bounds(font), i.id(), dyn_letter(i), corinzia_layout::shape::item_pair(i, font)))
         .collect();
-    for (a, (ra, ia, da)) in outer.iter().enumerate() {
-        for (rb, ib, db) in &outer[a + 1..] {
+    for (a, (ra, ia, da, sa)) in outer.iter().enumerate() {
+        for (rb, ib, db, sb) in &outer[a + 1..] {
             if *da && *db && ia == ib {
                 continue;
             }
-            let overlap = ra[0] < rb[2] - 0.05 && rb[0] < ra[2] - 0.05 && ra[1] < rb[3] - 0.05 && rb[1] < ra[3] - 0.05;
+            // Boxes overlapping and ink touching (by the outlines'
+            // skylines: LilyPond tucks marks into each other's boxes).
+            let ink = sa.down.distance(&sb.up, 0.0) > 0.05 && sb.down.distance(&sa.up, 0.0) > 0.05;
+            let overlap = ink && ra[0] < rb[2] - 0.05 && rb[0] < ra[2] - 0.05 && ra[1] < rb[3] - 0.05 && rb[1] < ra[3] - 0.05;
             assert!(!overlap, "outer marks overlap: {ra:?} {rb:?}");
         }
     }

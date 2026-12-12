@@ -248,15 +248,46 @@ pub fn engraving_text_font() -> &'static str {
     CURRENT_TEXT.with(|c| c.get())
 }
 
+/// A measured text: its string, size (bits), bold, and family.
+type TextKey = (String, u32, bool, &'static str);
+
+/// A font's parsed tables, parsed once per thread (parsing a face reads
+/// all its tables: too slow to repeat for every measurement).
+pub fn parsed_face(data: &'static [u8]) -> Option<ttf_parser::Face<'static>> {
+    thread_local! {
+        static FACES: std::cell::RefCell<std::collections::HashMap<(usize, usize), Option<ttf_parser::Face<'static>>>> = Default::default();
+    }
+    let key = (data.as_ptr() as usize, data.len());
+    if let Some(f) = FACES.with(|c| c.borrow().get(&key).cloned()) {
+        return f;
+    }
+    let f = ttf_parser::Face::parse(data, 0).ok();
+    FACES.with(|c| c.borrow_mut().insert(key, f.clone()));
+    f
+}
+
 /// How far `text`'s ink reaches above and below its baseline (staff
 /// spaces), from its glyphs' outlines in the text family being engraved
 /// with, as LilyPond measures a text stencil (digits have no descent);
 /// estimated where the font can't be read.
 pub fn text_ink(text: &str, size: f32, bold: bool) -> (f32, f32) {
+    thread_local! {
+        static INK: std::cell::RefCell<std::collections::HashMap<TextKey, (f32, f32)>> = Default::default();
+    }
+    let key = (text.to_string(), size.to_bits(), bold, engraving_text_font());
+    if let Some(v) = INK.with(|c| c.borrow().get(&key).copied()) {
+        return v;
+    }
+    let v = text_ink_uncached(text, size, bold);
+    INK.with(|c| c.borrow_mut().insert(key, v));
+    v
+}
+
+fn text_ink_uncached(text: &str, size: f32, bold: bool) -> (f32, f32) {
     let estimate = (0.72 * size, 0.22 * size);
     let bold_face = if bold { TEXT_FONT_BOLD.get() } else { None };
     let data = text_family(engraving_text_font()).map(|fam| fam.face(false, bold).0).or(bold_face.or(TEXT_FONT.get()).map(|b| &b[..]));
-    let Some(face) = data.and_then(|d| ttf_parser::Face::parse(d, 0).ok()) else { return estimate };
+    let Some(face) = data.and_then(parsed_face) else { return estimate };
     let k = size / face.units_per_em() as f32;
     let (mut up, mut down, mut any) = (f32::MIN, f32::MIN, false);
     for c in text.chars() {
@@ -276,7 +307,7 @@ pub fn text_ink(text: &str, size: f32, bold: bool) -> (f32, f32) {
 pub fn text_glyph_boxes(text: &str, size: f32, italic: bool, bold: bool) -> Option<Vec<[f32; 4]>> {
     let bold_face = if bold { TEXT_FONT_BOLD.get() } else { None };
     let data = text_family(engraving_text_font()).map(|fam| fam.face(italic, bold).0).or(bold_face.or(TEXT_FONT.get()).map(|b| &b[..]))?;
-    let face = ttf_parser::Face::parse(data, 0).ok()?;
+    let face = parsed_face(data)?;
     let k = size / face.units_per_em() as f32;
     let mut x = 0.0;
     let mut out = Vec::new();
@@ -298,19 +329,50 @@ pub fn text_glyph_boxes(text: &str, size: f32, italic: bool, bold: bool) -> Opti
     Some(out)
 }
 
+/// One character's outline as straight segments (staff spaces, y down,
+/// its origin at 0), cut as LilyPond cuts a text stencil's glyphs for its
+/// skylines (`add_glyph_string_segments`), and its advance. None where
+/// the font can't be read.
+pub fn char_outline_segments(c: char, size: f32, italic: bool, bold: bool) -> Option<(Vec<crate::shape::Seg>, f64)> {
+    let bold_face = if bold { TEXT_FONT_BOLD.get() } else { None };
+    let data = text_family(engraving_text_font()).map(|fam| fam.face(italic, bold).0).or(bold_face.or(TEXT_FONT.get()).map(|b| &b[..]))?;
+    let face = parsed_face(data)?;
+    let k = size as f64 / face.units_per_em() as f64;
+    let g = face.glyph_index(c);
+    let mut f = crate::shape::Flatten::new(k);
+    if let Some(g) = g {
+        face.outline_glyph(g, &mut f);
+    }
+    let adv = g.and_then(|g| face.glyph_hor_advance(g)).unwrap_or(face.units_per_em() / 2) as f64 * k;
+    Some((f.segs, adv))
+}
+
 /// Advance of `text` (staff spaces) in the text family being engraved with
 /// (else the font set with `set_text_font`, else estimated).
 pub fn text_width(text: &str, size: f32, bold: bool) -> f32 {
+    thread_local! {
+        static WIDTH: std::cell::RefCell<std::collections::HashMap<TextKey, f32>> = Default::default();
+    }
+    let key = (text.to_string(), size.to_bits(), bold, engraving_text_font());
+    if let Some(v) = WIDTH.with(|c| c.borrow().get(&key).copied()) {
+        return v;
+    }
+    let v = text_width_uncached(text, size, bold);
+    WIDTH.with(|c| c.borrow_mut().insert(key, v));
+    v
+}
+
+fn text_width_uncached(text: &str, size: f32, bold: bool) -> f32 {
     if let Some(fam) = text_family(engraving_text_font()) {
         let (data, _, real_bold) = fam.face(false, bold);
-        if let Ok(face) = ttf_parser::Face::parse(data, 0) {
+        if let Some(face) = parsed_face(data) {
             let k = size / face.units_per_em() as f32;
             let w: f32 = text.chars().map(|c| face.glyph_index(c).and_then(|g| face.glyph_hor_advance(g)).unwrap_or(face.units_per_em() / 2) as f32 * k).sum();
             return if bold && !real_bold { w * 1.07 } else { w };
         }
     }
     let bold_face = if bold { TEXT_FONT_BOLD.get() } else { None };
-    if let Some(face) = bold_face.or(TEXT_FONT.get()).and_then(|b| ttf_parser::Face::parse(b, 0).ok()) {
+    if let Some(face) = bold_face.or(TEXT_FONT.get()).and_then(|b| parsed_face(&b[..])) {
         let k = size / face.units_per_em() as f32;
         let w: f32 = text
             .chars()

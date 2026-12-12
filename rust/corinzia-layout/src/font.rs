@@ -530,6 +530,18 @@ impl Font {
         font.by_codepoint.get(&(code & !FONT_FLAGS)).copied().unwrap_or_default()
     }
 
+    /// The glyph's outline as straight segments (staff spaces, y down,
+    /// origin at its reference point), cut as LilyPond cuts a glyph's
+    /// outline for its skylines (`crate::shape::Flatten`).
+    pub fn outline_segments(&self, g: Glyph) -> Option<Vec<crate::shape::Seg>> {
+        let data = if self.has(g) { self.music.data() } else { FONT_DATA };
+        let face = crate::display::parsed_face(data)?;
+        let gid = char::from_u32(g.codepoint()).and_then(|c| face.glyph_index(c))?;
+        let mut f = crate::shape::Flatten::new(1.0 / self.units_per_space as f64);
+        face.outline_glyph(gid, &mut f)?;
+        (!f.segs.is_empty()).then_some(f.segs)
+    }
+
     /// The glyph's outline as `n` horizontal bands (x0, x1, y0, y1), staff
     /// spaces, y up: in each, how far left and right the outline reaches,
     /// as LilyPond's skylines from a glyph's stencil. Cached per glyph.

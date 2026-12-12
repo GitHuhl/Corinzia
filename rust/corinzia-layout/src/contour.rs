@@ -229,6 +229,37 @@ impl Contour {
             .collect();
         Contour { up, b: build(bs) }
     }
+    /// The envelope of straight segments (x0, y0, x1, y1; y down)
+    /// relative to the line `y = origin` (`Skyline (segments, axis, sky)`):
+    /// vertical ones are left out.
+    pub fn from_segments(segs: &[[f64; 4]], origin: f64, up: bool) -> Self {
+        let bs = segs
+            .iter()
+            .filter(|s| s.iter().all(|v| v.is_finite()))
+            .filter_map(|s| {
+                let (l, r) = if s[0] <= s[2] { ((s[0], s[1]), (s[2], s[3])) } else { ((s[2], s[3]), (s[0], s[1])) };
+                let h = |y: f64| if up { origin - y } else { y - origin };
+                (l.0 < r.0).then(|| Building::new(l.0, h(l.1), h(r.1), r.0))
+            })
+            .collect();
+        Contour { up, b: build(bs) }
+    }
+    /// Scaled by `k` about x 0 and height 0.
+    pub fn scaled(&self, k: f64) -> Contour {
+        let b = self
+            .b
+            .iter()
+            .map(|b| Building { x0: b.x0 * k, x1: b.x1 * k, slope: b.slope, icpt: if b.icpt.is_finite() { b.icpt * k } else { b.icpt } })
+            .collect();
+        Contour { up: self.up, b }
+    }
+    /// The envelope of many outlines built at once from all their
+    /// buildings (one `internal_build_skyline`, not a merge per outline).
+    pub fn union(cs: &[&Contour]) -> Contour {
+        let up = cs.first().is_none_or(|c| c.up);
+        let bs: Vec<Building> = cs.iter().flat_map(|c| c.b.iter().filter(|b| b.icpt.is_finite() && b.x0 < b.x1).copied()).collect();
+        Contour { up, b: build(bs) }
+    }
     pub fn is_empty(&self) -> bool {
         self.b.len() == 1 && self.b[0].icpt == -INF
     }
@@ -287,7 +318,19 @@ impl Contour {
     /// between them sideways. -inf where they never meet.
     pub fn distance(&self, other: &Contour, horizon_padding: f64) -> f64 {
         debug_assert_ne!(self.up, other.up);
-        let this = if horizon_padding > 0.0 { self.padded(horizon_padding) } else { self.clone() };
+        // Padding either outline sideways gives the same distance (the
+        // padding's shape is symmetric): pad the one with fewer buildings.
+        if horizon_padding > 0.0 && other.b.len() < self.b.len() {
+            let padded = other.padded(horizon_padding);
+            return padded.distance(self, 0.0);
+        }
+        let owned;
+        let this: &Contour = if horizon_padding > 0.0 {
+            owned = self.padded(horizon_padding);
+            &owned
+        } else {
+            self
+        };
         let (mut i, mut j) = (0, 0);
         let mut dist = -INF;
         let mut start = -INF;

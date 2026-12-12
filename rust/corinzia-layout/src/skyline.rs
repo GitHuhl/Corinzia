@@ -11,17 +11,37 @@ pub struct Skyline {
     boxes: Vec<Rect>,
     /// The staff's own box: occupied, but not something to pad from.
     staves: Vec<Rect>,
+    /// Everything's skylines as LilyPond builds them (`crate::shape`),
+    /// merged when first asked for.
+    pending: std::cell::RefCell<Vec<crate::shape::SkyPair>>,
+    merged: std::cell::RefCell<Option<std::rc::Rc<crate::shape::SkyPair>>>,
 }
 
 impl Skyline {
     pub fn new(staff_top: f32) -> Self {
-        Skyline { staff_top, boxes: Vec::new(), staves: Vec::new() }
+        Skyline { staff_top, boxes: Vec::new(), staves: Vec::new(), pending: Default::default(), merged: Default::default() }
     }
     /// Records the staff itself (its lines' extent).
     pub fn add_staff(&mut self, r: Rect) {
         if r.iter().all(|v| v.is_finite()) {
             self.staves.push(r);
         }
+    }
+    /// Adds a thing's skylines.
+    pub fn add_pair(&self, p: crate::shape::SkyPair) {
+        if !p.is_empty() {
+            self.pending.borrow_mut().push(p);
+        }
+    }
+    /// Everything's skylines, merged (the staff's own lines included).
+    pub fn pair(&self) -> std::rc::Rc<crate::shape::SkyPair> {
+        let pending = std::mem::take(&mut *self.pending.borrow_mut());
+        let mut merged = self.merged.borrow_mut();
+        let m = merged.get_or_insert_with(Default::default);
+        if !pending.is_empty() {
+            std::rc::Rc::make_mut(m).merge(&crate::shape::SkyPair::merge_all(pending));
+        }
+        m.clone()
     }
     pub fn add(&mut self, r: Rect) {
         if r.iter().all(|v| v.is_finite()) {

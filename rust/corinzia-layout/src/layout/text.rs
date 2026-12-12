@@ -319,44 +319,39 @@ impl<'a> Engraver<'a> {
             // between the staff's skyline and its glyphs
             // (nonstaff-relatedstaff-spacing); each next verse at least
             // `minimum-distance` 2.8 lower and `padding` 0.2 clear of the
-            // one above (nonstaff-nonstaff-spacing). Skylines: a box per
-            // glyph, `skyline-horizontal-padding` 0.1.
+            // one above (nonstaff-nonstaff-spacing). Skylines from the
+            // glyphs' outlines, `skyline-horizontal-padding` 0.1.
             let st = self.opt.text.lyrics;
             let size = LYRIC_SIZE * st.scale;
-            let glyphs = |v: u8| -> Vec<crate::skyline::Rect> {
-                idx.iter()
+            // A verse's skylines with its baseline at y 0.
+            let line = |v: u8| -> crate::shape::SkyPair {
+                let pairs = idx
+                    .iter()
                     .filter_map(|&i| self.notes[i].lyrics.iter().find(|l| l.verse == v).map(|l| (i, l)))
-                    .flat_map(|(i, l)| {
+                    .map(|(i, l)| {
                         let w = text_width(&l.text, size, st.bold);
                         let left = self.lyric_left(&self.notes[i], l, w);
-                        match crate::display::text_glyph_boxes(&l.text, size, st.italic, st.bold) {
-                            Some(g) => g.iter().map(|b| [left + b[0], -b[3], left + b[1], -b[2]]).collect::<Vec<_>>(),
-                            None => {
-                                let (up, down) = crate::display::text_ink(&l.text, size, st.bold);
-                                vec![[left, -up, left + w, down]]
-                            }
-                        }
+                        let item = Item::Text { text: l.text.clone(), at: pt(left, 0.0), size, italic: st.italic, bold: st.bold, anchor: 0, id: 0, angle: 0.0 };
+                        crate::shape::item_pair(&item, self.font)
                     })
-                    .collect()
+                    .collect();
+                crate::shape::SkyPair::merge_all(pairs)
             };
+            let staff = self.sky[pi].pair();
             let mut ys: Vec<f32> = Vec::new();
-            let mut above: Vec<crate::skyline::Rect> = Vec::new();
+            let mut above: Option<crate::shape::SkyPair> = None;
             for v in 1..=verses {
-                let g = glyphs(v);
-                let y = match ys.last() {
-                    None => g.iter().map(|b| self.sky[pi].bottom_over(b[0] - 0.1, b[2] + 0.1) + 0.5 - b[1]).fold(self.top(pi) + 2.0 + 5.5, f32::max),
-                    Some(&prev) => {
-                        let mut y = prev + 2.8;
-                        for b in &g {
-                            for a in above.iter().filter(|a| a[0] < b[2] + 0.1 && b[0] < a[2] + 0.1) {
-                                y = y.max(prev + a[3] + 0.2 - b[1]);
-                            }
-                        }
-                        y
+                let mut g = line(v);
+                let y = match &above {
+                    None => (g.up.distance(&staff.down, 0.1) + 0.5).max((self.top(pi) + 2.0 + 5.5) as f64) as f32,
+                    Some(a) => {
+                        let prev = *ys.last().unwrap_or(&0.0) as f64;
+                        (g.up.distance(&a.down, 0.1) + 0.2).max(prev + 2.8) as f32
                     }
                 };
                 ys.push(y);
-                above = g;
+                g.translate(0.0, y as f64);
+                above = Some(g);
             }
             let mut boxes = Vec::new();
             for v in 1..=verses {
@@ -371,6 +366,7 @@ impl<'a> Engraver<'a> {
                     let right = left + w;
                     let item = Item::Text { text: l.text.clone(), at: pt(left + w / 2.0, y), size: LYRIC_SIZE * st.scale, italic: st.italic, bold: st.bold, anchor: 1, id: ids::lyric(n.id, l.verse), angle: 0.0 };
                     boxes.push(item.bounds(self.font));
+                    self.sky[pi].add_pair(crate::shape::item_pair(&item, self.font));
                     self.out.items.push(item);
                     let next = syl.get(k + 1).filter(|(j, _)| self.notes[*j].voice == n.voice);
                     let next_left = next.map(|(j, nl)| self.lyric_left(&self.notes[*j], nl, text_width(&nl.text, LYRIC_SIZE * self.opt.text.lyrics.scale, self.opt.text.lyrics.bold)));
