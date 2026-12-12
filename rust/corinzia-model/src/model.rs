@@ -1054,6 +1054,23 @@ impl AudioClip {
         }
     }
 
+    /// Trimmed to play from `offset` for `length` (seconds as played): the
+    /// edges' anchors move to the new edges, holding the sound there as it
+    /// plays now, and markers trimmed off go; nothing inside moves.
+    pub fn trim_to(&mut self, offset: f64, length: f64) {
+        if !self.warp.is_empty() {
+            let (start, end) = (WarpMarker { file: self.file_at(offset), played: offset }, WarpMarker { file: self.file_at(offset + length), played: offset + length });
+            // Old anchors left inside stay, as inner markers: they hold the
+            // sound there.
+            self.warp.retain(|m| m.played > offset + 0.01 && m.played < offset + length - 0.01);
+            if offset > 0.01 {
+                self.warp.insert(0, start);
+            }
+            self.warp.push(end);
+        }
+        (self.offset, self.length) = (offset, length);
+    }
+
     /// Whether marker `i` is an anchor at the clip's start or end.
     pub fn is_edge_marker(&self, i: usize) -> bool {
         const GAP: f64 = 0.01;
@@ -1715,5 +1732,23 @@ mod warp_tests {
         assert_eq!((c.warp[0], c.warp[2]), (before[0], before[2]));
         // No marker on or past an edge.
         assert_eq!(c.add_marker(8.0), None);
+    }
+
+    #[test]
+    fn trimming_moves_the_anchors_to_the_new_edges() {
+        let mut c = AudioClip::new(1, "a", "a.wav", 1, 0.0);
+        (c.offset, c.length) = (1.0, 6.0);
+        let i = c.add_marker(4.0).unwrap();
+        c.move_marker(i, 5.0);
+        let sound: Vec<f64> = [2.0, 3.0, 4.5, 5.5, 6.5].iter().map(|&t| c.file_at(t)).collect();
+        for (offset, length) in [(2.0, 4.0), (0.5, 7.0), (0.0, 8.0)] {
+            let mut t = c.clone();
+            t.trim_to(offset, length);
+            assert!(t.is_edge_marker(t.warp.len() - 1) && (offset <= 0.01 || t.is_edge_marker(0)), "{:?}", t.warp);
+            assert_eq!(t.warp.iter().filter(|m| (m.played - 5.0).abs() < 1e-9).count(), 1, "the inner marker stays");
+            for (&p, &f) in [2.0, 3.0, 4.5, 5.5, 6.5].iter().zip(&sound) {
+                assert!((t.file_at(p) - f).abs() < 1e-9, "nothing inside moves: {offset} {length} {:?}", t.warp);
+            }
+        }
     }
 }

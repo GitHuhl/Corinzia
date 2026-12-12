@@ -764,12 +764,17 @@ impl App {
                 // The start moves; the sound stays where it was.
                 let at = s.clamp((o.at - o.offset).max(0.0), o.at + o.length - SHORTEST);
                 let d = at - o.at;
-                (c.at, c.offset, c.length) = (at, o.offset + d, o.length - d);
+                c.warp = o.warp.clone();
+                (c.offset, c.length) = (o.offset, o.length);
+                c.at = at;
+                c.trim_to(o.offset + d, o.length - d);
                 c.fade_in = o.fade_in.min(c.length);
                 c.fade_out = o.fade_out.min(c.length - c.fade_in);
             }
             ClipEdit::TrimEnd => {
-                c.length = (s - o.at).clamp(SHORTEST, (file - o.offset).max(SHORTEST));
+                c.warp = o.warp.clone();
+                c.length = o.length;
+                c.trim_to(o.offset, (s - o.at).clamp(SHORTEST, (file - o.offset).max(SHORTEST)));
                 c.fade_out = o.fade_out.min(c.length);
                 c.fade_in = o.fade_in.min(c.length - c.fade_out);
             }
