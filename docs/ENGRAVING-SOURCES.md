@@ -19,6 +19,7 @@ default): only the rules are LilyPond's, never its font's shapes or sizes.
   conditions in it are still measured or simplified (listed).
 - **Measured**: values fitted to LilyPond's output, not taken from its code.
   These are the next to port.
+- **Not ported**: LilyPond has a rule for it; we have nothing like it yet.
 - **Our own**: no LilyPond counterpart (or a deliberately different design,
   for speed or because LilyPond has no such feature).
 
@@ -64,7 +65,7 @@ collision tests run in Bravura, as scores are engraved.
 | Beam quanting (quants, demerits, damping, collisions) | Ported | `beam-quanting.cc`, `stem.cc` `calc_stem_info` | |
 | Default beam grouping | Partly ported | `scm/time-signature-settings.scm` (beatStructure, beamExceptions) | LilyPond's defaults are written out as rules, not read from its tables |
 | Grace and cue sizes (0.707, 0.75) | Ported | font-size −3 and −2 (`define-grobs.scm`) | Sizes are relative to the chosen font |
-| Ledger lines (`LEDGER_GAP`) | Measured | `ledger-line-spanner.cc` | |
+| Ledger lines: per column and staff side, a quarter of the head's width past it each side (`length-fraction` 0.25); cut at the midpoint between neighbouring columns' heads, less half the `gap` (0.1) each when both reach past the first space beyond the staff; one height's lines merged | Ported | `ledger-line-spanner.cc` `print`; LedgerLineSpanner in `define-grobs.scm` | Shortening beside accidentals (`ledger_shortening_range`) is not ported; grace notes' ledgers are drawn on their own, not in their main note's spanner |
 | Tablature | Our own | | |
 
 ## Curves (`slur.rs`, `layout/ties.rs`, `layout/spanners.rs`)
@@ -73,15 +74,26 @@ collision tests run in Bravura, as scores are engraved.
 |---|---|---|---|
 | Slur scoring (ends, slope, encompass, edges) and shape | Ported | `slur-scoring.cc`, `slur-configuration.cc`, `bezier-bow.cc`, `scm/layout-slur.scm` | |
 | Tie formatting, directions and shape | Ported | `tie-formatting-problem.cc`, `tie-configuration.cc`, `tie.cc` | |
+| Grace-note slurs: an acciaccatura or appoggiatura slurred to its main note | Ported | `ly/grace-init.ly` (`\acciaccatura`, `\appoggiatura` add a slur), scored as any slur | PR 107 |
 
 ## Marks around the staff
 
+None of these marks is yet placed by LilyPond's general rule for objects
+outside the staff (`axis-group-interface.cc` `avoid_outside_staff_collisions`:
+each grob in `outside-staff-priority` order, moved out past the skyline of
+those before it by `outside-staff-padding` 0.46, with
+`outside-staff-horizontal-padding`). Each kind of mark is placed by its own
+code, in a fixed order, against our box skylines, with its own paddings:
+those are listed below as measured where they are not LilyPond's. Slurs and
+ties do not join the skylines as LilyPond's do.
+
 | Part | Status | LilyPond source | Notes |
 |---|---|---|---|
-| Scripts (articulations, ornaments, fermatas): order and side position | Ported | `scm/script.scm`, `side-position-interface.cc` | |
+| Scripts (articulations, ornaments, fermatas): order and side position near the note | Partly ported | `scm/script.scm`, `side-position-interface.cc` | `script-priority` and `padding` are LilyPond's; scripts outside the staff (fermatas, trills) are not stacked by `outside-staff-priority` |
 | Tuplet brackets and numbers | Ported | `tuplet-bracket.cc` | |
 | Dynamics and hairpins (side position, hairpin ends at barlines) | Partly ported | `hairpin.cc`, `side-position-interface.cc` | Paddings `DYN_PAD`, `DYN_BAR_PAD`, `PIN_PAD` are measured |
-| Skylines that stack marks | Our own | LilyPond also uses skylines (`skyline.cc`) | Our own simpler box skylines, for speed |
+| Skylines that stack marks | Our own | LilyPond also uses skylines (`skyline.cc`) | Our own simpler box skylines, for speed; boxes per item, not glyph outlines |
+| Stacking order and padding outside the staff (`outside-staff-priority`, `outside-staff-padding`, `outside-staff-horizontal-padding`) | Not ported | `axis-group-interface.cc` `avoid_outside_staff_collisions`, `add_grobs_of_one_priority`; priorities in `define-grobs.scm` | Next to port |
 | Breath marks and caesuras | Measured | `breathing-sign.cc`, BreathingSign `space-alist` | |
 | Segno and coda at barlines | Measured | `scm/define-grobs.scm` SegnoMark, CodaMark | The font's own glyphs, centred on the barline |
 | Glissando ends (0.5 from the head or its dots, to the next head or its accidental) | Ported, checked | Glissando `bound-details` in `define-grobs.scm` | The "gliss." words are our own |

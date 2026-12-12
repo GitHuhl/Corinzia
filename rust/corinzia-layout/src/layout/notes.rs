@@ -152,53 +152,115 @@ pub(super) fn place_accidentals(note: &mut Note) {
     }
 }
 
-/// A ledger line wanted by a note: its staff, staff position and y, the
-/// head it is for (left and right) and how far it would reach.
+/// A note head that may want ledger lines: its staff, its column
+/// (measure and moment), its staff position, its horizontal extent and the
+/// extent its ledger lines would have alone.
 struct Ledger {
     part: usize,
+    col: (usize, Frac),
     pos: i32,
-    y: f32,
     head: (f32, f32),
     ext: (f32, f32),
     id: u64,
 }
 
-/// The least room between ledger lines of neighbouring notes.
-const LEDGER_GAP: f32 = 0.3;
+/// LedgerLineSpanner `gap` (its default in `ledger-line-spanner.cc`).
+const LEDGER_GAP: f32 = 0.1;
+/// LedgerLineSpanner `length-fraction` (`define-grobs.scm`): a ledger line
+/// reaches past its head by this fraction of the head's width on each side.
+pub(super) const LEDGER_LENGTH_FRACTION: f32 = 0.25;
+
+/// One column's heads on one side of a staff (LilyPond's `Ledger_request`).
+#[derive(Default)]
+struct LedgerRequest {
+    max_ledger: Option<(f32, f32)>,
+    max_head: Option<(f32, f32)>,
+    max_pos: i32,
+    heads: Vec<usize>,
+}
+
+fn unite(a: Option<(f32, f32)>, b: (f32, f32)) -> Option<(f32, f32)> {
+    Some(a.map_or(b, |a| (a.0.min(b.0), a.1.max(b.1))))
+}
 
 impl<'a> Engraver<'a> {
-    /// Ledger lines, each note's its own: where a neighbour's at the same
-    /// height would come too close, both are shortened (as LilyPond's
-    /// ledger-line spanner does), never shorter than their heads, so they
-    /// read as short lines for each note, not a staff above the staff.
-    fn push_ledgers(&mut self, mut ls: Vec<Ledger>) {
-        // A chord's heads ask for the same line: one line for the note.
-        ls.sort_by(|a, b| (a.part, a.pos, a.id).cmp(&(b.part, b.pos, b.id)).then(a.ext.0.total_cmp(&b.ext.0)));
-        let mut merged: Vec<Ledger> = Vec::with_capacity(ls.len());
-        for l in ls {
-            match merged.last_mut() {
-                Some(m) if (m.part, m.pos, m.id) == (l.part, l.pos, l.id) => {
-                    m.head = (m.head.0.min(l.head.0), m.head.1.max(l.head.1));
-                    m.ext = (m.ext.0.min(l.ext.0), m.ext.1.max(l.ext.1));
-                }
-                _ => merged.push(l),
+    /// Ledger lines, ported from LilyPond's `Ledger_line_spanner::print`:
+    /// heads outside the staff are gathered per column and side; between
+    /// neighbouring columns the ledgers are cut at the midpoint of the
+    /// heads (less half the `gap` each when both go past the first space
+    /// beyond the staff); lines at one height in a column are merged.
+    fn push_ledgers(&mut self, ls: Vec<Ledger>) {
+        // Requests per staff and side, in column order.
+        let mut reqs: Vec<((usize, i32, (usize, Frac)), LedgerRequest)> = Vec::new();
+        let mut order: Vec<usize> = (0..ls.len()).collect();
+        let dir = |p: i32| if p >= 0 { 1 } else { -1 };
+        order.sort_by(|&i, &j| (ls[i].part, dir(ls[i].pos), ls[i].col).cmp(&(ls[j].part, dir(ls[j].pos), ls[j].col)));
+        for i in order {
+            let l = &ls[i];
+            let key = (l.part, dir(l.pos), l.col);
+            if reqs.last().map_or(true, |r| r.0 != key) {
+                reqs.push((key, LedgerRequest::default()));
             }
+            let r = &mut reqs.last_mut().unwrap().1;
+            r.max_ledger = unite(r.max_ledger, l.ext);
+            r.max_head = unite(r.max_head, l.head);
+            r.max_pos = if key.1 * l.pos > key.1 * r.max_pos { l.pos } else { r.max_pos };
+            r.heads.push(i);
         }
-        merged.sort_by(|a, b| (a.part, a.pos).cmp(&(b.part, b.pos)).then(a.head.0.total_cmp(&b.head.0)));
-        for k in 1..merged.len() {
-            let (a, b) = (&merged[k - 1], &merged[k]);
-            if (a.part, a.pos) != (b.part, b.pos) || b.head.0 <= a.head.1 || a.ext.1 + LEDGER_GAP <= b.ext.0 {
+        let outside = |p: i32| p.abs() > 4;
+        for k in 1..reqs.len() {
+            let (lo, hi) = reqs.split_at_mut(k);
+            let (ka, a) = (&lo[k - 1].0, &mut lo[k - 1].1);
+            let (kb, b) = (&hi[0].0, &mut hi[0].1);
+            // Neighbouring columns on one staff side, on one line.
+            if (ka.0, ka.1) != (kb.0, kb.1) || !outside(a.max_pos) || !outside(b.max_pos) {
                 continue;
             }
-            let mid = (a.head.1 + b.head.0) / 2.0;
-            let right = (mid - LEDGER_GAP / 2.0).clamp(a.head.1, a.ext.1);
-            let left = (mid + LEDGER_GAP / 2.0).clamp(b.ext.0, b.head.0);
-            merged[k - 1].ext.1 = right;
-            merged[k].ext.0 = left;
+            let (ah, bh) = (a.max_head.unwrap(), b.max_head.unwrap());
+            if bh.0 <= ah.0 {
+                continue;
+            }
+            let center = (ah.1 + bh.0) / 2.0;
+            let both = outside(a.max_pos - a.max_pos.signum()) && outside(b.max_pos - b.max_pos.signum());
+            let half = if both { LEDGER_GAP / 2.0 } else { 0.0 };
+            if let Some(m) = a.max_ledger.as_mut() {
+                m.1 = m.1.min(center - half);
+            }
+            if let Some(m) = b.max_ledger.as_mut() {
+                m.0 = m.0.max(center + half);
+            }
         }
         let t = self.font.defaults.leger_line_thickness;
-        for l in merged {
-            self.push(Item::line(l.ext.0, l.y, l.ext.1, l.y, t, l.id));
+        for (key, r) in &reqs {
+            // Each height's lines in this request, merged where they overlap.
+            let mut lines: Vec<(i32, f32, f32, u64)> = Vec::new();
+            for &i in &r.heads {
+                let l = &ls[i];
+                let mut ext = l.ext;
+                if let Some(m) = r.max_ledger {
+                    ext = (ext.0.max(m.0), ext.1.min(m.1));
+                }
+                if ext.0 > ext.1 {
+                    continue;
+                }
+                let mut lp = 6 * key.1;
+                while key.1 * lp <= key.1 * l.pos {
+                    lines.push((lp, ext.0, ext.1, l.id));
+                    lp += 2 * key.1;
+                }
+            }
+            lines.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            let mut merged: Vec<(i32, f32, f32, u64)> = Vec::with_capacity(lines.len());
+            for l in lines {
+                match merged.last_mut() {
+                    Some(m) if m.0 == l.0 && l.1 <= m.2 => m.2 = m.2.max(l.2),
+                    _ => merged.push(l),
+                }
+            }
+            for (lp, x0, x1, id) in merged {
+                let y = self.y(key.0, lp);
+                self.push(Item::line(x0, y, x1, y, t, id));
+            }
         }
     }
 
@@ -341,21 +403,14 @@ impl<'a> Engraver<'a> {
             for h in &n.heads {
                 let x = n.x + h.shift * s;
                 let y = self.y(n.part, h.pos);
-                // Ledger lines out to the head (as wide as this font's head:
-                // a whole note's is wider than a black one's).
-                let ext = d.leger_line_extension * s;
+                // Ledger lines a quarter of the head's width past it on
+                // each side (`length-fraction`); drawn once all are
+                // known: see `push_ledgers`.
                 let hb = self.font.bbox(shaped_head(hg, h.shape));
                 let (hl, hr) = (x + hb.sw.0 * s, x + hb.ne.0 * s);
-                // (Drawn once all are known: see `push_ledgers`.)
-                let mut lp = 6;
-                while lp <= h.pos {
-                    ledgers.push(Ledger { part: n.part, pos: lp, y: self.y(n.part, lp), head: (hl, hr), ext: (hl - ext, hr + ext), id: n.id });
-                    lp += 2;
-                }
-                let mut lp = -6;
-                while lp >= h.pos {
-                    ledgers.push(Ledger { part: n.part, pos: lp, y: self.y(n.part, lp), head: (hl, hr), ext: (hl - ext, hr + ext), id: n.id });
-                    lp -= 2;
+                if h.pos.abs() > 4 {
+                    let ext = LEDGER_LENGTH_FRACTION * (hr - hl);
+                    ledgers.push(Ledger { part: n.part, col: (n.measure, n.start), pos: h.pos, head: (hl, hr), ext: (hl - ext, hr + ext), id: n.id });
                 }
                 self.push(Item::glyph_scaled(shaped_head(hg, h.shape), x, y, s, h.id));
                 if let Some(a) = h.accidental {
@@ -424,7 +479,7 @@ impl<'a> Engraver<'a> {
                 let hx = n.x + dx;
                 for h in &g.heads {
                     let y = self.y(n.part, h.pos);
-                    let ext = d.leger_line_extension * s;
+                    let ext = LEDGER_LENGTH_FRACTION * head_w;
                     let mut lp = 6;
                     while lp <= h.pos {
                         let ly = self.y(n.part, lp);
