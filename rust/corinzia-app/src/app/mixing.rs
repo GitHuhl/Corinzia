@@ -652,8 +652,8 @@ impl App {
         };
         let sr = data.sample_rate;
         // The part of the file it plays, as recorded.
-        let played = arrange::clip_length(&c, Some(&data));
-        let (f0, f1) = (c.file_at(c.offset).max(0.0), c.file_at(c.offset + played).min(data.seconds()));
+        let length = arrange::clip_length(&c, Some(&data));
+        let (f0, f1) = (c.file_at(c.offset).max(0.0), c.file_at(c.offset + length).min(data.seconds()));
         let (a, b) = ((f0 * sr) as usize, (f1 * sr) as usize);
         let part: Vec<&[f32]> = data.channels().into_iter().map(|ch| &ch[a.min(ch.len())..b.min(ch.len())]).collect();
         let sec = self.movement_section().cloned();
@@ -689,10 +689,25 @@ impl App {
             if warp.last().is_some_and(|w| played <= w.played + 0.01 || file <= w.file) || !(1.0 / corinzia_model::MAX_STRETCH..=corinzia_model::MAX_STRETCH).contains(&stretch) {
                 continue;
             }
+            if played >= c.offset + length - 0.01 || file >= f1 - 0.01 {
+                break;
+            }
             warp.push(corinzia_model::WarpMarker { file, played });
         }
+        // The clip's end stays where it is, with the same sound.
+        let end = corinzia_model::WarpMarker { file: f1, played: c.offset + length };
+        if let Some(last) = warp.last().copied() {
+            let stretch = (end.played - last.played) / (end.file - last.file);
+            if !(1.0 / corinzia_model::MAX_STRETCH..=corinzia_model::MAX_STRETCH).contains(&stretch) {
+                warp.pop();
+            }
+        }
+        warp.push(end);
         let n = warp.len();
-        self.editor.edit_clip(track, clip, "Stretch to the beat", false, move |c| c.warp = warp);
+        self.editor.edit_clip(track, clip, "Stretch to the beat", false, move |c| {
+            c.length = length;
+            c.warp = warp;
+        });
         let bpm = 60.0 / ((beats[beats.len() - 1] - beats[0]) / (beats.len() - 1) as f64) * (unit / step);
         self.editor.status = format!("\"{}\" stretched onto the score's beat: {n} markers (it was about {bpm:.0} a minute)", c.name);
     }
@@ -802,14 +817,19 @@ impl App {
         arrange::ArrangeEvent::MarkerAdd { track, clip, q } => {
             self.mix.selected_clip = Some((track, clip));
             let s = arrange::seconds_of(self.movement_section(), q);
+            let data = self.editor.clip(track, clip).and_then(|c| self.playback.pool.media.loaded(&c.file));
             self.editor.edit_clip(track, clip, "Stretch marker", false, |c| {
+                // Its end made explicit, so it is pinned as an anchor.
+                c.length = arrange::clip_length(c, data.as_deref());
                 c.add_marker(s - c.at + c.offset);
             });
         }
         arrange::ArrangeEvent::MarkerDelete { track, clip, index } => {
             self.mix.selected_clip = Some((track, clip));
             self.editor.edit_clip(track, clip, "Remove stretch marker", false, |c| {
-                if index < c.warp.len() {
+                // The edges' anchors stay while inner markers lean on them.
+                let inner = (0..c.warp.len()).filter(|&i| !c.is_edge_marker(i)).count();
+                if index < c.warp.len() && (!c.is_edge_marker(index) || inner == 0) {
                     c.warp.remove(index);
                 }
             });

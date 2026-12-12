@@ -1018,16 +1018,18 @@ impl AudioClip {
     }
 
     /// A marker pinning the file at `played` (seconds into the stretched
-    /// sound) there; the clip's start is pinned too when this is its first
-    /// marker, so the sound before stays put. The new marker's index.
+    /// sound) there. The clip's start and end (when its length is set) are
+    /// pinned first, as anchors, so moving a marker inside never moves the
+    /// sound at either edge (see [`AudioClip::pin_edges`]). The new
+    /// marker's index; none on or past an edge.
     pub fn add_marker(&mut self, played: f64) -> Option<usize> {
         const GAP: f64 = 0.01;
-        if self.warp.is_empty() && self.offset > GAP {
-            let start = self.offset;
-            self.warp.push(WarpMarker { file: self.file_at(start), played: start });
-        }
+        self.pin_edges();
         let m = WarpMarker { file: self.file_at(played), played };
         if m.played <= GAP || self.warp.iter().any(|w| (w.played - played).abs() < GAP) {
+            return None;
+        }
+        if played <= self.offset || (self.length > 0.0 && played >= self.offset + self.length) {
             return None;
         }
         let i = self.warp.partition_point(|w| w.played < played);
@@ -1035,12 +1037,39 @@ impl AudioClip {
         Some(i)
     }
 
+    /// Stretch anchors at the clip's start (when trimmed) and end (when its
+    /// length is set), holding the sound there as it plays now.
+    pub fn pin_edges(&mut self) {
+        const GAP: f64 = 0.01;
+        let pin = |c: &mut AudioClip, played: f64| {
+            if played > GAP && !c.warp.iter().any(|w| (w.played - played).abs() < GAP) {
+                let m = WarpMarker { file: c.file_at(played), played };
+                let i = c.warp.partition_point(|w| w.played < played);
+                c.warp.insert(i, m);
+            }
+        };
+        pin(self, self.offset);
+        if self.length > 0.0 {
+            pin(self, self.offset + self.length);
+        }
+    }
+
+    /// Whether marker `i` is an anchor at the clip's start or end.
+    pub fn is_edge_marker(&self, i: usize) -> bool {
+        const GAP: f64 = 0.01;
+        self.warp.get(i).is_some_and(|m| (m.played - self.offset).abs() < GAP || (self.length > 0.0 && (m.played - self.offset - self.length).abs() < GAP))
+    }
+
     /// Marker `i` moved to `played`: kept between its neighbours, and the
     /// sound on either side stretched or squeezed at most [`MAX_STRETCH`]
     /// times (past the last marker the clip plays at the last stretch, so
-    /// a marker dragged far off would otherwise make it hours long).
+    /// a marker dragged far off would otherwise make it hours long). The
+    /// anchors at the clip's start and end never move.
     pub fn move_marker(&mut self, i: usize, played: f64) {
         const GAP: f64 = 0.01;
+        if self.is_edge_marker(i) {
+            return;
+        }
         let Some(&m) = self.warp.get(i) else { return };
         let prev = if i == 0 { WarpMarker { file: 0.0, played: 0.0 } } else { self.warp[i - 1] };
         let df = m.file - prev.file;
@@ -1664,5 +1693,27 @@ mod warp_tests {
         assert_eq!(c.warp.len(), 2);
         c.move_marker(1, 5.0);
         assert!((c.file_at(2.0) - 2.0).abs() < 1e-9, "the clip still starts at the same sound");
+    }
+
+    #[test]
+    fn a_clips_start_and_end_are_anchors_inner_markers_never_move() {
+        let mut c = AudioClip::new(1, "a", "a.wav", 1, 0.0);
+        (c.offset, c.length) = (1.0, 6.0);
+        let i = c.add_marker(4.0).unwrap();
+        assert_eq!(c.warp.len(), 3, "start, the marker, end: {:?}", c.warp);
+        assert!(c.is_edge_marker(0) && c.is_edge_marker(2) && !c.is_edge_marker(i));
+        let before = c.warp.clone();
+        c.move_marker(i, 6.5);
+        assert!((c.warp[i].played - 6.5).abs() < 1e-9);
+        assert_eq!((c.warp[0], c.warp[2]), (before[0], before[2]), "the edges hold their sound");
+        assert!((c.file_at(7.0) - 7.0).abs() < 1e-9 && (c.file_at(1.0) - 1.0).abs() < 1e-9);
+        // Never dragged past an edge, and the edges themselves stay put.
+        c.move_marker(i, 50.0);
+        assert!(c.warp[i].played < 7.0);
+        c.move_marker(0, 0.2);
+        c.move_marker(2, 9.0);
+        assert_eq!((c.warp[0], c.warp[2]), (before[0], before[2]));
+        // No marker on or past an edge.
+        assert_eq!(c.add_marker(8.0), None);
     }
 }
