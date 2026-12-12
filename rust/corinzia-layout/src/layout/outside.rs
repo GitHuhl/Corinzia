@@ -13,6 +13,7 @@
 
 use super::*;
 use crate::skyline::Rect;
+use crate::display::Point;
 
 /// `Axis_group_interface::default_outside_staff_padding_`.
 pub(super) const OUTSIDE_STAFF_PADDING: f32 = 0.46;
@@ -89,10 +90,11 @@ fn nearest_free(mut f: Vec<(f32, f32)>, up: bool) -> f32 {
     }
 }
 
-/// An item's outline as boxes: a sloped line (a hairpin's) as a run of
-/// short boxes along it, as LilyPond's skylines follow it; anything else
-/// its bounding box.
-fn outline(i: &Item, font: &crate::font::Font) -> Vec<Rect> {
+/// An item's outline as boxes, as LilyPond's skylines follow a stencil's
+/// shape rather than its box: a sloped line (a hairpin's), a beam and a
+/// slur or tie as runs of short slices along them, text a box per glyph;
+/// anything else its bounding box.
+pub(super) fn outline(i: &Item, font: &crate::font::Font) -> Vec<Rect> {
     match i {
         Item::Line { from, to, width, .. } if (from.x - to.x).abs() > 1.0 && (from.y - to.y).abs() > 0.05 => {
             let n = (((to.x - from.x).abs() / 1.0).ceil() as usize).clamp(2, 64);
@@ -105,6 +107,81 @@ fn outline(i: &Item, font: &crate::font::Font) -> Vec<Rect> {
                     [x0.min(x1), y0.min(y1) - h, x0.max(x1), y0.max(y1) + h]
                 })
                 .collect()
+        }
+        // A glyph: its outline in bands, as LilyPond's skyline of a glyph
+        // stencil follows its shape.
+        Item::Glyph { glyph, at, scale, .. } if glyph & crate::byz_font::BYZ == 0 => match crate::font::Glyph::of_code(*glyph) {
+            Some(g) => {
+                let bands = font.outline_bands(g, 6);
+                if bands.is_empty() {
+                    return vec![i.bounds(font)];
+                }
+                bands.iter().map(|b| [at.x + b.0 * scale, at.y - b.3 * scale, at.x + b.1 * scale, at.y - b.2 * scale]).collect()
+            }
+            None => vec![i.bounds(font)],
+        },
+        // A beam: slices about a space wide, each the quad's height there.
+        Item::Quad { p, .. } => {
+            let (x0, x1) = p.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |a, q| (a.0.min(q.x), a.1.max(q.x)));
+            if x1 - x0 <= 1.0 {
+                return vec![i.bounds(font)];
+            }
+            let n = ((x1 - x0).ceil() as usize).clamp(2, 64);
+            // The quad's y range over x in [a, b]: its edges cut there, and its corners within.
+            let span_at = |a: f32, b: f32| {
+                let mut lo = f32::INFINITY;
+                let mut hi = f32::NEG_INFINITY;
+                for k in 0..4 {
+                    let (u, v) = (p[k], p[(k + 1) % 4]);
+                    for x in [a, b] {
+                        if (u.x - x) * (v.x - x) <= 0.0 && (u.x - v.x).abs() > 1e-6 {
+                            let y = u.y + (v.y - u.y) * (x - u.x) / (v.x - u.x);
+                            lo = lo.min(y);
+                            hi = hi.max(y);
+                        }
+                    }
+                    if u.x >= a && u.x <= b {
+                        lo = lo.min(u.y);
+                        hi = hi.max(u.y);
+                    }
+                }
+                (lo, hi)
+            };
+            (0..n)
+                .filter_map(|k| {
+                    let (a, b) = (x0 + (x1 - x0) * k as f32 / n as f32, x0 + (x1 - x0) * (k + 1) as f32 / n as f32);
+                    let (lo, hi) = span_at(a, b);
+                    lo.is_finite().then_some([a, lo, b, hi])
+                })
+                .collect()
+        }
+        // A slur or tie: both curves sampled, a slice between samples.
+        Item::Crescent { from, c1, c2, to, d1, d2, .. } if (to.x - from.x).abs() > 1.0 => {
+            let bez = |p0: Point, p1: Point, p2: Point, p3: Point, t: f32| {
+                let u = 1.0 - t;
+                pt(u * u * u * p0.x + 3.0 * u * u * t * p1.x + 3.0 * u * t * t * p2.x + t * t * t * p3.x, u * u * u * p0.y + 3.0 * u * u * t * p1.y + 3.0 * u * t * t * p2.y + t * t * t * p3.y)
+            };
+            let n = (((to.x - from.x).abs()).ceil() as usize).clamp(4, 64);
+            let pts: Vec<(Point, Point)> = (0..=n).map(|k| {
+                let t = k as f32 / n as f32;
+                (bez(*from, *c1, *c2, *to, t), bez(*from, *d1, *d2, *to, t))
+            }).collect();
+            pts.windows(2)
+                .map(|w| {
+                    let q = [w[0].0, w[0].1, w[1].0, w[1].1];
+                    q.iter().fold([f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY], |r, p| [r[0].min(p.x), r[1].min(p.y), r[2].max(p.x), r[3].max(p.y)])
+                })
+                .collect()
+        }
+        // Text: a box per glyph, as LilyPond's skyline of a text stencil
+        // follows its glyphs' outlines
+        // (`grob::always-vertical-skylines-from-stencil`).
+        Item::Text { text, at, size, bold, anchor, angle, .. } if *angle == 0.0 => {
+            let x0 = at.x - crate::display::text_width(text, *size, *bold) * (*anchor as f32) / 2.0;
+            match crate::display::text_glyph_boxes(text, *size, *bold) {
+                Some(g) if !g.is_empty() => g.iter().map(|b| [x0 + b[0], at.y - b[3], x0 + b[1], at.y - b[2]]).collect(),
+                _ => vec![i.bounds(font)],
+            }
         }
         _ => vec![i.bounds(font)],
     }

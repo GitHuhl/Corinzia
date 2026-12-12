@@ -316,7 +316,9 @@ fn lyrics_and_chord_symbols() {
         assert!((y_of(syl) - v1).abs() < 1e-4, "{syl} on the verse-1 baseline");
     }
     assert!(v1 > 4.0 + 2.0, "below the staff: {v1}");
-    assert!((y_of("Ah") - v1 - 1.2 * 11.0 / 5.0 * 1.122_462_1).abs() < 1e-3 && (y_of("men") - y_of("Ah")).abs() < 1e-4);
+    // Verse 2 a line of its own: LilyPond's nonstaff-nonstaff-spacing
+    // minimum-distance 2.8 between the baselines (more only to keep 0.2 clear).
+    assert!(y_of("Ah") - v1 >= 2.8 - 1e-3 && y_of("Ah") - v1 < 3.6 && (y_of("men") - y_of("Ah")).abs() < 1e-4, "verse 2 at {}", y_of("Ah") - v1);
     // Hyphens inside words; one hangs after "De" at the end of the line.
     // (LilyPond's dashes: lines carrying the syllable's id.)
     let hyphens = l.items.iter().filter(|i| matches!(i, Item::Line { id, .. } if corinzia_score::score::ids::as_lyric(*id).is_some())).count();

@@ -62,7 +62,8 @@ The output folder gets `report.txt`, `objects.txt`, `ours.png`,
 3. **Objects.** LilyPond engraves the score again, broken into the same
    systems as ours, and every object is paired with ours. You get the mean
    differences per class, the pairs that are more than half a space apart,
-   and the objects that only one side draws. `objects.txt` has every pair.
+   and the objects that only one side draws. `objects.txt` has every pair, each with both sides' top and bottom
+   from the staff's centre (up positive), to tell which side is nearer the staff.
 
 The traces carry the raw data that the report is built from: columns,
 springs, rods, line forces, breakings, and the grace springs (`GRACE`

@@ -409,7 +409,12 @@ fn debug(name: &str, s: &Score, spec: &PageSpec, out: &Path, all: bool, names: b
         Some(c) => {
             let _ = writeln!(r, "{}", c.summary(name));
             let _ = writeln!(r, "{}", c.report.lines().skip_while(|l| !l.starts_with("By class")).collect::<Vec<_>>().join("\n"));
-            let _ = std::fs::write(out.join("objects.txt"), &c.report);
+            let mut every = c.report.clone();
+            every += "\nEvery pair (y: top..bottom from the staff's centre, up positive):\n";
+            for p in &c.pairs {
+                every += &format!("  {:<18} {:<44} dx {:+6.2} dy {:+6.2} dw {:+5.2} dh {:+5.2}  y ours {:+.2}..{:+.2} LilyPond {:+.2}..{:+.2}\n", p.class, p.what, p.dx, p.dy, p.dw, p.dh, p.our_y[0], p.our_y[1], p.ly_y[0], p.ly_y[1]);
+            }
+            let _ = std::fs::write(out.join("objects.txt"), &every);
             let _ = writeln!(r, "Every object: objects.txt.");
         }
         None => {

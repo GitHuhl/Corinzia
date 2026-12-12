@@ -293,6 +293,14 @@ impl Glyph {
         self.info().0
     }
 
+    /// The glyph drawn with display-list code `code` (font flags ignored).
+    pub fn of_code(code: u32) -> Option<Glyph> {
+        thread_local! {
+            static BY_CODE: HashMap<u32, Glyph> = Glyph::all().into_iter().map(|g| (g.codepoint(), g)).collect();
+        }
+        BY_CODE.with(|m| m.get(&(code & !FONT_FLAGS)).copied())
+    }
+
     /// Every glyph the engraver can emit.
     pub fn all() -> Vec<Glyph> {
         use Glyph::*;

@@ -313,11 +313,54 @@ impl<'a> Engraver<'a> {
         for pi in 0..self.score.parts.len() {
             let idx: Vec<usize> = (0..self.notes.len()).filter(|&i| self.notes[i].part == pi && !self.notes[i].lyrics.is_empty()).collect();
             let Some(verses) = idx.iter().flat_map(|&i| self.notes[i].lyrics.iter().map(|l| l.verse)).max() else { continue };
-            let (x0, x1) = (self.left, self.out.width);
-            let base = (self.sky[pi].bottom_over(x0, x1) + 0.8 + 0.75 * LYRIC_SIZE).max(self.top(pi) + 4.0 + 2.6);
+            // Each verse a line of its own below the staff, as LilyPond's
+            // Lyrics VerticalAxisGroup: its baseline `basic-distance` 5.5
+            // below the staff's centre, or lower to keep `padding` 0.5
+            // between the staff's skyline and its glyphs
+            // (nonstaff-relatedstaff-spacing); each next verse at least
+            // `minimum-distance` 2.8 lower and `padding` 0.2 clear of the
+            // one above (nonstaff-nonstaff-spacing). Skylines: a box per
+            // glyph, `skyline-horizontal-padding` 0.1.
+            let st = self.opt.text.lyrics;
+            let size = LYRIC_SIZE * st.scale;
+            let glyphs = |v: u8| -> Vec<crate::skyline::Rect> {
+                idx.iter()
+                    .filter_map(|&i| self.notes[i].lyrics.iter().find(|l| l.verse == v).map(|l| (i, l)))
+                    .flat_map(|(i, l)| {
+                        let w = text_width(&l.text, size, st.bold);
+                        let left = self.lyric_left(&self.notes[i], l, w);
+                        match crate::display::text_glyph_boxes(&l.text, size, st.bold) {
+                            Some(g) => g.iter().map(|b| [left + b[0], -b[3], left + b[1], -b[2]]).collect::<Vec<_>>(),
+                            None => {
+                                let (up, down) = crate::display::text_ink(&l.text, size, st.bold);
+                                vec![[left, -up, left + w, down]]
+                            }
+                        }
+                    })
+                    .collect()
+            };
+            let mut ys: Vec<f32> = Vec::new();
+            let mut above: Vec<crate::skyline::Rect> = Vec::new();
+            for v in 1..=verses {
+                let g = glyphs(v);
+                let y = match ys.last() {
+                    None => g.iter().map(|b| self.sky[pi].bottom_over(b[0] - 0.1, b[2] + 0.1) + 0.5 - b[1]).fold(self.top(pi) + 2.0 + 5.5, f32::max),
+                    Some(&prev) => {
+                        let mut y = prev + 2.8;
+                        for b in &g {
+                            for a in above.iter().filter(|a| a[0] < b[2] + 0.1 && b[0] < a[2] + 0.1) {
+                                y = y.max(prev + a[3] + 0.2 - b[1]);
+                            }
+                        }
+                        y
+                    }
+                };
+                ys.push(y);
+                above = g;
+            }
             let mut boxes = Vec::new();
             for v in 1..=verses {
-                let y = base + (v - 1) as f32 * LYRIC_SIZE * self.opt.text.lyrics.scale * 1.2;
+                let y = ys[v as usize - 1];
                 let mut syl: Vec<(usize, corinzia_score::score::Lyric)> = idx.iter().filter_map(|&i| self.notes[i].lyrics.iter().find(|l| l.verse == v).map(|l| (i, l.clone()))).collect();
                 syl.sort_by(|a, b| (self.notes[a.0].voice, self.notes[a.0].start).cmp(&(self.notes[b.0].voice, self.notes[b.0].start)));
                 for (k, (i, l)) in syl.iter().enumerate() {

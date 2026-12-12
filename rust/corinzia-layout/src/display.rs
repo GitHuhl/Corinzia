@@ -269,6 +269,35 @@ pub fn text_ink(text: &str, size: f32, bold: bool) -> (f32, f32) {
     if any { (up, down) } else { estimate }
 }
 
+/// Each glyph's ink box of `text` set from x 0 on its baseline (staff
+/// spaces, y up: x0, x1, bottom, top), as LilyPond's skylines of a text
+/// stencil follow its glyphs rather than one box; None where the font
+/// can't be read. Spread to `text_width` where bold is faked wider.
+pub fn text_glyph_boxes(text: &str, size: f32, bold: bool) -> Option<Vec<[f32; 4]>> {
+    let bold_face = if bold { TEXT_FONT_BOLD.get() } else { None };
+    let data = text_family(engraving_text_font()).map(|fam| fam.face(false, bold).0).or(bold_face.or(TEXT_FONT.get()).map(|b| &b[..]))?;
+    let face = ttf_parser::Face::parse(data, 0).ok()?;
+    let k = size / face.units_per_em() as f32;
+    let mut x = 0.0;
+    let mut out = Vec::new();
+    for c in text.chars() {
+        let g = face.glyph_index(c);
+        if let Some(b) = g.and_then(|g| face.glyph_bounding_box(g)) {
+            out.push([x + b.x_min as f32 * k, x + b.x_max as f32 * k, b.y_min as f32 * k, b.y_max as f32 * k]);
+        }
+        x += g.and_then(|g| face.glyph_hor_advance(g)).unwrap_or(face.units_per_em() / 2) as f32 * k;
+    }
+    let w = text_width(text, size, bold);
+    if x > 0.0 && (w - x).abs() > 1e-4 {
+        let f = w / x;
+        for b in &mut out {
+            b[0] *= f;
+            b[1] *= f;
+        }
+    }
+    Some(out)
+}
+
 /// Advance of `text` (staff spaces) in the text family being engraved with
 /// (else the font set with `set_text_font`, else estimated).
 pub fn text_width(text: &str, size: f32, bold: bool) -> f32 {

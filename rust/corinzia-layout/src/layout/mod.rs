@@ -667,7 +667,9 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             if let Some(&p) = owner.get(&item.id()).filter(|_| item.id() != 0) {
-                sky[p].add(r);
+                for b in outside::outline(item, self.font) {
+                    sky[p].add(b);
+                }
                 continue;
             }
             let cy = (r[1] + r[3]) / 2.0;
@@ -680,7 +682,9 @@ impl<'a> Engraver<'a> {
                 if item.id() == 0 && inside {
                     sky[k].add_staff(r);
                 } else {
-                    sky[k].add(r);
+                    for b in outside::outline(item, self.font) {
+                        sky[k].add(b);
+                    }
                 }
             }
         }
@@ -689,8 +693,9 @@ impl<'a> Engraver<'a> {
 
     /// Places `item` by its box against the part's skyline and records it.
     fn place(&mut self, part: usize, item: Item) {
-        let r = item.bounds(self.font);
-        self.sky[part].add(r);
+        for r in outside::outline(&item, self.font) {
+            self.sky[part].add(r);
+        }
         self.out.items.push(item);
     }
 }
