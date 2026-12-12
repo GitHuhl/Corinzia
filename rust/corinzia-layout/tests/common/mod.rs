@@ -477,6 +477,9 @@ pub struct Pair {
     pub class: String,
     pub what: String,
     pub dx: f32,
+    /// Top and bottom from the staff's centre (LilyPond's, ours).
+    pub ly_y: [f32; 2],
+    pub our_y: [f32; 2],
     pub dy: f32,
     pub dw: f32,
     pub dh: f32,
@@ -679,6 +682,8 @@ fn pair_up(ly: &Side, us: &Side) -> Comparison {
             dy: (or[1] + or[3]) / 2.0 - (lr[1] + lr[3]) / 2.0,
             dw: (or[2] - or[0]) - (lr[2] - lr[0]),
             dh: (or[3] - or[1]) - (lr[3] - lr[1]),
+            ly_y: [lr[1], lr[3]],
+            our_y: [or[1], or[3]],
         });
     }
     let missing = ly.objs.iter().zip(&lu).filter(|(_, u)| !**u).map(|(l, _)| format!("{} system {} staff {} {}", l.class, l.system + 1, ly.staff_of(l.system, (l.bx[1] + l.bx[3]) / 2.0) + 1, describe(l))).collect();
@@ -771,7 +776,7 @@ fn report(name: &str, c: &Comparison, ly: &Side, us: &Side) -> String {
     let mut off: Vec<&Pair> = c.pairs.iter().filter(|p| p.dx.abs() > 0.5 || p.dy.abs() > 0.5).collect();
     off.sort_by(|a, b| (b.dx.abs() + b.dy.abs()).total_cmp(&(a.dx.abs() + a.dy.abs())));
     for p in off {
-        r += &format!("  {:<18} {:<44} dx {:+6.2} dy {:+6.2} dw {:+5.2} dh {:+5.2}\n", p.class, p.what, p.dx, p.dy, p.dw, p.dh);
+        r += &format!("  {:<18} {:<44} dx {:+6.2} dy {:+6.2} dw {:+5.2} dh {:+5.2}  y ours {:+.2}..{:+.2} LilyPond {:+.2}..{:+.2}\n", p.class, p.what, p.dx, p.dy, p.dw, p.dh, p.our_y[0], p.our_y[1], p.ly_y[0], p.ly_y[1]);
     }
     r += &format!("\nLilyPond draws, we do not ({}):\n", c.missing.len());
     for m in &c.missing {

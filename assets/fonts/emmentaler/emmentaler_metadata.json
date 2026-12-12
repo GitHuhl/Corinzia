@@ -5207,5 +5207,14 @@
                 -0.9
             ]
         }
+    },
+    "glyphAdvanceWidths": {
+        "dynamicForte": 1.28,
+        "dynamicPiano": 1.456,
+        "dynamicMezzo": 1.748,
+        "dynamicRinforzando": 0.872,
+        "dynamicSforzando": 0.824,
+        "dynamicZ": 1.14,
+        "dynamicNiente": 1.292
     }
 }

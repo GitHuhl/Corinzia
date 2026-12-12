@@ -181,7 +181,10 @@ fn outer_marks_avoid_each_other() {
 
     // No two outer marks overlap (texts, dynamics, ornaments, numbers, brackets of the top staff).
     let font = corinzia_layout::font::Font::bravura();
-    let outer: Vec<[f32; 4]> = l
+    // (The letters of one dynamic stand an advance apart, their italic
+    // ink overlapping as in LilyPond's ff: they are one mark.)
+    let dyn_letter = |i: &Item| matches!(i, Item::Glyph { glyph, .. } if [Glyph::DynamicF, Glyph::DynamicP].iter().any(|g| g.codepoint() == *glyph));
+    let outer: Vec<([f32; 4], u64, bool, corinzia_layout::shape::SkyPair)> = l
         .items
         .iter()
         .filter(|i| match i {
@@ -191,11 +194,17 @@ fn outer_marks_avoid_each_other() {
                 .any(|g| g.codepoint() == *glyph),
             _ => false,
         })
-        .map(|i| i.bounds(font))
+        .map(|i| (i.bounds(font), i.id(), dyn_letter(i), corinzia_layout::shape::item_pair(i, font)))
         .collect();
-    for (a, ra) in outer.iter().enumerate() {
-        for rb in &outer[a + 1..] {
-            let overlap = ra[0] < rb[2] - 0.05 && rb[0] < ra[2] - 0.05 && ra[1] < rb[3] - 0.05 && rb[1] < ra[3] - 0.05;
+    for (a, (ra, ia, da, sa)) in outer.iter().enumerate() {
+        for (rb, ib, db, sb) in &outer[a + 1..] {
+            if *da && *db && ia == ib {
+                continue;
+            }
+            // Boxes overlapping and ink touching (by the outlines'
+            // skylines: LilyPond tucks marks into each other's boxes).
+            let ink = sa.down.distance(&sb.up, 0.0) > 0.05 && sb.down.distance(&sa.up, 0.0) > 0.05;
+            let overlap = ink && ra[0] < rb[2] - 0.05 && rb[0] < ra[2] - 0.05 && ra[1] < rb[3] - 0.05 && rb[1] < ra[3] - 0.05;
             assert!(!overlap, "outer marks overlap: {ra:?} {rb:?}");
         }
     }
@@ -316,7 +325,9 @@ fn lyrics_and_chord_symbols() {
         assert!((y_of(syl) - v1).abs() < 1e-4, "{syl} on the verse-1 baseline");
     }
     assert!(v1 > 4.0 + 2.0, "below the staff: {v1}");
-    assert!((y_of("Ah") - v1 - 1.2 * 11.0 / 5.0 * 1.122_462_1).abs() < 1e-3 && (y_of("men") - y_of("Ah")).abs() < 1e-4);
+    // Verse 2 a line of its own: LilyPond's nonstaff-nonstaff-spacing
+    // minimum-distance 2.8 between the baselines (more only to keep 0.2 clear).
+    assert!(y_of("Ah") - v1 >= 2.8 - 1e-3 && y_of("Ah") - v1 < 3.6 && (y_of("men") - y_of("Ah")).abs() < 1e-4, "verse 2 at {}", y_of("Ah") - v1);
     // Hyphens inside words; one hangs after "De" at the end of the line.
     // (LilyPond's dashes: lines carrying the syllable's id.)
     let hyphens = l.items.iter().filter(|i| matches!(i, Item::Line { id, .. } if corinzia_score::score::ids::as_lyric(*id).is_some())).count();

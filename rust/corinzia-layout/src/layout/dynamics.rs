@@ -39,7 +39,10 @@ impl<'a> Engraver<'a> {
     /// its ends share one baseline; simultaneous dynamics stack.
     pub(super) fn draw_dynamics_and_hairpins(&mut self) {
         let d = self.font.defaults;
-        let dyn_width = |s: &Self, text: &str| Self::dynamic_glyphs(text).iter().map(|g| s.width(*g) - 0.05).sum::<f32>();
+        // A dynamic's width: its letters' advances, as LilyPond measures the
+        // DynamicText stencil it centres on the note (self-alignment-X and
+        // parent-alignment-X CENTER).
+        let dyn_width = |s: &Self, text: &str| Self::dynamic_glyphs(text).iter().map(|g| s.dyn_advance(*g)).sum::<f32>();
         // A dynamic's left edge: centred on its note's head (LilyPond's
         // DynamicText), but kept inside its bar. LilyPond leaves dynamics out
         // of the horizontal spacing and relies on the gap after a barline;
@@ -247,11 +250,10 @@ impl<'a> Engraver<'a> {
                 }
             };
             for g in Self::dynamic_glyphs(&text) {
-                // Bravura's letters reach left of their origin (p by 0.36,
-                // f by 0.56): set the ink, not the origin, at `x`.
-                let sw = self.font.bbox(g).sw.0;
-                spanners[at].1.push(Item::glyph(g, x - sw, y, ids::dynamic(n.id)));
-                x += self.width(g) - 0.05;
+                // Each letter at its origin, the next one advance on (the
+                // ink may overhang, as an italic f's does).
+                spanners[at].1.push(Item::glyph(g, x, y, ids::dynamic(n.id)));
+                x += self.dyn_advance(g);
             }
         }
         // Each is already where its side position puts it (`padding` 0.6
@@ -266,6 +268,11 @@ impl<'a> Engraver<'a> {
     /// Where something under staff `part` over [x0, x1] may start (its
     /// top edge): LilyPond's DynamicLineSpanner `padding`, 0.6 under the
     /// staff and under the notes, slurs and marks there.
+    /// A dynamic letter's advance: the font's, else its ink width.
+    pub(super) fn dyn_advance(&self, g: Glyph) -> f32 {
+        self.font.advance(g).unwrap_or_else(|| self.width(g) - 0.05)
+    }
+
     pub(super) fn dynamic_clearance(&self, part: usize, x0: f32, x1: f32) -> f32 {
         // The staff joins the support as its minimum height, and `padding`
         // applies to it as to the rest: staff-padding never comes into play.

@@ -110,8 +110,12 @@ fn engrave_with(score: &Score, opt: &Options, ms: Vec<Measure>, notes: Vec<Note>
         let mut want = vec![0.0f32; n];
         for p in 1..n.min(sky.len()) {
             let (upper, lower) = (&sky[p - 1], &sky[p]);
-            let down = Contour::from_boxes(upper.all_boxes(), upper.staff_top, false);
-            let up = Contour::from_boxes(lower.all_boxes(), lower.staff_top, true);
+            // The staves' skylines from their objects' outlines, as
+            // LilyPond's (`crate::shape`), relative to their top lines.
+            let mut down = upper.pair().down.clone();
+            down.raise(-(upper.staff_top as f64));
+            let mut up = lower.pair().up.clone();
+            up.raise(lower.staff_top as f64);
             let (_, min, padding, _) = specs[p - 1];
             need[p] = ((up.distance(&down, 0.0) as f32) + padding).max(min);
             want[p] = want[p - 1] + need[p].max(target(p)).max(tops[p] - tops[p - 1]);

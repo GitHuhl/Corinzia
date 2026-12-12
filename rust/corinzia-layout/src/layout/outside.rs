@@ -12,7 +12,6 @@
 //! Our skylines are boxes (one per drawn item), not LilyPond's outlines.
 
 use super::*;
-use crate::skyline::Rect;
 
 /// `Axis_group_interface::default_outside_staff_padding_`.
 pub(super) const OUTSIDE_STAFF_PADDING: f32 = 0.46;
@@ -53,23 +52,6 @@ impl Outside {
     }
 }
 
-/// How far `a` must rise (y decreasing) to be `pad` above `b`, and how far
-/// it must fall to be `pad` below it: LilyPond's
-/// `Skyline::distance` with `horizon_padding`, on boxes.
-fn forbidden(a: &[Rect], b: &[Rect], hp: f32, pad: f32) -> Option<(f32, f32)> {
-    let mut up = f32::NEG_INFINITY;
-    let mut down = f32::NEG_INFINITY;
-    for p in a {
-        for q in b {
-            if p[0] < q[2] + hp && q[0] < p[2] + hp {
-                up = up.max(p[3] - q[1]);
-                down = down.max(q[3] - p[1]);
-            }
-        }
-    }
-    up.is_finite().then_some((-(down + pad), up + pad))
-}
-
 /// `Interval_set::nearest_point (0, dir)` of the complement of the
 /// union of `forbidden` (in units of rising): 0 if free, else the end of
 /// the forbidden run holding 0 on the side of `dir`.
@@ -89,27 +71,6 @@ fn nearest_free(mut f: Vec<(f32, f32)>, up: bool) -> f32 {
     }
 }
 
-/// An item's outline as boxes: a sloped line (a hairpin's) as a run of
-/// short boxes along it, as LilyPond's skylines follow it; anything else
-/// its bounding box.
-fn outline(i: &Item, font: &crate::font::Font) -> Vec<Rect> {
-    match i {
-        Item::Line { from, to, width, .. } if (from.x - to.x).abs() > 1.0 && (from.y - to.y).abs() > 0.05 => {
-            let n = (((to.x - from.x).abs() / 1.0).ceil() as usize).clamp(2, 64);
-            let h = width / 2.0;
-            (0..n)
-                .map(|k| {
-                    let (a, b) = (k as f32 / n as f32, (k + 1) as f32 / n as f32);
-                    let (x0, y0) = (from.x + (to.x - from.x) * a, from.y + (to.y - from.y) * a);
-                    let (x1, y1) = (from.x + (to.x - from.x) * b, from.y + (to.y - from.y) * b);
-                    [x0.min(x1), y0.min(y1) - h, x0.max(x1), y0.max(y1) + h]
-                })
-                .collect()
-        }
-        _ => vec![i.bounds(font)],
-    }
-}
-
 impl<'a> Engraver<'a> {
     /// Queues a mark to be placed outside the staff.
     pub(super) fn outside(&mut self, o: Outside) {
@@ -120,52 +81,81 @@ impl<'a> Engraver<'a> {
 
     /// Places the queued marks, staff by staff, and adds them to the staff's skyline.
     pub(super) fn place_outside(&mut self) {
+        use crate::shape::{item_pair, SkyPair};
         let mut all = std::mem::take(&mut self.outside);
         let font = self.font;
-        let bounds = |o: &Outside| -> Vec<Rect> { o.items.iter().flat_map(|i| outline(i, font)).filter(|r| r.iter().all(|v| v.is_finite())).collect() };
-        let left = |o: &Outside| bounds(o).iter().map(|r| r[0]).fold(f32::INFINITY, f32::min);
-        all.sort_by(|a, b| (a.part, a.priority).partial_cmp(&(b.part, b.priority)).unwrap().then(left(a).total_cmp(&left(b))));
+        // Each mark's skylines (`vertical-skylines` from its stencil).
+        let pairs: Vec<SkyPair> = all.iter().map(|o| SkyPair::merge_all(o.items.iter().map(|i| item_pair(i, font)).collect())).collect();
+        let extent = |o: &Outside| o.items.iter().map(|i| i.bounds(font)).filter(|r| r.iter().all(|v| v.is_finite())).fold((f32::INFINITY, f32::NEG_INFINITY), |a, r| (a.0.min(r[0]), a.1.max(r[2])));
+        let extents: Vec<(f32, f32)> = all.iter().map(extent).collect();
+        let mut order: Vec<usize> = (0..all.len()).collect();
+        order.sort_by(|&a, &b| (all[a].part, all[a].priority).partial_cmp(&(all[b].part, all[b].priority)).unwrap().then(extents[a].0.total_cmp(&extents[b].0)));
         let mut i = 0;
-        while i < all.len() {
-            let part = all[i].part;
-            // What is in the staff: padding 0, no horizontal padding.
-            let inside: Vec<Rect> = self.sky[part].occupied().copied().collect();
-            // Placed marks per side: boxes, padding, horizontal padding.
-            let mut placed: [Vec<(Vec<Rect>, f32, f32)>; 2] = [vec![(inside.clone(), 0.0, 0.0)], vec![(inside, 0.0, 0.0)]];
+        while i < order.len() {
+            let part = all[order[i]].part;
+            // What is in the staff: padding 0, no horizontal padding
+            // (`skyline_spacing`'s first entry).
+            let inside = (*self.sky[part].pair()).clone();
+            // Placed marks: skylines, padding, horizontal padding (both
+            // sides alike: LilyPond keeps one list per direction, each
+            // holding the staff and the marks on that side).
+            let mut placed: [Vec<(SkyPair, f64, f64)>; 2] = [vec![(inside.clone(), 0.0, 0.0)], vec![(inside, 0.0, 0.0)]];
             let mut j = i;
-            while j < all.len() && all[j].part == part {
+            while j < order.len() && all[order[j]].part == part {
                 // One priority.
                 let mut k = j;
-                while k < all.len() && all[k].part == part && all[k].priority == all[j].priority {
+                while k < order.len() && all[order[k]].part == part && all[order[k]].priority == all[order[j]].priority {
                     k += 1;
                 }
-                let mut pending: Vec<usize> = (j..k).collect();
+                // `left-to-right-polite`: a mark overlapping the one before
+                // it (widened by its horizontal padding) waits a pass.
+                let mut pending: Vec<usize> = order[j..k].to_vec();
                 while !pending.is_empty() {
                     let mut last_end = [f32::NEG_INFINITY; 2];
                     let mut skipped = Vec::new();
                     for &e in &pending {
                         let o = &all[e];
                         let side = o.up as usize;
-                        let b = bounds(o);
-                        let (x0, x1) = b.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |a, r| (a.0.min(r[0]), a.1.max(r[2])));
+                        let (x0, x1) = extents[e];
                         if x0 - o.horizontal_padding <= last_end[side] {
                             skipped.push(e);
                             continue;
                         }
                         last_end[side] = x1 + o.horizontal_padding;
-                        let f = placed[side].iter().filter_map(|(ob, op, oh)| forbidden(&b, ob, o.horizontal_padding.max(*oh), o.padding.max(*op))).collect();
+                        // `avoid_outside_staff_collisions`.
+                        let me = &pairs[e];
+                        let (pad, hp) = (o.padding as f64, o.horizontal_padding as f64);
+                        // (Padded sideways once per padding, not per neighbour.)
+                        let mut padded: Vec<(f64, crate::contour::Contour, crate::contour::Contour)> = Vec::new();
+                        let f: Vec<(f32, f32)> = placed[side]
+                            .iter()
+                            .filter_map(|(other, op, oh)| {
+                                let (p, h) = (pad.max(*op), hp.max(*oh));
+                                let k = match padded.iter().position(|q| q.0 == h) {
+                                    Some(k) => k,
+                                    None => {
+                                        padded.push((h, me.down.padded(h), me.up.padded(h)));
+                                        padded.len() - 1
+                                    }
+                                };
+                                let up = padded[k].1.distance(&other.up, 0.0) + p;
+                                let down = padded[k].2.distance(&other.down, 0.0) + p;
+                                (up.is_finite() && down.is_finite()).then_some((-down as f32, up as f32))
+                            })
+                            .collect();
                         let rise = nearest_free(f, o.up);
                         let o = &mut all[e];
                         o.items = std::mem::take(&mut o.items).into_iter().map(|it| it.translated(0.0, -rise)).collect();
-                        let moved: Vec<Rect> = b.iter().map(|r| [r[0], r[1] - rise, r[2], r[3] - rise]).collect();
-                        placed[side].push((moved, o.padding, o.horizontal_padding));
+                        let mut moved = pairs[e].clone();
+                        moved.translate(0.0, -rise as f64);
+                        placed[side].push((moved, pad, hp));
                     }
                     pending = skipped;
                 }
                 j = k;
             }
-            for o in &mut all[i..j] {
-                for it in std::mem::take(&mut o.items) {
+            for &e in &order[i..j] {
+                for it in std::mem::take(&mut all[e].items) {
                     self.place(part, it);
                 }
             }
@@ -178,14 +168,9 @@ impl<'a> Engraver<'a> {
 mod tests {
     use super::*;
     #[test]
-    fn rises_clear_of_what_is_under_it() {
-        let a = [[0.0, -1.0, 2.0, 0.0]];
-        let b = [[1.0, -0.5, 3.0, 1.0]];
-        let (lo, hi) = forbidden(&a, &b, 0.0, 0.46).unwrap();
-        assert!((hi - 0.96).abs() < 1e-6 && lo < 0.0);
-        assert!((nearest_free(vec![(lo, hi)], true) - 0.96).abs() < 1e-6);
+    fn nearest_free_point() {
+        assert!((nearest_free(vec![(-1.0, 0.96)], true) - 0.96).abs() < 1e-6);
+        assert!((nearest_free(vec![(-1.0, 0.96)], false) + 1.0).abs() < 1e-6);
         assert_eq!(nearest_free(vec![(0.5, 1.0)], true), 0.0);
-        assert!(forbidden(&a, &[[2.5, 0.0, 3.0, 1.0]], 0.2, 0.46).is_none());
-        assert!(forbidden(&a, &[[2.1, 0.0, 3.0, 1.0]], 0.2, 0.46).is_some());
     }
 }

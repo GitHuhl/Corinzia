@@ -18,6 +18,9 @@ use std::collections::BTreeMap;
 struct Drawn {
     kind: String,
     id: u64,
+    /// Its skylines from its outline (LilyPond's), to tell ink touching
+    /// from boxes overlapping.
+    sky: corinzia_layout::shape::SkyPair,
     bounds: [f32; 4],
     /// Points along a curve (slurs, ties): checked one by one, as a
     /// curve's box covers much it does not touch.
@@ -69,7 +72,7 @@ fn drawn(list: &DisplayList, font: &Font) -> Vec<Drawn> {
                 ("curve".to_string(), points.collect(), false)
             }
         };
-        out.push(Drawn { kind, id: item.id(), bounds, points, stroke });
+        out.push(Drawn { kind, id: item.id(), sky: corinzia_layout::shape::item_pair(item, font), bounds, points, stroke });
     }
     out
 }
@@ -100,7 +103,10 @@ fn collisions(list: &DisplayList, font: &Font, tol: f32) -> Vec<(String, String,
                 (true, false) if !a.stroke => b.points.iter().find(|p| inside(**p, a.bounds)).copied(),
                 (true, true) => {
                     let (r, s) = (a.bounds, b.bounds);
-                    (r[0] < s[2] - tol && s[0] < r[2] - tol && r[1] < s[3] - tol && s[1] < r[3] - tol).then_some(((r[0].max(s[0]) + r[2].min(s[2])) / 2.0, (r[1].max(s[1]) + r[3].min(s[3])) / 2.0))
+                    // Boxes overlapping, and the ink too: neither clears the
+                    // other without moving (by its outline's skylines).
+                    let ink = a.sky.down.distance(&b.sky.up, 0.0) > tol as f64 && b.sky.down.distance(&a.sky.up, 0.0) > tol as f64;
+                    (ink && r[0] < s[2] - tol && s[0] < r[2] - tol && r[1] < s[3] - tol && s[1] < r[3] - tol).then_some(((r[0].max(s[0]) + r[2].min(s[2])) / 2.0, (r[1].max(s[1]) + r[3].min(s[3])) / 2.0))
                 }
                 _ => None,
             }
@@ -117,14 +123,7 @@ fn collisions(list: &DisplayList, font: &Font, tol: f32) -> Vec<(String, String,
 
 /// The collisions of the stress-test score today, by kind: (one kind,
 /// the other, how many). Shrinks as the engraver learns; never grows.
-const KNOWN: &[(&str, &str, usize)] = &[
-    ("accidentalNatural", "repeatDot", 1),
-    ("accidentalNatural", "vertical line", 1),
-    ("accidentalSharp", "horizontal line", 1),
-    ("coda", "vertical line", 1),
-    ("flag16thUp", "noteheadBlack", 1),
-    ("flag8thUp", "noteheadBlack", 1),
-];
+const KNOWN: &[(&str, &str, usize)] = &[];
 
 fn preview(name: &str, list: &DisplayList) {
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("engraving");

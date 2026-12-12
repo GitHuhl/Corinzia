@@ -293,6 +293,14 @@ impl Glyph {
         self.info().0
     }
 
+    /// The glyph drawn with display-list code `code` (font flags ignored).
+    pub fn of_code(code: u32) -> Option<Glyph> {
+        thread_local! {
+            static BY_CODE: HashMap<u32, Glyph> = Glyph::all().into_iter().map(|g| (g.codepoint(), g)).collect();
+        }
+        BY_CODE.with(|m| m.get(&(code & !FONT_FLAGS)).copied())
+    }
+
     /// Every glyph the engraver can emit.
     pub fn all() -> Vec<Glyph> {
         use Glyph::*;
@@ -381,6 +389,9 @@ pub struct Font {
     boxes: HashMap<String, BBox>,
     by_codepoint: HashMap<u32, BBox>,
     anchors: HashMap<String, HashMap<String, [f32; 2]>>,
+    /// Each glyph's advance width (staff spaces), from the font's own
+    /// metrics.
+    advances: HashMap<u32, f32>,
     pub units_per_space: f32,
 }
 
@@ -431,6 +442,7 @@ impl Font {
                 }
             }
         }
+        let given_advances = own["glyphAdvanceWidths"].clone();
         let own_names: std::collections::HashSet<String> = own["glyphBBoxes"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
         let raw: RawMetadata = serde_json::from_value(meta).expect("music font metadata");
         let boxes: HashMap<String, BBox> = raw
@@ -446,6 +458,21 @@ impl Font {
             .filter(|g| char::from_u32(g.codepoint()).and_then(|c| face.glyph_index(c)).is_some())
             .map(|g| g.codepoint())
             .collect();
+        // Advances: the font's own metrics, where its metadata gives none
+        // (SMuFL's optional `glyphAdvanceWidths`; Emmentaler's carry
+        // LilyPond's own for the glyphs set as text, which MuseScore's
+        // build of the font does not keep).
+        let given = given_advances.as_object();
+        let advances = Glyph::all()
+            .iter()
+            .filter_map(|g| {
+                if let Some(a) = given.and_then(|o| o.get(g.name())).and_then(|v| v.as_f64()) {
+                    return Some((g.codepoint(), a as f32));
+                }
+                let gid = char::from_u32(g.codepoint()).and_then(|c| face.glyph_index(c))?;
+                Some((g.codepoint(), face.glyph_hor_advance(gid)? as f32 / ups))
+            })
+            .collect();
         let mut defaults = raw.engraving_defaults;
         if music == MusicFont::Emmentaler {
             // LilyPond's own barlines, which its font is drawn with (its
@@ -460,6 +487,7 @@ impl Font {
             music,
             own,
             defaults,
+            advances,
             boxes,
             by_codepoint,
             anchors: raw.glyphs_with_anchors,
@@ -486,6 +514,11 @@ impl Font {
         }
     }
 
+    /// The glyph's advance width (staff spaces), if its font has it.
+    pub fn advance(&self, g: Glyph) -> Option<f32> {
+        self.advances.get(&g.codepoint()).copied()
+    }
+
     pub fn bbox(&self, g: Glyph) -> BBox {
         self.boxes.get(g.name()).copied().unwrap_or_default()
     }
@@ -495,6 +528,18 @@ impl Font {
     pub fn bbox_of(&self, code: u32) -> BBox {
         let font = if code & FONT_FLAGS == 0 && self.music == MusicFont::Bravura { self } else { Font::get(MusicFont::of_code(code)) };
         font.by_codepoint.get(&(code & !FONT_FLAGS)).copied().unwrap_or_default()
+    }
+
+    /// The glyph's outline as straight segments (staff spaces, y down,
+    /// origin at its reference point), cut as LilyPond cuts a glyph's
+    /// outline for its skylines (`crate::shape::Flatten`).
+    pub fn outline_segments(&self, g: Glyph) -> Option<Vec<crate::shape::Seg>> {
+        let data = if self.has(g) { self.music.data() } else { FONT_DATA };
+        let face = crate::display::parsed_face(data)?;
+        let gid = char::from_u32(g.codepoint()).and_then(|c| face.glyph_index(c))?;
+        let mut f = crate::shape::Flatten::new(1.0 / self.units_per_space as f64);
+        face.outline_glyph(gid, &mut f)?;
+        (!f.segs.is_empty()).then_some(f.segs)
     }
 
     /// The glyph's outline as `n` horizontal bands (x0, x1, y0, y1), staff

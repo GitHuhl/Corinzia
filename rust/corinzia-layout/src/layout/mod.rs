@@ -619,6 +619,7 @@ impl<'a> Engraver<'a> {
         let mut sky: Vec<Skyline> = (0..self.score.parts.len()).map(|p| Skyline::new(self.top(p))).collect();
         for st in &self.out.staves {
             sky[st.part].add_staff([st.left, st.top, st.right, st.top + 4.0]);
+            sky[st.part].add_pair(crate::shape::SkyPair::from_box([st.left, st.top, st.right, st.top + 4.0]));
         }
         // Notes and what hangs off them belong to their part.
         let mut owner: std::collections::HashMap<u64, usize> = Default::default();
@@ -668,6 +669,7 @@ impl<'a> Engraver<'a> {
             }
             if let Some(&p) = owner.get(&item.id()).filter(|_| item.id() != 0) {
                 sky[p].add(r);
+                sky[p].add_pair(crate::shape::item_pair(item, self.font));
                 continue;
             }
             let cy = (r[1] + r[3]) / 2.0;
@@ -677,6 +679,7 @@ impl<'a> Engraver<'a> {
                 // Barlines and clefs within the staff are the staff's own:
                 // dynamics keep the staff's 0.1 from them, not the notes' 0.6.
                 let inside = r[1] >= sky[k].staff_top - 0.2 && r[3] <= sky[k].staff_top + 4.2;
+                sky[k].add_pair(crate::shape::item_pair(item, self.font));
                 if item.id() == 0 && inside {
                     sky[k].add_staff(r);
                 } else {
@@ -689,8 +692,8 @@ impl<'a> Engraver<'a> {
 
     /// Places `item` by its box against the part's skyline and records it.
     fn place(&mut self, part: usize, item: Item) {
-        let r = item.bounds(self.font);
-        self.sky[part].add(r);
+        self.sky[part].add(item.bounds(self.font));
+        self.sky[part].add_pair(crate::shape::item_pair(&item, self.font));
         self.out.items.push(item);
     }
 }
