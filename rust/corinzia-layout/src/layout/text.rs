@@ -322,15 +322,15 @@ impl<'a> Engraver<'a> {
                 syl.sort_by(|a, b| (self.notes[a.0].voice, self.notes[a.0].start).cmp(&(self.notes[b.0].voice, self.notes[b.0].start)));
                 for (k, (i, l)) in syl.iter().enumerate() {
                     let n = &self.notes[*i];
-                    let cx = self.head_mid(n);
                     let st = self.opt.text.lyrics;
                     let w = text_width(&l.text, LYRIC_SIZE * st.scale, st.bold);
-                    let right = cx + w / 2.0;
-                    let item = Item::Text { text: l.text.clone(), at: pt(cx, y), size: LYRIC_SIZE * st.scale, italic: st.italic, bold: st.bold, anchor: 1, id: ids::lyric(n.id, l.verse), angle: 0.0 };
+                    let left = self.lyric_left(n, l, w);
+                    let right = left + w;
+                    let item = Item::Text { text: l.text.clone(), at: pt(left + w / 2.0, y), size: LYRIC_SIZE * st.scale, italic: st.italic, bold: st.bold, anchor: 1, id: ids::lyric(n.id, l.verse), angle: 0.0 };
                     boxes.push(item.bounds(self.font));
                     self.out.items.push(item);
                     let next = syl.get(k + 1).filter(|(j, _)| self.notes[*j].voice == n.voice);
-                    let next_left = next.map(|(j, nl)| self.head_mid(&self.notes[*j]) - text_width(&nl.text, LYRIC_SIZE * self.opt.text.lyrics.scale, self.opt.text.lyrics.bold) / 2.0);
+                    let next_left = next.map(|(j, nl)| self.lyric_left(&self.notes[*j], nl, text_width(&nl.text, LYRIC_SIZE * self.opt.text.lyrics.scale, self.opt.text.lyrics.bold)));
                     if l.hyphen {
                         // LilyPond's `Lyric_hyphen::print`: dashes every
                         // dash-period, centred in the gap; shortened down to
@@ -534,16 +534,18 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             printed = bpm;
-            let mut x = if t.at == Frac::ZERO { self.left + 1.0 } else { self.col_x(t.at) - 0.5 };
-            // The words bold; the metronome mark, in parentheses after
-            // words, in the regular weight, both parentheses alike.
+            // Where it stands (Metronome_mark_engraver,
+            // self-aligned-on-breakable, self-alignment-X LEFT): its left
+            // edge over a time signature's at this moment (Gardner Read),
+            // else over the moment's musical column.
+            let mut x = self.metronome_x(t.at);
+            // The markup (metronome-markup, translation-functions.scm):
+            // concat of the words in bold, " (", the note \smaller (font
+            // size -1) aligned by its bottom on the baseline, " = ", the
+            // count and ")"; without words just note, " = " and count.
             let words = t.text.clone();
             let open = if words.is_empty() { String::new() } else { " (".to_string() };
             let tail = format!(" = {bpm}{}", if words.is_empty() { "" } else { ")" });
-            let total = text_width(&words, TEMPO_SIZE, true) + text_width(&open, TEMPO_SIZE, false) + 1.0 + text_width(&tail, TEMPO_SIZE, false);
-            let _ = total;
-            // MetronomeMark: padding 0.8 above the staff, then stacked
-            // (outside-staff-horizontal-padding 0.2).
             let y = 0.0;
             let mut items = Vec::new();
             if !words.is_empty() {
@@ -552,15 +554,56 @@ impl<'a> Engraver<'a> {
                 x += text_width(&words, TEMPO_SIZE * st.scale, st.bold);
                 items.push(item);
                 let item = Item::Text { text: open.clone(), at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: false, anchor: 0, id: t.id, angle: 0.0 };
-                x += text_width(&open, TEMPO_SIZE, false) + 0.35;
+                x += text_width(&open, TEMPO_SIZE, false);
                 items.push(item);
             }
-            items.push(Item::glyph_scaled(Glyph::MetNoteQuarterUp, x, y - 0.1, 0.6, t.id));
-            x += 0.9;
+            x += self.metronome_note(x, y, t.id, &mut items);
             items.push(Item::Text { text: tail, at: pt(x, y), size: TEMPO_SIZE, italic: false, bold: false, anchor: 0, id: t.id, angle: 0.0 });
             let mut o = Outside::new(0, priority::METRONOME, true, 0.2);
             o.items = self.side(0, true, 0.8, items);
             self.outside(o);
+        }
+    }
+
+    /// A metronome mark's x: the left edge of the time signature shown at
+    /// `at`, if any (its break alignment), else the musical column at `at`
+    /// (Metronome_mark_engraver::stop_translation_timestep).
+    fn metronome_x(&self, at: Frac) -> f32 {
+        if let Some(mi) = self.ms.iter().position(|m| m.start == at && m.show_time) {
+            let bar_x = if mi == 0 { self.left } else { self.ms[mi - 1].x1 };
+            return self.prefatory(mi, bar_x).time;
+        }
+        self.col_x(at)
+    }
+
+    /// The quarter note of a metronome mark (note-by-number, log 2, UP, at
+    /// font size -1): a black head, a stem 3 sizes long of thickness 0.13
+    /// on its stem-attachment point, the whole aligned by its bottom on the
+    /// baseline `y` (general-align Y DOWN). Returns its width.
+    fn metronome_note(&self, x: f32, y: f32, id: u64, items: &mut Vec<Item>) -> f32 {
+        let s = 2f32.powf(-1.0 / 6.0); // magstep -1
+        let head = self.font.bbox(Glyph::NoteheadBlack);
+        let cy = y + head.sw.1 * s; // head centre: its bottom on the baseline
+        let hx = x - head.sw.0 * s;
+        let a = self.font.anchor(Glyph::NoteheadBlack, "stemUpSE").unwrap_or((HEAD_W, 0.168));
+        let st = 0.13 * s;
+        let sx = hx + a.0 * s - st / 2.0;
+        items.push(Item::glyph_scaled(Glyph::NoteheadBlack, hx, cy, s, id));
+        items.push(Item::line(sx, cy - a.1 * s, sx, cy - 3.0 * s, st, id));
+        (head.ne.0 - head.sw.0) * s
+    }
+
+    /// A syllable's left edge (LyricText, aligned-on-x-parent): centred
+    /// on its note's heads (self-alignment-X CENTER, parent-alignment-X
+    /// following it), but flush with their left edge when a melisma
+    /// follows (Lyric_engraver: lyricMelismaAlignment LEFT).
+    fn lyric_left(&self, n: &Note, l: &corinzia_score::score::Lyric, w: f32) -> f32 {
+        if l.extend {
+            let b = self.font.bbox(n.head_glyph());
+            let s = if n.art & art::CUE != 0 { CUE_SCALE } else { 1.0 };
+            n.x + b.sw.0 * s
+        } else {
+            self.head_mid(n) - w / 2.0
         }
     }
 

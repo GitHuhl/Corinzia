@@ -31,8 +31,8 @@ pub fn stress_score() -> Score {
     // Every notehead shape: x, circled x, diamond, triangle.
     s.parts[3].head_shapes = vec![(3 + 7 * 5, 1), (2 + 7 * 5, 2), (1 + 7 * 5, 3), (5 + 7 * 4, 4)];
     s.tempo = vec![
-        Tempo { id: 0, at: Frac::ZERO, bpm: 132.0, text: "Allegro".into(), ramp: false, hidden: false },
-        Tempo { id: 0, at: Frac::int(4), bpm: 96.0, text: "Meno mosso".into(), ramp: false, hidden: false },
+        Tempo { id: ids::tempo(0), at: Frac::ZERO, bpm: 132.0, text: "Allegro".into(), ramp: false, hidden: false },
+        Tempo { id: ids::tempo(1), at: Frac::int(4), bpm: 96.0, text: "Meno mosso".into(), ramp: false, hidden: false },
     ];
     s.marks = vec![Frac::int(1), Frac::int(4)];
     s.barlines = vec![

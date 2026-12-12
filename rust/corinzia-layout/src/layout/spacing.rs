@@ -424,7 +424,10 @@ impl<'a> Engraver<'a> {
                     for l in &n.lyrics {
                         let w = lyric_width(&l.text);
                         if let Some(&(edge, hyphen, at, col)) = lyric_edge.get(&(n.part, l.verse)) {
-                            let least = edge + if hyphen { HYPHEN_GAP } else { WORD_GAP } + w / 2.0 - HEAD_W / 2.0;
+                            // Its left edge from the column: centred, or flush left
+                            // before a melisma (lyricMelismaAlignment LEFT).
+                            let lead = if l.extend { 0.0 } else { w / 2.0 - HEAD_W / 2.0 };
+                            let least = edge + if hyphen { HYPHEN_GAP } else { WORD_GAP } + lead;
                             lyric_min = lyric_min.max(least);
                             text_rods.push((least, at, col));
                         }
@@ -568,7 +571,7 @@ impl<'a> Engraver<'a> {
                 for n in &here {
                     for l in &n.lyrics {
                         let w = lyric_width(&l.text);
-                        lyric_edge.insert((n.part, l.verse), (cx + HEAD_W / 2.0 + w / 2.0, l.hyphen, squeeze, ci));
+                        lyric_edge.insert((n.part, l.verse), (if l.extend { cx + w } else { cx + HEAD_W / 2.0 + w / 2.0 }, l.hyphen, squeeze, ci));
                     }
                 }
                 sp.push(SpCol { x: cx, when: t, bar: None, spring: Spring::default(), rods: vec![], start: None });
