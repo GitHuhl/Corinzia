@@ -26,6 +26,7 @@ mod dynamics;
 mod text;
 mod pages;
 mod spacer;
+mod outside;
 pub mod symbols;
 
 use music::*;
@@ -324,6 +325,8 @@ struct Engraver<'a> {
     /// The spacing's columns, as LilyPond's line breaker and justification
     /// see them (see `SpCol`).
     cols: Vec<SpCol>,
+    /// Marks waiting to be placed outside the staff (see `outside.rs`).
+    outside: Vec<outside::Outside>,
 }
 
 /// A column of the spacing (LilyPond's paper column): a bar's opening
@@ -431,6 +434,7 @@ impl<'a> Engraver<'a> {
             courtesy: None,
             orig: vec![],
             cols: vec![],
+            outside: vec![],
         }
     }
 
@@ -463,15 +467,18 @@ impl<'a> Engraver<'a> {
         self.draw_tuplets();
         self.draw_fingering();
         self.draw_ornaments();
+        self.draw_dynamics_and_hairpins();
         self.draw_lines(false);
         self.draw_texts(true);
-        self.draw_chord_symbols();
-        self.draw_dynamics_and_hairpins();
         self.draw_lines(true);
         self.draw_texts(false);
+        self.draw_tempo_marks_endings();
+        self.place_outside();
+        // Chord names and lyrics are contexts of their own in LilyPond,
+        // outside the staff's marks.
+        self.draw_chord_symbols();
         self.draw_lyrics();
         self.draw_symbols_below();
-        self.draw_tempo_marks_endings();
         let staves = self.score.parts.len().max(1);
         self.out.height = self.top(staves - 1) + 4.0;
         // Staves left out of this system: each named by its score number.

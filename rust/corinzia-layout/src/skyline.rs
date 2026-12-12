@@ -39,6 +39,10 @@ impl Skyline {
     pub fn objects_over(&self, x0: f32, x1: f32) -> impl Iterator<Item = &Rect> {
         self.boxes.iter().filter(move |b| b[0] < x1 && b[2] > x0)
     }
+    /// Everything recorded, the staff's own box included.
+    pub fn occupied(&self) -> impl Iterator<Item = &Rect> {
+        self.boxes.iter().chain(&self.staves)
+    }
     /// The lowest bottom of what is drawn over [x0, x1], the staff aside.
     pub fn lowest_object(&self, x0: f32, x1: f32) -> Option<f32> {
         self.boxes.iter().filter(|b| b[0] < x1 && b[2] > x0).map(|b| b[3]).reduce(f32::max)
