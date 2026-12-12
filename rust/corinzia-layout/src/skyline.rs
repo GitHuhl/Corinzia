@@ -28,6 +28,10 @@ impl Skyline {
             self.boxes.push(r);
         }
     }
+    /// Everything recorded, the staff's own box included.
+    pub fn all_boxes(&self) -> impl Iterator<Item = &Rect> {
+        self.boxes.iter().chain(&self.staves)
+    }
     fn overlapping(&self, x0: f32, x1: f32) -> impl Iterator<Item = &Rect> {
         self.boxes.iter().chain(&self.staves).filter(move |b| b[0] < x1 && b[2] > x0)
     }

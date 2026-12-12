@@ -67,3 +67,30 @@ The output folder gets `report.txt`, `objects.txt`, `ours.png`,
 The traces carry the raw data that the report is built from: columns,
 springs, rods, line forces, breakings, and the grace springs (`GRACE`
 lines).
+
+## The vertical spacing debugger
+
+`examples/page_debug` lays a score out on pages with both engines, LilyPond
+held to our systems and our page breaks, so that only the vertical spacing
+differs:
+
+```text
+cargo run --release -p corinzia-layout --example page_debug -- <score> [--page-height <spaces>] [--movement <n>] [--out <dir>] [--no-names]
+```
+
+`--page-height` sets a shorter (or taller) page than A4, to spread a short
+piece over several pages. The output folder (default
+`target/page-debug/<name>`) gets `report.txt`, `ours-page<n>.png`, LilyPond's
+pages (`lilypond*.png`), both traces, `lilypond.ly` and `lilypond.log`.
+
+`report.txt` has two sections:
+
+1. **Staves.** Each staff's middle line, down from the paper's top edge, on
+   both sides, and its distance from the staff above (within a system) or
+   from the last staff of the system above.
+2. **Page springs.** Each page's springs from its top to its foot, as both
+   engines solved them: the space above each system, then the springs
+   between its staves, then the foot's. For each: ideal, least, stretch and
+   compress flexibility, and the solved length; and each page's force. Ours
+   are the `VPAGE`/`VSPRING` trace lines, LilyPond's `LYVPAGE`/`LYVSPRING`
+   (from `Page_layout_problem::find_system_offsets`).
