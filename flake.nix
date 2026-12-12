@@ -76,6 +76,14 @@
         preCheck = ''
           export CORINZIA_TEXT_FONT=${textFont pkgs}
           export CORINZIA_LILYPOND_FONTCONFIG=${lilypondFonts pkgs}
+          # The app's tests each open whole scores (up to 2.5 GB apiece), so
+          # one test thread per core can run the builder out of memory and get
+          # the test binary killed. Allow one thread per 3 GB available.
+          avail=$(awk '/MemAvailable/ {print int($2 / 3145728)}' /proc/meminfo 2>/dev/null || echo 1)
+          threads=$(( avail < NIX_BUILD_CORES ? avail : NIX_BUILD_CORES ))
+          threads=$(( threads < 1 ? 1 : threads ))
+          echo "test threads: $threads"
+          checkFlagsArray+=("--test-threads=$threads")
         '';
         postInstall = ''
           # The built-in instrument as a regular CLAP bundle, for other hosts too.

@@ -89,6 +89,10 @@ fn the_note_input_shadow_is_where_a_click_writes() {
         Item::Glyph { id: g, at, .. } if *g == id => Some(iced::Point::new(at.x + o.x, at.y + o.y)),
         _ => None,
     })).expect("engraved");
+    // The note above the staff can push the staff down (its skyline now
+    // reaches over the line); the shadow keeps its place on the staff.
+    let moved = a.score.pages[0].staves[0].top - st.top;
+    let spot = iced::Point::new(spot.x, spot.y + moved);
     assert!(head.distance(spot) < 0.05, "shadow {spot:?}, note {head:?}");
 }
 
@@ -1439,13 +1443,16 @@ fn the_festival_ending_has_no_collision_between_timpani_and_violins() {
     let violins = staves.iter().map(|s| s.part).max().unwrap() - 4;
     let (timp, vln) = (staves.iter().find(|s| s.part == violins - 1).unwrap().top, staves.iter().find(|s| s.part == violins).unwrap().top);
     assert!(vln > timp + 4.0);
-    let slurs: Vec<[f32; 4]> = page.items.iter().filter(|i| matches!(i, corinzia_layout::display::Item::Crescent { .. })).map(|i| i.bounds(font)).filter(|r| r[1] > timp + 4.0 && r[3] < vln).collect();
+    let slurs: Vec<_> = page.items.iter().filter(|i| matches!(i, corinzia_layout::display::Item::Crescent { .. })).map(|i| (i.bounds(font), i)).filter(|(r, _)| r[1] > timp + 4.0 && r[3] < vln).collect();
     assert!(!slurs.is_empty(), "the violins' slurs on the last page");
-    let under: Vec<[f32; 4]> = page.items.iter().filter(|i| !matches!(i, corinzia_layout::display::Item::Crescent { .. })).map(|i| i.bounds(font)).filter(|r| r[1] > timp + 4.5 && r[3] < timp + 9.0).collect();
+    let under: Vec<_> = page.items.iter().filter(|i| !matches!(i, corinzia_layout::display::Item::Crescent { .. })).map(|i| (i.bounds(font), i)).filter(|(r, _)| r[1] > timp + 4.5 && r[3] < timp + 9.0).collect();
     assert!(!under.is_empty(), "the timpani's dynamics");
-    for d in &under {
-        for s in &slurs {
-            let overlap = d[0] < s[2] && s[0] < d[2] && d[1] < s[3] && s[1] < d[3];
+    // Ink, not boxes: a mark may tuck into a slur's box, as in LilyPond.
+    let ink = |i: &corinzia_layout::display::Item| corinzia_layout::shape::item_pair(i, font);
+    for (d, di) in &under {
+        for (s, si) in &slurs {
+            let (p, q) = (ink(di), ink(si));
+            let overlap = d[0] < s[2] && s[0] < d[2] && d[1] < s[3] && s[1] < d[3] && p.down.distance(&q.up, 0.0) > 0.01 && q.down.distance(&p.up, 0.0) > 0.01;
             assert!(!overlap, "timpani mark {d:?} meets violin slur {s:?}");
         }
     }
