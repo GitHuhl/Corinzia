@@ -25,6 +25,7 @@ mod tuplets;
 mod dynamics;
 mod text;
 mod pages;
+mod page_breaking;
 mod spacer;
 mod outside;
 pub mod symbols;

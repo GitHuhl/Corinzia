@@ -53,7 +53,7 @@ pub fn traced_lilypond() -> Result<PathBuf, String> {
 pub fn run_traced(bin: &Path, ly: &str, dir: &Path) -> Result<String, String> {
     std::fs::write(dir.join("lilypond.ly"), ly).map_err(|e| e.to_string())?;
     let mut cmd = std::process::Command::new(bin);
-    cmd.current_dir(dir).args(["--png", "-dresolution=110", "-o", "lilypond", "lilypond.ly"]).env("LILYPOND_TRACE_SPACING", "1");
+    cmd.current_dir(dir).args(["--png", "-dresolution=110", "-ddebug-page-breaking-scoring", "-o", "lilypond", "lilypond.ly"]).env("LILYPOND_TRACE_SPACING", "1");
     if let Some(conf) = std::env::var_os("CORINZIA_LILYPOND_FONTCONFIG") {
         let cache = std::env::temp_dir().join("corinzia-lilypond-cache");
         let _ = std::fs::create_dir_all(cache.join("fontconfig"));

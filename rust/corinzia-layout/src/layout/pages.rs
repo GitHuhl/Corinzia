@@ -8,6 +8,10 @@
 
 use super::spacer::{Spacer, Spring};
 use super::*;
+use super::page_breaking;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use crate::contour::Contour;
 
 /// The spacing spec between staff `p` and the next (LilyPond's
@@ -231,24 +235,20 @@ pub struct PageSpec {
     pub footer: String,
     /// The title block on a page of its own, the music from the next.
     pub title_page: bool,
+    /// Pages other than the last filled to the bottom (false) or left
+    /// short (LilyPond's `ragged-bottom`).
+    pub ragged_bottom: bool,
 }
 
 impl Default for PageSpec {
     fn default() -> Self {
-        PageSpec { width: 132.3, height: 187.1, margin_x: 8.0, margin_y: 8.0, system_gap: 1.0, first_page: 1, bars_per_system: 0, page_numbers: true, space_pt: 0.0, header: "{part}".into(), footer: String::new(), title_page: false }
+        PageSpec { width: 132.3, height: 187.1, margin_x: 8.0, margin_y: 8.0, system_gap: 1.0, first_page: 1, bars_per_system: 0, page_numbers: true, space_pt: 0.0, header: "{part}".into(), footer: String::new(), title_page: false, ragged_bottom: false }
     }
 }
 
-/// LilyPond's `BAD_SPACING_PENALTY`: a breaking this bad is not one.
-const BAD_SPACING: f64 = 1e6;
-
-/// System breaks as LilyPond's optimal page breaker makes them on one
-/// page: see `break_range`. `force(a, b)` is the force of a line of bars
-/// `a..b` (LilyPond's `get_line_forces`: infinite where it cannot be).
-///
-/// A system always ends before a bar in `forced`; with `per_system` > 0
-/// systems hold that many bars instead (still ending at forced breaks).
-pub(super) fn break_systems(n: usize, force: impl Fn(usize, usize) -> f64, forced: &[usize], per_system: usize) -> Vec<(usize, usize)> {
+/// Systems of `per_system` bars each, ending at the forced breaks too
+/// (bars per system set by hand).
+fn fixed_systems(n: usize, forced: &[usize], per_system: usize) -> Vec<(usize, usize)> {
     let mut cuts: Vec<usize> = forced.iter().copied().filter(|&f| f > 0 && f < n).collect();
     cuts.push(0);
     cuts.push(n);
@@ -256,128 +256,14 @@ pub(super) fn break_systems(n: usize, force: impl Fn(usize, usize) -> f64, force
     cuts.dedup();
     let mut out = Vec::new();
     for seg in cuts.windows(2) {
-        let (lo, hi) = (seg[0], seg[1]);
-        if per_system > 0 {
-            let mut a = lo;
-            while a < hi {
-                let b = (a + per_system).min(hi);
-                out.push((a, b));
-                a = b;
-            }
-        } else {
-            out.extend(break_range(&force, lo, hi));
+        let mut a = seg[0];
+        while a < seg[1] {
+            let b = (a + per_system).min(seg[1]);
+            out.push((a, b));
+            a = b;
         }
     }
     out
-}
-
-/// The breaks of bars `lo..hi`, as LilyPond chooses them:
-///
-/// - For each number of lines, the breaking `Constrained_breaking` finds:
-///   least demerits, each line adding its force squared and the square
-///   of its change from the line before's (`combine_demerits`; the first
-///   line's from none).
-/// - Of those, the page breaker (`Optimal_page_breaking::solve`) keeps the
-///   one whose lines' forces squared sum least (`finalize_spacing_result`
-///   on one page that need not be filled: its page demerits are none),
-///   trying fewer lines than the ideal number, then more, until a count
-///   is hopeless.
-///
-/// (On real pages LilyPond also weighs how the systems fill them.)
-pub(super) fn break_range(force: &impl Fn(usize, usize) -> f64, lo: usize, hi: usize) -> Vec<(usize, usize)> {
-    let n = hi - lo;
-    if n == 0 {
-        return vec![];
-    }
-    // Every line that may be: lines[a][b - a - 1], from bar lo + a.
-    let mut lines: Vec<Vec<f64>> = vec![vec![f64::INFINITY; n]; n];
-    for a in 0..n {
-        for b in a + 1..=n {
-            let f = force(lo + a, lo + b);
-            lines[a][b - a - 1] = f;
-            if f.is_infinite() {
-                break;
-            }
-        }
-    }
-    let line = |a: usize, b: usize| lines[a][b - a - 1];
-    // best[k][b]: (demerits, the break before) of the best breaking of
-    // bars ..b into k + 1 lines.
-    let mut best: Vec<Vec<(f64, usize)>> = Vec::new();
-    for k in 0..n {
-        let mut row = vec![(f64::INFINITY, 0usize); n + 1];
-        for (b, cell) in row.iter_mut().enumerate().skip(k + 1) {
-            if k == 0 {
-                let f = line(0, b);
-                if f.is_finite() {
-                    *cell = (2.0 * f * f, 0);
-                }
-                continue;
-            }
-            // (LilyPond tries the latest break first and stops at the
-            // first line that cannot be.)
-            for a in (k..b).rev() {
-                let f = line(a, b);
-                if f.is_infinite() {
-                    break;
-                }
-                let (prev_dem, prev_a) = best[k - 1][a];
-                if prev_dem.is_infinite() {
-                    continue;
-                }
-                let prev_f = line(prev_a, a);
-                let dem = prev_dem + f * f + (prev_f - f) * (prev_f - f);
-                if dem < cell.0 {
-                    *cell = (dem, a);
-                }
-            }
-        }
-        best.push(row);
-    }
-    let breaking = |k: usize| -> Vec<(usize, usize)> {
-        let mut out = Vec::new();
-        let mut b = n;
-        for kk in (0..=k).rev() {
-            let a = best[kk][b].1;
-            out.push((a, b));
-            b = a;
-        }
-        out.reverse();
-        out
-    };
-    // Its lines' forces squared, summed.
-    let score = |k: usize| -> f64 {
-        if best[k][n].0.is_infinite() {
-            return f64::INFINITY;
-        }
-        breaking(k).iter().map(|&(a, b)| line(a, b).powi(2)).sum()
-    };
-    let Some(ideal) = (0..n).filter(|&k| best[k][n].0.is_finite()).min_by(|&x, &y| best[x][n].0.total_cmp(&best[y][n].0)) else {
-        return vec![(lo, hi)];
-    };
-    let mut pick = (f64::INFINITY, ideal);
-    for k in (0..=ideal).rev() {
-        let sc = score(k);
-        crate::trace!("BREAKS {} {sc:.6} {}", k + 1, if sc.is_finite() { breaking(k).iter().map(|&(a, b)| format!("{}:{:.6}", lo + b, line(a, b))).collect::<Vec<_>>().join(" ") } else { String::new() });
-        if sc < pick.0 {
-            pick = (sc, k);
-        }
-        if sc >= BAD_SPACING {
-            break;
-        }
-    }
-    for k in ideal + 1..n {
-        let sc = score(k);
-        crate::trace!("BREAKS {} {sc:.6} {}", k + 1, if sc.is_finite() { breaking(k).iter().map(|&(a, b)| format!("{}:{:.6}", lo + b, line(a, b))).collect::<Vec<_>>().join(" ") } else { String::new() });
-        if sc < pick.0 {
-            pick = (sc, k);
-        }
-        if sc >= BAD_SPACING {
-            break;
-        }
-    }
-    crate::trace!("PICK {} {:.6}", pick.1 + 1, pick.0);
-    breaking(pick.1).into_iter().map(|(a, b)| (lo + a, lo + b)).collect()
 }
 
 /// LilyPond's `indent-default` (paper-defaults-init.ly), in millimetres.
@@ -436,7 +322,6 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     let forced: Vec<usize> = score.breaks.iter().map(|b| b.0).chain(score.frames.iter().map(|f| f.at)).filter_map(bar_of).collect();
     let page_breaks: Vec<usize> = score.breaks.iter().filter(|b| b.1).filter_map(|b| bar_of(b.0)).collect();
     crate::trace!("STAGE breaking {line:.4} {:.4} {later_left:.4}", natural_line.left);
-    let systems = break_systems(ms.len(), force, &forced, page.bars_per_system);
 
     // Lay out each system, then stack them on pages by their real extents.
     let mut pages: Vec<DisplayList> = Vec::new();
@@ -501,6 +386,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     // and, below the title block, markup-system-spacing (padding 0.5,
     // stretch 30). `system_gap` is the padding between systems.
     let font = Font::bravura();
+    #[derive(Clone)]
     struct Sys {
         list: DisplayList,
         top_ref: f32, // the top staff's middle line, system y
@@ -524,21 +410,25 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
         let bot_ref = list.staves.last().map(|st| st.top + 2.0).unwrap_or(top_ref);
         (boxes, top_ref, bot_ref)
     };
-    let built_systems: Vec<(usize, Sys)> = systems
-        .iter()
-        .map(|&(a, b)| {
-            crate::trace!("STAGE system {a} {b}");
-            let Engraved { list, mut gaps } = system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), &[]);
-            let (boxes, top_ref, bot_ref) = measure(&list);
-            // (Staves that aren't one per spring, such as an ossia's
-            // extra, keep the system's height as engraved.)
-            if list.staves.len() != gaps.len() + 1 {
-                gaps.clear();
-            }
-            let (up, down) = outline(&boxes, top_ref, bot_ref);
-            (a, Sys { list, top_ref, bot_ref, gaps, up, down, frame: false, bars: (a, b) })
-        })
-        .collect();
+    // Each system engraved once, when a breaking first needs it.
+    let cache: RefCell<HashMap<(usize, usize), Rc<Sys>>> = RefCell::new(HashMap::new());
+    let system_at = |a: usize, b: usize| -> Rc<Sys> {
+        if let Some(s) = cache.borrow().get(&(a, b)) {
+            return s.clone();
+        }
+        crate::trace!("STAGE system {a} {b}");
+        let Engraved { list, mut gaps } = system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), &[]);
+        let (boxes, top_ref, bot_ref) = measure(&list);
+        // (Staves that aren't one per spring, such as an ossia's
+        // extra, keep the system's height as engraved.)
+        if list.staves.len() != gaps.len() + 1 {
+            gaps.clear();
+        }
+        let (up, down) = outline(&boxes, top_ref, bot_ref);
+        let s = Rc::new(Sys { list, top_ref, bot_ref, gaps, up, down, frame: false, bars: (a, b) });
+        cache.borrow_mut().insert((a, b), s.clone());
+        s
+    };
     // Frames go in before the system starting at their bar (at the end:
     // after the last), stacked and spaced like systems. A frame before a
     // page break takes the break; a blank page is a page to itself.
@@ -582,38 +472,120 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     };
     let mut frames: Vec<&Frame> = score.frames.iter().collect();
     frames.sort_by_key(|f| f.at);
-    let mut built: Vec<(usize, Sys)> = Vec::new();
-    let mut breaks_before: Vec<bool> = Vec::new();
-    let mut used = vec![false; frames.len()];
-    for (a, sys) in built_systems {
-        let start = ms[a].start;
-        let mut brk = page_breaks.contains(&a);
+    let frame_built: Vec<(Rc<Sys>, bool)> = frames.iter().map(|f| {
+        let (s, blank) = frame_sys(f);
+        (Rc::new(s), blank)
+    }).collect();
+    // The systems and frames, in order, of a set of systems; each with
+    // whether a page must start at it.
+    let entries = |systems: &[(usize, usize)]| -> Vec<(usize, Rc<Sys>, bool)> {
+        let mut out: Vec<(usize, Rc<Sys>, bool)> = Vec::new();
+        let mut used = vec![false; frames.len()];
+        for &(a, b) in systems {
+            let start = ms[a].start;
+            let mut brk = page_breaks.contains(&a);
+            let mut after_blank = false;
+            for (fi, f) in frames.iter().enumerate() {
+                if used[fi] || f.at > start {
+                    continue;
+                }
+                used[fi] = true;
+                let (fs, blank) = &frame_built[fi];
+                out.push((a, fs.clone(), brk || *blank || after_blank));
+                brk = false;
+                after_blank = *blank;
+            }
+            out.push((a, system_at(a, b), brk || after_blank));
+        }
+        // Frames at the end (after the last system).
         let mut after_blank = false;
-        for (fi, f) in frames.iter().enumerate() {
-            if used[fi] || f.at > start {
+        for (fi, _) in frames.iter().enumerate() {
+            if used[fi] {
                 continue;
             }
-            used[fi] = true;
-            let (fs, blank) = frame_sys(f);
-            built.push((a, fs));
-            breaks_before.push(brk || blank || after_blank);
-            brk = false;
-            after_blank = blank;
+            let (fs, blank) = &frame_built[fi];
+            out.push((usize::MAX, fs.clone(), *blank || after_blank));
+            after_blank = *blank;
         }
-        built.push((a, sys));
-        breaks_before.push(brk || after_blank);
-    }
-    // Frames at the end (after the last system).
-    let mut after_blank = false;
-    for (fi, f) in frames.iter().enumerate() {
-        if used[fi] {
-            continue;
+        out
+    };
+    // What the page breaker sees of them (`Line_details`), in LilyPond's
+    // y-up coordinates from the top staff's middle line; the title block
+    // first, kept with the first system.
+    let title_height = header.map(|(top, bottom)| (bottom - top) as f64);
+    let page_lines = |ent: &[(usize, Rc<Sys>, bool)], forces: &[f64]| -> page_breaking::Config {
+        let mut lines: Vec<page_breaking::Line> = Vec::new();
+        if let Some(h) = title_height {
+            let mut t = page_breaking::Line::markup((-h, 0.0), true);
+            t.no_page_break = true;
+            lines.push(t);
         }
-        let (fs, blank) = frame_sys(f);
-        built.push((usize::MAX, fs));
-        breaks_before.push(blank || after_blank);
-        after_blank = blank;
+        let mut k = 0;
+        for (a, s, brk) in ent {
+            if *brk && !lines.is_empty() {
+                lines.last_mut().unwrap().page_break = true;
+            }
+            // (Ink from the outlines; at least the staves themselves.)
+            let span = (s.bot_ref - s.top_ref) as f64;
+            let shape = (-(span + s.down.max_height().max(0.0)), s.up.max_height().max(0.0));
+            if *a == usize::MAX || s.list.staves.is_empty() {
+                lines.push(page_breaking::Line::markup(shape, false));
+            } else {
+                lines.push(page_breaking::Line::system(shape, (-((s.bot_ref - s.top_ref) as f64), 0.0), forces.get(k).copied().unwrap_or(0.0), page.system_gap as f64));
+                k += 1;
+            }
+        }
+        page_breaking::Config::new(lines)
+    };
+    let paper = page_breaking::Paper { page_height: (page.height - 2.0 * page.margin_y) as f64, paper_height: page.height as f64, ragged: page.ragged_bottom, ragged_last: true };
+    // Break lines and pages together (LilyPond's optimal page breaker):
+    // the movement in chunks between forced page breaks, a line never
+    // across a forced line break.
+    let (systems, per_page) = if page.bars_per_system > 0 {
+        let systems = fixed_systems(ms.len(), &forced, page.bars_per_system);
+        let forces: Vec<f64> = systems.iter().map(|&(a, b)| force(a, b)).collect();
+        let cfg = page_lines(&entries(&systems), &forces);
+        (systems, page_breaking::pages_of(&cfg, &paper))
+    } else {
+        let line_force = |a: usize, b: usize| if forced.iter().any(|&f| a < f && f < b) { f64::INFINITY } else { force(a, b) };
+        let mut cuts: Vec<usize> = page_breaks.iter().copied().filter(|&f| f > 0 && f < ms.len()).collect();
+        cuts.push(0);
+        cuts.push(ms.len());
+        cuts.sort();
+        cuts.dedup();
+        let chunks: Vec<page_breaking::Constrained> = cuts.windows(2).map(|w| page_breaking::Constrained::new(&line_force, w[0], w[1])).collect();
+        let breaking = |div: &[usize]| -> Vec<(usize, usize, f64)> { chunks.iter().zip(div).flat_map(|(c, &k)| c.breaking(k)).collect() };
+        let (div, per_page) = page_breaking::solve(&chunks, &paper, &mut |div: &[usize]| {
+            let lines = breaking(div);
+            let systems: Vec<(usize, usize)> = lines.iter().map(|l| (l.0, l.1)).collect();
+            let forces: Vec<f64> = lines.iter().map(|l| l.2).collect();
+            page_lines(&entries(&systems), &forces)
+        });
+        (breaking(&div).iter().map(|l| (l.0, l.1)).collect(), per_page)
+    };
+    for &(a, b) in &systems {
+        crate::trace!("CHOSEN {a} {b}");
     }
+    let ent = entries(&systems);
+    let built: Vec<(usize, Sys)> = ent.iter().map(|(a, s, _)| (*a, (**s).clone())).collect();
+    // The page ranges over `built` (the title line is not one of them).
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    let mut lo = 0usize;
+    for (pi, &c) in per_page.iter().enumerate() {
+        let c = if pi == 0 && title_height.is_some() { c.saturating_sub(1) } else { c };
+        let hi = (lo + c).min(built.len());
+        if hi > lo {
+            ranges.push((lo, hi));
+        }
+        lo = hi;
+    }
+    if lo < built.len() {
+        ranges.push((lo, built.len()));
+    }
+    if ranges.is_empty() && !built.is_empty() {
+        ranges.push((0, built.len()));
+    }
+
     // LilyPond's flexible vertical spacing (`Page_layout_problem`): a
     // spring from each system's (or frame's) reference line to the next's,
     // its least length raised to keep the skylines `padding` apart (the
@@ -693,66 +665,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
         sp.push(bottom_spring(&built[hi - 1].1));
         (sp, fixed)
     };
-    // The force that fills `room` (LilyPond's `Simple_spacer`; positive:
-    // stretched, negative: pressed towards the minima; None: the minima
-    // don't fit).
-    let solve = |sp: &[Spring], room: f32| -> (f64, bool) {
-        let mut spacer = Spacer::new();
-        for s in sp {
-            spacer.add_spring(*s);
-        }
-        let sol = spacer.solve(room as f64, false);
-        (sol.force, sol.fits)
-    };
-    let force = |sp: &[Spring], room: f32| -> Option<f32> {
-        let (f, fits) = solve(sp, room);
-        fits.then_some(f as f32)
-    };
-    // Page breaks as LilyPond's optimal page breaker weighs them: each page
-    // costs its force squared, stretched or squeezed (the last page only if
-    // squeezed: it may stay short), and the cheapest set of pages wins.
-    let starts_page = |k: usize| k > 0 && breaks_before[k];
-    let n = built.len();
-    let fits = |lo: usize, hi: usize| -> Option<f32> {
-        if (lo + 1..hi).any(starts_page) {
-            return None;
-        }
-        let (sp, fixed) = springs_of(lo, hi, lo == 0);
-        force(&sp, avail - fixed)
-    };
-    // best[k] = (pages, cost) for systems 0..k, from[k] = where its last page starts.
-    let mut best = vec![(usize::MAX, f32::INFINITY); n + 1];
-    let mut from = vec![0usize; n + 1];
-    best[0] = (0, 0.0);
-    for hi in 1..=n {
-        for lo in (0..hi).rev() {
-            if best[lo].0 == usize::MAX {
-                continue;
-            }
-            let f = match fits(lo, hi) {
-                Some(f) => f,
-                None if hi - lo == 1 => 0.0, // a system taller than the page
-                None => break,
-            };
-            // The last page may stay short, but not be squeezed for free.
-            let cost = if hi == n { f.min(0.0).powi(2) } else { f * f };
-            let cand = (best[lo].0 + 1, best[lo].1 + cost);
-            if cand.1 < best[hi].1 || cand.1 == best[hi].1 && cand.0 < best[hi].0 {
-                best[hi] = cand;
-                from[hi] = lo;
-            }
-            if starts_page(lo) {
-                break;
-            }
-        }
-    }
-    let mut ranges = Vec::new();
-    let mut hi = n;
-    while hi > 0 {
-        ranges.push((from[hi], hi));
-        hi = from[hi];
-    }
-    ranges.reverse();
+    // (Pages come from the page breaker above.)
     // The force of the page before (the last page is spaced with it).
     let mut last_page_force = 0.0f64;
     for (pi, &(lo, hi)) in ranges.iter().enumerate() {

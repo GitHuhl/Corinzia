@@ -250,7 +250,7 @@ fn breaks(s: &Score, line_sp: f32) -> Option<(Vec<i64>, Vec<i64>)> {
     // (Both with LilyPond's 15 mm first-system indent, at its 20-point
     // staff, on one tall page: line breaking alone, not page filling.)
     // (The staves run from margin to margin: the page's width less both.)
-    let spec = corinzia_layout::PageSpec { width: line_sp + 2.0 * 8.0, height: 10_000.0, space_pt: LY_SPACE_MM * 72.0 / 25.4, ..Default::default() };
+    let spec = corinzia_layout::PageSpec { width: line_sp + 2.0 * 8.0, height: 10_000.0, ragged_bottom: true, space_pt: LY_SPACE_MM * 72.0 / 25.4, ..Default::default() };
     let pages = corinzia_layout::layout_pages(s, &opt, &spec);
     let mut ours: Vec<i64> = Vec::new();
     for p in &pages {
@@ -572,3 +572,58 @@ fn hairpins_against_lilypond() {
     assert!(e_open / n as f32 <= 0.12, "hairpin openings differ from LilyPond's");
     assert!(worst <= 0.6, "a hairpin end far from LilyPond's: {worst}");
 }
+
+/// Systems on each page, LilyPond's and ours, for one line width and
+/// printable page height (staff spaces): the optimal page breaker, its
+/// page forces weighed with the line forces. Both without titles,
+/// headers or footers, the margins 8 spaces.
+fn page_breaks(s: &Score, line_sp: f32, height_sp: f32) -> Option<(Vec<usize>, Vec<usize>)> {
+    let page = corinzia_export::lilypond::Page { width: line_sp + 16.0, height: height_sp + 16.0, margin_x: 8.0, margin_y: 8.0, space_mm: LY_SPACE_MM };
+    let paper = "oddHeaderMarkup = ##f evenHeaderMarkup = ##f oddFooterMarkup = ##f evenFooterMarkup = ##f \
+         #(define (page-post-process layout pages) (for-each (lambda (p) (format #t \"PAGE ~a\\n\" (length (filter (lambda (l) (not (ly:prob-property l 'is-title #f))) (ly:prob-property p 'lines))))) pages))";
+    // (No instrument names, on either side.)
+    let mut s = s.clone();
+    for p in &mut s.parts {
+        p.name.clear();
+        p.abbr.clear();
+    }
+    let s = &s;
+    let ly = corinzia_export::lilypond::score(s, &corinzia_export::lilypond::Options { report: true, page: Some(page), paper: paper.into(), ..Default::default() });
+    if let Ok(d) = std::env::var("CORINZIA_DUMP_LY") {
+        let _ = std::fs::write(format!("{d}/pages-{}-{line_sp}-{height_sp}.ly", s.meter.first().map(|m| m.num).unwrap_or(0)), &ly);
+    }
+    // (LilyPond's default backend: its SVG one breaks some pages
+    // differently.)
+    let png = std::env::temp_dir().join(format!("corinzia-pages-{}.png", std::process::id()));
+    let (text, complaints) = common::run(&ly, Some(&png))?;
+    let _ = std::fs::remove_file(&png);
+    assert!(complaints.is_empty(), "LilyPond could not read the export:\n{}", complaints.join("\n"));
+    let ly_pages: Vec<usize> = text.lines().filter_map(|l| l.strip_prefix("PAGE ")).map(|n| n.trim().parse().unwrap()).collect();
+    let opt = Options { names: false, ..common::lilypond_options() };
+    let spec = corinzia_layout::PageSpec { width: line_sp + 2.0 * 8.0, height: height_sp + 16.0, margin_y: 8.0, page_numbers: false, header: String::new(), space_pt: LY_SPACE_MM * 72.0 / 25.4, ..Default::default() };
+    let ours: Vec<usize> = corinzia_layout::layout_pages(s, &opt, &spec).iter().map(|p| p.staves.iter().map(|st| st.system as usize + 1).max().unwrap_or(0)).collect();
+    Some((ly_pages, ours))
+}
+
+#[test]
+fn page_breaks_against_lilypond() {
+    let pieces = common::scores::line_break_pieces();
+    let (mut same, mut total) = (0, 0);
+    for (name, s) in &pieces {
+        for (w, h) in [(60.0, 40.0), (60.0, 55.0), (75.0, 35.0), (75.0, 50.0), (90.0, 30.0), (90.0, 45.0), (105.0, 28.0), (105.0, 40.0)] {
+            let Some((ly, ours)) = page_breaks(s, w, h) else {
+                eprintln!("lilypond not found; skipping");
+                return;
+            };
+            total += 1;
+            if ly == ours {
+                same += 1;
+            } else {
+                eprintln!("{name}, line {w}, page {h}: lilypond {ly:?}\n                         ours     {ours:?}");
+            }
+        }
+    }
+    eprintln!("same systems per page as LilyPond at {same} of {total} pages");
+    assert!(same * 8 >= total * 7, "page breaking drifted from LilyPond's: {same} of {total}");
+}
+

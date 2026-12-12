@@ -2,7 +2,7 @@
 Accidental 0.09 0.02 0 1
 BarLine 0.28 0.00 0 0
 Clef 0.04 0.11 0 0
-InstrumentName 0.73 0.15 0 0
+InstrumentName 0.73 0.09 0 0
 NoteHead 0.00 0.00 0 0
 Stem 0.01 0.04 0 0
 SystemStartBar 0.05 0.00 0 0

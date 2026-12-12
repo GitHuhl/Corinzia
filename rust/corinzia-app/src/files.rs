@@ -173,6 +173,7 @@ pub fn page_setup(l: &corinzia_model::Layout, part: bool) -> (Options, PageSpec)
         header: l.header.clone(),
         footer: l.footer.clone(),
         title_page: l.title_page,
+        ragged_bottom: false,
     };
     (opt, spec)
 }
