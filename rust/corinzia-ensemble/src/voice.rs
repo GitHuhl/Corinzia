@@ -361,6 +361,8 @@ pub struct Voice {
     /// Accepts the technique controller and CC1 while held.
     pub sustained: bool,
     pub patch: usize,
+    /// The electric bass's instrument in the pool ([`crate::bass`]).
+    pub bass: Option<usize>,
     model: Model,
     tech: u8,
     sr: f32,
@@ -528,6 +530,7 @@ impl Voice {
         Voice {
             active: false,
             releasing: false,
+            bass: None,
             note_id: -1,
             port: 0,
             channel: 0,
@@ -647,6 +650,7 @@ impl Voice {
         self.key = key;
         self.age = age;
         self.patch = patch;
+        self.bass = None;
         self.tech = technique;
         self.physical = false;
         self.ph_n = 0;
@@ -657,7 +661,7 @@ impl Voice {
             (Model::Bowed, tech::COL_LEGNO) => Model::Pluck(0.9),
             (m, _) => m,
         };
-        let percussive = matches!(self.model, Model::Pluck(_) | Model::Piano | Model::Mallet(_) | Model::Timpani | Model::Kit);
+        let percussive = matches!(self.model, Model::Pluck(_) | Model::ElectricBass(_) | Model::Piano | Model::Mallet(_) | Model::Timpani | Model::Kit);
         self.sustained = !percussive;
         // A held sound starts at its attack level (an accent, an sfz) and
         // settles to the prevailing dynamic.
@@ -855,6 +859,8 @@ impl Voice {
         }
         let p = self.p();
         let time = match self.model {
+            // GatorBass's own release (see `Synth::note_off`).
+            Model::ElectricBass(_) => 0.1,
             // Struck sounds ring on (the vibraphone's pedal is down).
             Model::Mallet(i) if i != 4 => return,
             Model::Kit | Model::Timpani => return,
@@ -1347,6 +1353,10 @@ impl Voice {
     pub fn render_with(&mut self, out: &mut [f32], bend: f32, trims: &[f32], pool: &mut PlayerPool) -> bool {
         if !self.active {
             return false;
+        }
+        // The electric bass sounds through its instrument (`crate::bass`).
+        if matches!(self.model, Model::ElectricBass(_)) {
+            return true;
         }
         if self.physical && self.ph_seats.each().all(|(seat, _)| pool.has(seat)) {
             self.render_physical(out, bend, trims, pool);
@@ -2002,6 +2012,12 @@ pub fn measure_note(patch: usize, sample_rate: f64, pool: Option<&mut PlayerPool
 /// As [`measure_note`], at a dynamic (0..1).
 pub fn measure_at(patch: usize, sample_rate: f64, pool: Option<&mut PlayerPool>, technique: u8, key: i16, d: f32) -> f32 {
     let p = &PATCHES[patch];
+    let sr = sample_rate as f32;
+    if let Model::ElectricBass(style) = p.model {
+        let mut buf = vec![0.0f32; (0.1 * sr) as usize];
+        crate::bass::render_note(style, sample_rate, key, d, &mut buf);
+        return weighted_rms(&buf, 0, sr);
+    }
     let mut v = Voice::new(sample_rate);
     v.start(patch, technique, 0, 0, 0, key, d, Some(d), 0, 1);
     let mut empty = PlayerPool::empty();
@@ -2015,7 +2031,6 @@ pub fn measure_at(patch: usize, sample_rate: f64, pool: Option<&mut PlayerPool>,
         }
         None => &mut empty,
     };
-    let sr = sample_rate as f32;
     let (from, to) = if v.sustained && !v.ph_pluck { (0.3, 0.8) } else { (0.0, 0.1) };
     let n = (to * sr) as usize;
     let mut buf = vec![0.0f32; n];
@@ -2023,10 +2038,16 @@ pub fn measure_at(patch: usize, sample_rate: f64, pool: Option<&mut PlayerPool>,
     for chunk in buf.chunks_mut(256) {
         v.render_with(chunk, 0.0, &ones, pool);
     }
+    weighted_rms(&buf, (from * sr) as usize, sr)
+}
+
+/// RMS from sample `start` on, the bass weighed less (a first-order
+/// high-pass at 200 Hz).
+fn weighted_rms(buf: &[f32], start: usize, sr: f32) -> f32 {
+    let n = buf.len();
     let a = (-TAU * 200.0 / sr).exp();
     let (mut prev_x, mut prev_y) = (0.0, 0.0);
     let mut sum = 0.0f64;
-    let start = (from * sr) as usize;
     for (i, &x) in buf.iter().enumerate() {
         let y = a * (prev_y + x - prev_x);
         prev_x = x;

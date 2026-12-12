@@ -19,6 +19,11 @@ fn pool() -> voice::PlayerPool {
 }
 
 fn note(patch: usize, key: i16, vel: f32, secs: f32, hold: f32) -> Vec<f32> {
+    // The electric bass plays through its instrument (GatorBass).
+    let mut out = vec![0.0; (secs * SR as f32) as usize];
+    if corinzia_ensemble::bass::play(patch, SR, key, vel, (hold * SR as f32) as usize, &mut out) {
+        return out;
+    }
     let mut v = Voice::new(SR);
     v.start(patch, tech::ORD, 0, 0, 0, key, vel, Some(vel), 0, 7);
     let mut pool = pool();

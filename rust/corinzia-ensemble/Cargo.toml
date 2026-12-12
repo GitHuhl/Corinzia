@@ -10,3 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 clap-sys = "0.5"
+# GatorBass, the electric bass (see src/bass.rs): its own repository, where
+# every change to the model is made; pinned to a commit (the flake holds
+# its source's hash: update both together).
+gatorbass-dsp = { git = "https://github.com/GitHuhl/gatorbass", rev = "56d1ee758f25aa60952a56ba2c13349887dc636a" }

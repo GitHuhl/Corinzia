@@ -8,6 +8,7 @@
 //! way an orchestra is: brass over woodwinds at ff, a solo flute under a
 //! string section, a clarinet that can fade to almost nothing.
 
+use crate::bass::Style;
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,6 +34,8 @@ pub enum Model {
     Kit,
     /// A soft synthesizer pad: anything else.
     Pad,
+    /// The electric bass: GatorBass, physically modelled ([`crate::bass`]).
+    ElectricBass(crate::bass::Style),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -224,9 +227,14 @@ pub static PATCHES: [Patch; COUNT] = [
     timing(base("Drum kit", Model::Kit, 0.0, 30.0, 38), 0.001, 0.1, 1.0),
     timing(tone(base("Synth pad", Model::Pad, -4.0, 24.0, 60), 1.5, 6.0), 0.15, 0.4, 2.0),
     timing(tone(base("Sine", Model::Pad, -6.0, 24.0, 60), 1.0, 1.0), 0.006, 0.15, 2.0),
+    // 47..=50: electric basses (GatorBass)
+    base("Electric bass (finger)", Model::ElectricBass(Style::Finger), -4.0, 24.0, 40),
+    base("Electric bass (pick)", Model::ElectricBass(Style::Pick), -4.0, 24.0, 40),
+    base("Slap bass", Model::ElectricBass(Style::Slap), -3.0, 26.0, 40),
+    base("Fretless bass", Model::ElectricBass(Style::Fretless), -5.0, 24.0, 40),
 ];
 
-pub const COUNT: usize = 47;
+pub const COUNT: usize = 51;
 pub const KIT: usize = 44;
 pub const SINE: usize = 46;
 
@@ -289,8 +297,12 @@ pub fn patch_for(program: u8, bank: u16) -> usize {
         15 => 37,
         16..=20 => 34,
         21..=23 => 35,
-        24..=31 => 11,
-        32..=39 => 11,
+        24..=32 => 11,
+        33 => 47,
+        34 => 48,
+        35 => 50,
+        36 | 37 => 49,
+        38 | 39 => 11,
         40 => 5,
         41 => 6,
         42 => 7,

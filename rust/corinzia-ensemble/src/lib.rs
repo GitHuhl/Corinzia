@@ -32,6 +32,7 @@ use clap_sys::version::CLAP_VERSION;
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
 
+pub mod bass;
 pub mod dsp;
 pub mod effects;
 pub mod patches;
@@ -148,6 +149,8 @@ struct Synth {
     voices: Vec<Voice>,
     /// The bowed strings' players, shared by the voices.
     pool: voice::PlayerPool,
+    /// The electric basses (GatorBass), one per channel playing one.
+    basses: bass::BassPool,
     clock: u64,
     trims: &'static [f32; patches::COUNT],
     scratch: Vec<f32>,
@@ -161,6 +164,7 @@ impl Synth {
     fn new_voices(&mut self) {
         self.voices = (0..VOICES).map(|_| Voice::new(self.sample_rate)).collect();
         self.pool = voice::PlayerPool::new(self.sample_rate, voice::SOLOS, voice::GROUPS);
+        self.basses = bass::BassPool::new(self.sample_rate, bass::BASSES);
         self.scratch = vec![0.0; 1024];
     }
 
@@ -199,6 +203,20 @@ impl Synth {
         // bow change or a new breath, not a start from silence.
         let follows = self.voices.iter().any(|v| v.is_ringing() && v.channel as usize == ch && v.patch == c.patch);
         self.voices[i].start(c.patch, c.technique, note_id, port, channel, key, velocity, c.dynamic, self.clock, seed);
+        // The electric bass: the note on the channel's GatorBass.
+        if let patches::Model::ElectricBass(style) = patches::PATCHES[c.patch].model {
+            let ch16 = ch as i16;
+            let b = self.basses.bind(ch16, c.patch, style, self.clock);
+            self.voices[i].bass = b;
+            match b.and_then(|b| self.basses.of(b, ch16)) {
+                Some(inst) => {
+                    inst.pitch_bend(c.bend / 2.0);
+                    inst.note_on(key as i32, bass::velocity(velocity));
+                }
+                None => self.voices[i].active = false,
+            }
+            return;
+        }
         self.voices[i].express(Some(c.bow), c.vibrato);
         // The stroke: as written, else down and up by turns.
         use voice::articulation as a;
@@ -247,6 +265,9 @@ impl Synth {
             let by_id = note_id >= 0 && v.note_id == note_id;
             let by_key = note_id < 0 && (key < 0 || v.key == key) && (channel < 0 || v.channel == channel);
             if by_id || by_key {
+                if let Some(inst) = v.bass.and_then(|b| self.basses.of(b, v.channel)) {
+                    inst.note_off(v.key as i32);
+                }
                 v.release();
             }
         }
@@ -279,6 +300,12 @@ impl Synth {
             BOW_CC => c.bow = pace_of(value),
             VIBRATO_CC => c.vibrato = value as f32 / 127.0,
             120 | 123 => {
+                for b in self.basses.basses.iter_mut().filter(|b| b.channel as usize == ch) {
+                    if cc == 120 {
+                        b.inst.cc(120, 1.0);
+                    }
+                    b.inst.all_notes_off();
+                }
                 for v in self.voices.iter_mut().filter(|v| v.active && v.channel as usize == ch) {
                     if cc == 120 {
                         v.active = false;
@@ -351,11 +378,20 @@ impl Synth {
             self.scratch.resize(n, 0.0);
         }
         let trims = self.trims;
+        self.render_basses(left, trims);
         for v in self.voices.iter_mut().filter(|v| v.active) {
             let c = self.channels[(v.channel & 15).max(0) as usize];
             let buf = &mut self.scratch[..n];
             buf.fill(0.0);
-            let alive = v.render_with(buf, c.bend, trims, &mut self.pool);
+            let alive = match v.bass {
+                // An electric bass's note lasts as long as its string sounds.
+                Some(b) => {
+                    let sounding = self.basses.of(b, v.channel).is_some_and(|inst| inst.key_sounding(v.key as i32));
+                    v.active = sounding || !v.releasing;
+                    v.active
+                }
+                None => v.render_with(buf, c.bend, trims, &mut self.pool),
+            };
             let g = self.gain * c.expression * c.volume;
             for (l, x) in left.iter_mut().zip(buf.iter()) {
                 *l += x * g;
@@ -378,6 +414,28 @@ impl Synth {
             }
         }
         right.copy_from_slice(left);
+    }
+
+    /// Adds the electric basses (mono, as the other sounds) to `out`.
+    fn render_basses(&mut self, out: &mut [f32], trims: &[f32; patches::COUNT]) {
+        let n = out.len();
+        let pool = &mut self.basses;
+        if pool.left.len() < n {
+            pool.left.resize(n, 0.0);
+            pool.right.resize(n, 0.0);
+        }
+        for b in pool.basses.iter_mut().filter(|b| b.channel >= 0) {
+            let c = self.channels[(b.channel & 15) as usize];
+            b.inst.pitch_bend(c.bend / 2.0);
+            let (l, r) = (&mut pool.left[..n], &mut pool.right[..n]);
+            l.fill(0.0);
+            r.fill(0.0);
+            b.inst.process(l, r);
+            let g = 0.5 * self.gain * c.expression * c.volume * trims[b.patch];
+            for ((o, a), b) in out.iter_mut().zip(l.iter()).zip(r.iter()) {
+                *o += (a + b) * g;
+            }
+        }
     }
 }
 
@@ -406,6 +464,7 @@ unsafe extern "C" fn reset(p: *const clap_plugin) {
     for v in s.voices.iter_mut() {
         v.active = false;
     }
+    s.basses.reset();
     for c in s.channels.iter_mut() {
         c.bend = 0.0;
         c.dynamic = None;
@@ -631,6 +690,7 @@ unsafe extern "C" fn factory_create(_f: *const clap_plugin_factory, host: *const
         channels: [Channel::default(); 16],
         voices: Vec::new(),
         pool: voice::PlayerPool::empty(),
+        basses: bass::BassPool::empty(),
         clock: 0,
         trims: {
             // Made here, on the main thread, never on the audio thread.
@@ -712,6 +772,21 @@ mod tests {
 
     fn db(x: &[f32]) -> f32 {
         10.0 * (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).max(1e-20).log10()
+    }
+
+    #[test]
+    fn the_electric_bass_plays_through_gatorbass_and_its_notes_end() {
+        let s = synth();
+        s.program(3, 33);
+        s.note_on(1, 0, 3, 40, 0.7);
+        let v = s.voices.iter().find(|v| v.active).unwrap();
+        assert!(v.bass.is_some(), "on the channel's GatorBass");
+        let x = render(s, 0.3);
+        assert!(db(&x) > -60.0, "sounds: {:.1} dB", db(&x));
+        s.note_off(1, 3, 40);
+        let tail = render(s, 3.0);
+        assert!(db(&tail[tail.len() - 4800..]) < db(&x) - 40.0, "stopped on release");
+        assert!(s.voices.iter().all(|v| !v.active), "the note has ended");
     }
 
     #[test]

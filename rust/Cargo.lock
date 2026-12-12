@@ -893,6 +893,7 @@ name = "corinzia-ensemble"
 version = "0.3.58"
 dependencies = [
  "clap-sys",
+ "gatorbass-dsp",
 ]
 
 [[package]]
@@ -1504,6 +1505,11 @@ dependencies = [
  "pin-project-lite",
  "slab",
 ]
+
+[[package]]
+name = "gatorbass-dsp"
+version = "0.1.0"
+source = "git+https://github.com/GitHuhl/gatorbass?rev=56d1ee758f25aa60952a56ba2c13349887dc636a#56d1ee758f25aa60952a56ba2c13349887dc636a"
 
 [[package]]
 name = "gethostname"

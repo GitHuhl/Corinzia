@@ -36,6 +36,12 @@ keep their own licences. Two of them write its compressed audio:
   MIT or Apache-2.0. It follows the WavPack format and reference code by
   David Bryant (BSD-3-Clause).
 
+The electric bass, **GatorBass** (`gatorbass-dsp`, a physically modelled
+bass: string waveguides, playing noises, pickups and tone stage), is a git
+dependency of `rust/corinzia-ensemble`, from
+https://github.com/GitHuhl/gatorbass, under the MIT licence (its `LICENSE`).
+Its model is maintained there, not in Corinzia.
+
 The singing voice, CHIMERA, and its dictionaries are listed with their
 licences in `assets/chimera/` and `docs/CHIMERA.md`.
 
