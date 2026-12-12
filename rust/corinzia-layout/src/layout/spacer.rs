@@ -74,6 +74,11 @@ impl Spring {
             self.update_blocking();
         }
     }
+    /// `ensure_min_distance`: the least length raised to `d` (if it is
+    /// more), the strengths kept.
+    pub(crate) fn ensure_min(&mut self, d: f64) {
+        self.set_min(d.max(self.min));
+    }
     pub(crate) fn set_inv_stretch(&mut self, f: f64) {
         if f.is_finite() && f >= 0.0 {
             self.inv_stretch = f;
