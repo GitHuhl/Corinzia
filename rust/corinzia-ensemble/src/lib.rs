@@ -33,6 +33,7 @@ use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
 
 pub mod bass;
+pub mod piano;
 pub mod dsp;
 pub mod effects;
 pub mod patches;
@@ -124,6 +125,8 @@ struct Channel {
     volume: f32,
     /// Pitch bend in semitones (the usual ±2 range).
     bend: f32,
+    /// The pedals' controllers (64 sustain, 66 sostenuto, 67 soft).
+    pedals: [u8; 3],
     /// How many play its part (0: the sound's own).
     players: u8,
     /// The next slurred note's move (`SLIDE_CC`), if the player said.
@@ -136,7 +139,7 @@ struct Channel {
 
 impl Default for Channel {
     fn default() -> Self {
-        Channel { program: 0, bank_msb: 0, bank_lsb: 0, patch: patches::patch_for(0, 0), dynamic: None, technique: 0, articulation: 0, down_bow: true, legato: false, expression: 1.0, volume: 1.0, bend: 0.0, players: 0, slide: None, bow: 1.0, vibrato: 1.0 }
+        Channel { program: 0, bank_msb: 0, bank_lsb: 0, patch: patches::patch_for(0, 0), dynamic: None, technique: 0, articulation: 0, down_bow: true, legato: false, expression: 1.0, volume: 1.0, bend: 0.0, pedals: [0; 3], players: 0, slide: None, bow: 1.0, vibrato: 1.0 }
     }
 }
 
@@ -151,6 +154,8 @@ struct Synth {
     pool: voice::PlayerPool,
     /// The electric basses (GatorBass), one per channel playing one.
     basses: bass::BassPool,
+    /// The pianos (unsampled-piano's engine), one per channel playing one.
+    pianos: piano::PianoPool,
     clock: u64,
     trims: &'static [f32; patches::COUNT],
     scratch: Vec<f32>,
@@ -165,6 +170,8 @@ impl Synth {
         self.voices = (0..VOICES).map(|_| Voice::new(self.sample_rate)).collect();
         self.pool = voice::PlayerPool::new(self.sample_rate, voice::SOLOS, voice::GROUPS);
         self.basses = bass::BassPool::new(self.sample_rate, bass::BASSES);
+        self.pianos = piano::PianoPool::new(self.sample_rate);
+        self.pianos.prepare(piano::PIANOS);
         self.scratch = vec![0.0; 1024];
     }
 
@@ -212,6 +219,23 @@ impl Synth {
                 Some(inst) => {
                     inst.pitch_bend(c.bend / 2.0);
                     inst.note_on(key as i32, bass::velocity(velocity));
+                }
+                None => self.voices[i].active = false,
+            }
+            return;
+        }
+        // The piano: the note on the channel's engine.
+        if patches::PATCHES[c.patch].model == patches::Model::Piano {
+            let ch16 = ch as i16;
+            let p = self.pianos.bind(ch16, c.patch, self.clock);
+            self.voices[i].piano = p;
+            match p.and_then(|p| self.pianos.of(p, ch16)) {
+                Some(piano) => {
+                    // The pedals as the channel has them, on an engine just taken.
+                    for (cc, v) in [(64, c.pedals[0]), (66, c.pedals[1]), (67, c.pedals[2])] {
+                        piano.pedal(cc, v);
+                    }
+                    piano.note_on(key, velocity);
                 }
                 None => self.voices[i].active = false,
             }
@@ -268,6 +292,9 @@ impl Synth {
                 if let Some(inst) = v.bass.and_then(|b| self.basses.of(b, v.channel)) {
                     inst.note_off(v.key as i32);
                 }
+                if let Some(p) = v.piano.and_then(|p| self.pianos.of(p, v.channel)) {
+                    p.note_off(v.key);
+                }
                 v.release();
             }
         }
@@ -299,7 +326,16 @@ impl Synth {
             SLIDE_CC => c.slide = slide_seconds(value),
             BOW_CC => c.bow = pace_of(value),
             VIBRATO_CC => c.vibrato = value as f32 / 127.0,
+            64 | 66 | 67 => {
+                c.pedals[match cc { 64 => 0, 66 => 1, _ => 2 }] = value;
+                if let Some(p) = self.pianos.on(ch as i16) {
+                    p.pedal(cc, value);
+                }
+            }
             120 | 123 => {
+                if let Some(p) = self.pianos.on(ch as i16) {
+                    p.all_notes_off();
+                }
                 for b in self.basses.basses.iter_mut().filter(|b| b.channel as usize == ch) {
                     if cc == 120 {
                         b.inst.cc(120, 1.0);
@@ -324,6 +360,12 @@ impl Synth {
                 (c.bow, c.vibrato) = (1.0, 1.0);
                 c.expression = 1.0;
                 c.bend = 0.0;
+                c.pedals = [0; 3];
+                if let Some(p) = self.pianos.on(ch as i16) {
+                    for cc in [64, 66, 67] {
+                        p.pedal(cc, 0);
+                    }
+                }
             }
             _ => {}
         }
@@ -379,6 +421,11 @@ impl Synth {
         }
         let trims = self.trims;
         self.render_basses(left, trims);
+        let (gain, channels) = (self.gain, &self.channels);
+        self.pianos.render(left, |ch, patch| {
+            let c = channels[(ch & 15) as usize];
+            gain * c.expression * c.volume * trims[patch]
+        });
         for v in self.voices.iter_mut().filter(|v| v.active) {
             let c = self.channels[(v.channel & 15).max(0) as usize];
             let buf = &mut self.scratch[..n];
@@ -390,7 +437,15 @@ impl Synth {
                     v.active = sounding || !v.releasing;
                     v.active
                 }
-                None => v.render_with(buf, c.bend, trims, &mut self.pool),
+                None => match v.piano {
+                    // A piano's note lasts as long as its string sounds.
+                    Some(p) => {
+                        let sounding = self.pianos.of(p, v.channel).is_some_and(|p| p.key_sounding(v.key));
+                        v.active = sounding || !v.releasing;
+                        v.active
+                    }
+                    None => v.render_with(buf, c.bend, trims, &mut self.pool),
+                },
             };
             let g = self.gain * c.expression * c.volume;
             for (l, x) in left.iter_mut().zip(buf.iter()) {
@@ -465,6 +520,7 @@ unsafe extern "C" fn reset(p: *const clap_plugin) {
         v.active = false;
     }
     s.basses.reset();
+    s.pianos.reset();
     for c in s.channels.iter_mut() {
         c.bend = 0.0;
         c.dynamic = None;
@@ -472,6 +528,7 @@ unsafe extern "C" fn reset(p: *const clap_plugin) {
         c.technique = 0;
         c.articulation = 0;
         c.down_bow = true;
+        c.pedals = [0; 3];
     }
 }
 
@@ -691,6 +748,7 @@ unsafe extern "C" fn factory_create(_f: *const clap_plugin_factory, host: *const
         voices: Vec::new(),
         pool: voice::PlayerPool::empty(),
         basses: bass::BassPool::empty(),
+        pianos: piano::PianoPool::empty(),
         clock: 0,
         trims: {
             // Made here, on the main thread, never on the audio thread.
@@ -786,6 +844,27 @@ mod tests {
         s.note_off(1, 3, 40);
         let tail = render(s, 3.0);
         assert!(db(&tail[tail.len() - 4800..]) < db(&x) - 40.0, "stopped on release");
+        assert!(s.voices.iter().all(|v| !v.active), "the note has ended");
+    }
+
+    #[test]
+    fn the_piano_plays_through_its_engine_and_the_pedal_holds_it() {
+        let s = synth();
+        s.program(2, 0);
+        s.note_on(1, 0, 2, 60, 0.7);
+        assert!(s.voices.iter().find(|v| v.active).unwrap().piano.is_some(), "on the channel's piano");
+        let x = render(s, 0.3);
+        assert!(db(&x) > -60.0, "sounds: {:.1} dB", db(&x));
+        // Pedal down, key up: the string rings on.
+        s.control(2, 64, 127);
+        s.note_off(1, 2, 60);
+        let held = render(s, 1.0);
+        assert!(db(&held[held.len() - 4800..]) > db(&x) - 30.0, "held by the pedal");
+        assert!(s.voices.iter().any(|v| v.active), "still sounding");
+        // Pedal up: damped, the note ends.
+        s.control(2, 64, 0);
+        let tail = render(s, 2.0);
+        assert!(db(&tail[tail.len() - 4800..]) < db(&x) - 40.0, "damped when the pedal lifts");
         assert!(s.voices.iter().all(|v| !v.active), "the note has ended");
     }
 

@@ -363,6 +363,8 @@ pub struct Voice {
     pub patch: usize,
     /// The electric bass's instrument in the pool ([`crate::bass`]).
     pub bass: Option<usize>,
+    /// The piano's engine in the pool ([`crate::piano`]).
+    pub piano: Option<usize>,
     model: Model,
     tech: u8,
     sr: f32,
@@ -531,6 +533,7 @@ impl Voice {
             active: false,
             releasing: false,
             bass: None,
+            piano: None,
             note_id: -1,
             port: 0,
             channel: 0,
@@ -651,6 +654,7 @@ impl Voice {
         self.age = age;
         self.patch = patch;
         self.bass = None;
+        self.piano = None;
         self.tech = technique;
         self.physical = false;
         self.ph_n = 0;
@@ -1355,7 +1359,8 @@ impl Voice {
             return false;
         }
         // The electric bass sounds through its instrument (`crate::bass`).
-        if matches!(self.model, Model::ElectricBass(_)) {
+        // So does the piano (`crate::piano`).
+        if matches!(self.model, Model::ElectricBass(_) | Model::Piano) {
             return true;
         }
         if self.physical && self.ph_seats.each().all(|(seat, _)| pool.has(seat)) {
@@ -2016,6 +2021,11 @@ pub fn measure_at(patch: usize, sample_rate: f64, pool: Option<&mut PlayerPool>,
     if let Model::ElectricBass(style) = p.model {
         let mut buf = vec![0.0f32; (0.1 * sr) as usize];
         crate::bass::render_note(style, sample_rate, key, d, &mut buf);
+        return weighted_rms(&buf, 0, sr);
+    }
+    if p.model == Model::Piano {
+        let mut buf = vec![0.0f32; (0.1 * sr) as usize];
+        crate::piano::render_note(sample_rate, key, d, &mut buf);
         return weighted_rms(&buf, 0, sr);
     }
     let mut v = Voice::new(sample_rate);

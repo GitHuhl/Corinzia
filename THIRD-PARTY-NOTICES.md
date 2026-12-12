@@ -42,6 +42,15 @@ dependency of `rust/corinzia-ensemble`, from
 https://github.com/GitHuhl/gatorbass, under the MIT licence (its `LICENSE`).
 Its model is maintained there, not in Corinzia.
 
+The piano is **unsampled-piano**'s physical piano engine (`piano-core`:
+hammers, stiff strings in modal form, dampers, a soundboard and frame
+shared by every string), by Mathieu Grenet, a git dependency of
+`rust/corinzia-ensemble`, from https://github.com/mgth/unsampled-piano,
+under the GNU General Public License version 3 or later (its `LICENSE`;
+the text is in `licenses/GPL-3.0.txt`). Section 13 of both licences lets
+it be combined with Corinzia, which is under the AGPL-3.0; its code stays
+under its own licence. Its model is maintained there, not in Corinzia.
+
 The singing voice, CHIMERA, and its dictionaries are listed with their
 licences in `assets/chimera/` and `docs/CHIMERA.md`.
 
