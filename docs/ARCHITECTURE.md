@@ -610,6 +610,29 @@ rehearsal marks.
 Not yet: buses and plugin delay compensation (tracks mix straight to the
 output), automation, VST3 state in the project.
 
+### Corinzia Ensemble's electric bass (`corinzia-ensemble`)
+
+* **The model**: GatorBass (`gatorbass-dsp`, MIT), a git dependency pinned
+  to a commit in `rust/corinzia-ensemble/Cargo.toml` (its source hash in
+  `flake.nix`). Every change to the model is made in its own repository,
+  https://github.com/GitHuhl/gatorbass, and reaches Corinzia by moving the
+  pin. Per string a dual-polarisation waveguide with dispersion and tension
+  modulation, exciters (finger, pick, slap, pop), magnetic pickups, playing
+  noises, sympathetic open strings and an active tone stage.
+* **Sounds** (`patches.rs`, `bass.rs`): Electric bass (finger), (pick),
+  Slap bass and Fretless bass (flatwounds, sliding joins), General MIDI
+  programs 33 to 37, `Model::ElectricBass`. The bass guitar of the
+  instrument catalogue plays the fingered one.
+* **One instrument per part** (`bass::BassPool`): four GatorBasses (about
+  1 MB each) allocated with the voices; a channel playing an electric bass
+  binds one (a fifth takes the one played longest ago), and its notes go to
+  it, each placed on a string and fret as a bassist would and ringing there
+  (Poly, keyswitches off). The voices only keep the notes' account (ids,
+  their end when the string falls silent); the instrument renders once per
+  block, scaled by the sound's calibration (`patches::trims`, measured on a
+  fresh instrument as every other sound is) and the channel's volume and
+  expression. Pitch bend and CC120/123 reach it.
+
 ### Corinzia Ensemble's bowed strings (`corinzia-ensemble`)
 
 * **The model** (`bowed.rs`, adapted from Strings, MIT; see
