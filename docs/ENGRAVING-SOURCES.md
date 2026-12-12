@@ -94,7 +94,8 @@ by their own code against our box skylines, before the stacked ones.
 | Segno and coda at barlines | Partly ported | `scm/define-grobs.scm` SegnoMark, CodaMark | The font's own glyphs, centred on the barline |
 | Glissando ends (0.5 from the head or its dots, to the next head or its accidental) | Ported, checked | Glissando `bound-details` in `define-grobs.scm` | The "gliss." words are our own |
 | Text, tempo marks, rehearsal marks, endings, pedal, octave lines: vertical place | Ported | TextScript, MetronomeMark, RehearsalMark, VoltaBracketSpanner, SustainPedalLineSpanner, OttavaBracket, TrillSpanner, TextSpanner in `define-grobs.scm`; stacked as above | Their drawing (box sizes, dash lengths, hooks, text sizes) and horizontal place are still measured |
-| Lyrics (`WORD_GAP`, `HYPHEN_GAP`) | Measured | `lyric-hyphen.cc`, LyricText `extra-spacing-width` | LilyPond also drops hyphens between close syllables; not yet |
+| Lyrics: horizontal spacing (LyricSpace `minimum-distance` 0.45 between words, LyricHyphen 0.1 inside one) and hyphens (dashes of `length` 0.66 every `dash-period` 10 at `height` 0.42, shortened to `minimum-length` 0.3 in narrow gaps, left out where none fits, none without a next syllable) | Ported | `lyric-hyphen.cc` `print`, `set_spacing_rods`; LyricSpace, LyricHyphen in `define-grobs.scm` | Extenders and the verses' vertical place are still measured |
+| Text sizes: `text-font-size` 11 pt over a 20 pt staff (2.2 spaces per em), scaled by each grob's `font-size` (lyrics 1, chord names 1.5, rehearsal marks 2, bar numbers and volta labels −2) | Ported | `paper-defaults-init.ly`, `font-interface`; `define-grobs.scm` | Widths now match LilyPond's (TeX Gyre pinned); offsets fitted to the old sizes (lyric baselines, rehearsal box) still stand. Rehearsal marks are boxed, where LilyPond's default (`format-mark-letters`) is not |
 | Chord symbols | Our own | | |
 | Fretboards, figured bass, Roman numerals, harp pedals | Our own | | |
 
@@ -105,7 +106,8 @@ by their own code against our box skylines, before the stacked ones.
 | Barline drawing | Our own drawing, with the font's engraving defaults | `bar-line.cc` | |
 | Clef changes (size, placement before the column) | Partly ported | font-size −2 for clef changes; `break-alignment-interface.cc` | Placement padding is measured |
 | Key and time signatures aligned across staves | Ported | `break-alignment-interface.cc` | |
-| Braces, brackets | Measured | `system-start-delimiter.cc`, `define-grobs.scm` | |
+| Braces: gap to the system's barline (SystemStartBrace `padding` 0.3 from SystemStartBar, 1.6 line thicknesses) | Ported | `define-grobs.scm`, `side-position-interface.cc` | The brace's shape is our own drawing, not the font's brace glyph (LilyPond picks an Emmentaler brace by height) |
+| Brackets | Measured | `system-start-delimiter.cc`, `define-grobs.scm` | |
 | Instrument names | Partly ported | `system-start-text::calc-x-offset` (`output-lib.scm`); `indent` (`paper-defaults-init.ly`) | On pages the first system is indented 15 mm and its names centred in it, as LilyPond does; later systems' short names are set flush right, a space from the delimiters (`short-indent` is not ported) |
 | Bar numbers: horizontal place | Ported | BarNumber `self-alignment-X` (`break-alignment-list LEFT LEFT RIGHT`), `break-align-symbols` | Ending at the line's left edge at a system start; from the barline elsewhere |
 | Vertical spacing between staves and systems | Partly ported | `ly/paper-defaults-init.ly`, `page-layout-problem.cc` | Defaults are LilyPond's; the solver is our own (no skyline-based flexible spacing yet) |

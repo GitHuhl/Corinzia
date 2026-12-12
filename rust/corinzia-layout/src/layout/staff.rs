@@ -10,10 +10,14 @@ pub(super) const CLEF_CHANGE_SCALE: f32 = 0.8;
 /// Bar numbers at system starts (LilyPond's font-size -2).
 pub(super) const BAR_NUMBER_SIZE: f32 = super::text::lily_text_size(-2.0); // BarNumber font-size -2
 
-/// The brace before a grand staff, and its gap to the system's barline.
+/// The brace before a grand staff (our own drawing, as wide as this).
 pub(super) const BRACE_WIDTH: f32 = 1.3;
 
-pub(super) const BRACE_GAP: f32 = 0.4;
+/// From the system's barline's centre to the brace: SystemStartBrace
+/// `padding` 0.3 (`define-grobs.scm`, x-aligned-side) from the barline's
+/// left edge, half its thickness (SystemStartBar `thickness` 1.6 line
+/// thicknesses of 0.1) from its centre.
+pub(super) const BRACE_GAP: f32 = 0.3 + 0.16 / 2.0;
 
 /// A family's bracket: LilyPond's SystemStartBracket thickness, its gap to
 /// the system's barline, and the room it takes with its serifs.
