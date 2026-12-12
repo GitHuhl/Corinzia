@@ -846,11 +846,15 @@ fn stretch_markers_put_a_recording_on_the_scores_beat() {
     assert!(c.warp.len() >= 10, "{} / {:?}", a.editor.status, c.warp);
     let sec = a.movement_section().cloned();
     // Each click now plays on a beat of the score, one beat apart.
-    let qs: Vec<f64> = c.warp.iter().map(|m| arrange::quarter_of(sec.as_ref(), c.at + m.played - c.offset)).collect();
+    // The clip's end is pinned as it was, with the same sound.
+    let end = *c.warp.last().unwrap();
+    assert!(c.is_edge_marker(c.warp.len() - 1) && (end.file - 9.0).abs() < 1e-6 && (end.played - 9.0).abs() < 1e-6, "{end:?}");
+    let beats = &c.warp[..c.warp.len() - 1];
+    let qs: Vec<f64> = beats.iter().map(|m| arrange::quarter_of(sec.as_ref(), c.at + m.played - c.offset)).collect();
     for w in qs.windows(2) {
         assert!((w[1] - w[0] - 1.0).abs() < 0.01, "{qs:?}");
     }
-    for (m, q) in c.warp.iter().zip(&qs) {
+    for (m, q) in beats.iter().zip(&qs) {
         assert!((q - q.round()).abs() < 0.01, "{q}");
         assert!(((m.file - 0.1) / 0.6 - ((m.file - 0.1) / 0.6).round()).abs() < 0.05, "a marker on a click: {}", m.file);
     }
@@ -863,8 +867,9 @@ fn stretch_markers_put_a_recording_on_the_scores_beat() {
     let q2 = arrange::quarter_of(sec.as_ref(), c.at + 1.3);
     let _ = a.update(Message::Arrange(E::MarkerAdd { track, clip, q: q2 }));
     let c = a.editor.clip(track, clip).unwrap().clone();
-    assert_eq!(c.warp.len(), 1);
-    assert!((c.warp[0].file - 1.3).abs() < 1e-6);
+    assert_eq!(c.warp.len(), 2, "the marker and the clip's end, pinned: {:?}", c.warp);
+    assert!((c.warp[0].file - 1.3).abs() < 1e-6 && c.is_edge_marker(1));
+    let end = c.warp[1];
     let _ = a.update(Message::Arrange(E::ClipPress { track, clip, copy: false }));
     let _ = a.update(Message::Arrange(E::ClipDrag { edit: ClipEdit::Marker(0), q: 3.0 }));
     let _ = a.update(Message::Arrange(E::ClipDrag { edit: ClipEdit::Marker(0), q: 4.0 }));
@@ -872,14 +877,17 @@ fn stretch_markers_put_a_recording_on_the_scores_beat() {
     let c = a.editor.clip(track, clip).unwrap().clone();
     let target = arrange::seconds_of(sec.as_ref(), 4.0) - c.at;
     assert!((c.warp[0].played - target).abs() < 1e-6 && (c.warp[0].file - 1.3).abs() < 1e-6);
-    // The clip is longer or shorter to match, and plays.
+    // The clip's end never moves, nor the sound there.
     let file_len = 9.0;
-    assert!((arrange::clip_length(&c, a.playback.pool.media.loaded("loop.wav").as_deref()) - file_len * target / 1.3).abs() < 0.01);
+    assert_eq!(c.warp[1], end);
+    assert!((arrange::clip_length(&c, a.playback.pool.media.loaded("loop.wav").as_deref()) - file_len).abs() < 0.01);
     a.editor.undo();
     assert_eq!(a.editor.clip(track, clip).unwrap().warp[0].played, 1.3, "the drag was one step");
     a.editor.redo();
+    let _ = a.update(Message::Arrange(E::MarkerDelete { track, clip, index: 1 }));
+    assert_eq!(a.editor.clip(track, clip).unwrap().warp.len(), 2, "the end's anchor stays while a marker leans on it");
     let _ = a.update(Message::Arrange(E::MarkerDelete { track, clip, index: 0 }));
-    assert!(a.editor.clip(track, clip).unwrap().warp.is_empty());
+    assert!(a.editor.clip(track, clip).unwrap().unwarped());
     a.sync();
     assert!(a.playback.clip_errors.is_empty());
 }
