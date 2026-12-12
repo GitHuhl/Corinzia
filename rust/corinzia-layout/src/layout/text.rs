@@ -4,18 +4,44 @@
 use super::*;
 use super::outside::{priority, Outside};
 
-pub(super) const TEXT_SIZE: f32 = 2.0;
+/// LilyPond's text size for a grob's `font-size` (in staff spaces per em):
+/// `text-font-size` 11 pt over a 20 pt staff's 5 pt staff space, times
+/// 2^(font-size/6) (`font-interface`). Exact powers for the steps used.
+pub(super) const fn lily_text_size(font_size: f32) -> f32 {
+    let em = 11.0 / 5.0;
+    if font_size == 1.0 {
+        em * 1.122_462_1
+    } else if font_size == 1.5 {
+        em * 1.189_207_1
+    } else if font_size == 2.0 {
+        em * 1.259_921
+    } else if font_size == -2.0 {
+        em * 0.793_700_5
+    } else {
+        em
+    }
+}
 
-pub(super) const TEMPO_SIZE: f32 = 2.2;
+pub(super) const TEXT_SIZE: f32 = lily_text_size(0.0); // TextScript
 
-pub(super) const LYRIC_SIZE: f32 = 2.0;
+pub(super) const TEMPO_SIZE: f32 = lily_text_size(0.0); // MetronomeMark
 
-pub(super) const CHORD_SIZE: f32 = 2.3;
+pub(super) const LYRIC_SIZE: f32 = lily_text_size(1.0); // LyricText font-size 1
 
-/// Space between two words of a verse; room for a hyphen inside a word.
-pub(super) const WORD_GAP: f32 = 0.9;
+pub(super) const CHORD_SIZE: f32 = lily_text_size(1.5); // ChordName font-size 1.5
 
-pub(super) const HYPHEN_GAP: f32 = 2.0;
+/// Least space between two words of a verse: LyricSpace `minimum-distance`.
+pub(super) const WORD_GAP: f32 = 0.45;
+/// Least space between two syllables of a word: LyricHyphen `minimum-distance`.
+pub(super) const HYPHEN_GAP: f32 = 0.1;
+/// LyricHyphen (`define-grobs.scm`): dash `length`, `padding`, `minimum-length`,
+/// `dash-period`, `height` over the baseline, `thickness` in line thicknesses.
+const HYPHEN_LENGTH: f32 = 0.66;
+const HYPHEN_PADDING: f32 = 0.07;
+const HYPHEN_MIN_LENGTH: f32 = 0.3;
+const HYPHEN_PERIOD: f32 = 10.0;
+const HYPHEN_HEIGHT: f32 = 0.42;
+const HYPHEN_THICKNESS: f32 = 1.3;
 
 pub(super) const CHORD_GLYPH_SCALE: f32 = 0.55;
 
@@ -306,13 +332,36 @@ impl<'a> Engraver<'a> {
                     let next = syl.get(k + 1).filter(|(j, _)| self.notes[*j].voice == n.voice);
                     let next_left = next.map(|(j, nl)| self.head_mid(&self.notes[*j]) - text_width(&nl.text, LYRIC_SIZE * self.opt.text.lyrics.scale, self.opt.text.lyrics.bold) / 2.0);
                     if l.hyphen {
-                        // Centred in the gap; at the end of the system when the word goes on in the next one.
-                        let hx = match next_left {
-                            Some(nl) if nl - right > 0.7 => (right + nl) / 2.0,
-                            Some(_) => continue,
-                            None => right + 0.9,
-                        };
-                        self.out.items.push(Item::Text { text: "-".into(), at: pt(hx, y), size: LYRIC_SIZE, italic: false, bold: false, anchor: 1, id: 0, angle: 0.0 });
+                        // LilyPond's `Lyric_hyphen::print`: dashes every
+                        // dash-period, centred in the gap; shortened down to
+                        // minimum-length in a narrow gap, left out where even
+                        // that does not fit, except at the end of the system
+                        // (the word goes on in the next one).
+                        // Broken over the system's end only when the word goes on
+                        // (LilyPond draws no hyphen without a next syllable).
+                        let broken = next_left.is_none();
+                        let goes_on = self.score.parts[pi].voices.iter().filter(|vo| vo.index == n.voice).flat_map(|vo| &vo.events).any(|e| e.start >= self.range.1 && e.lyrics.iter().any(|x| x.verse == l.verse));
+                        if broken && !goes_on {
+                            continue;
+                        }
+                        let end = next_left.unwrap_or_else(|| self.ms.last().map_or(right + 1.0, |m| m.x1));
+                        let len = end - right;
+                        let count = ((len / HYPHEN_PERIOD - 0.5).ceil() as i32).max(1);
+                        let mut dash = HYPHEN_LENGTH;
+                        if len < dash + 2.0 * HYPHEN_PADDING && !broken {
+                            dash = (len - 2.0 * HYPHEN_PADDING).max(HYPHEN_MIN_LENGTH);
+                        }
+                        let left = len - dash - (count - 1) as f32 * HYPHEN_PERIOD;
+                        if left < 0.0 && !broken {
+                            continue;
+                        }
+                        let th = HYPHEN_THICKNESS * self.font.defaults.staff_line_thickness;
+                        // `height` scaled by the hyphen's font-size 1 (2^(1/6)).
+                        let hy = y - HYPHEN_HEIGHT * 2f32.powf(1.0 / 6.0) - th / 2.0;
+                        for i in 0..count {
+                            let x = right + i as f32 * HYPHEN_PERIOD + left.max(0.0) / 2.0;
+                            self.out.items.push(Item::line(x, hy, x + dash, hy, th, ids::lyric(n.id, l.verse)));
+                        }
                     } else if l.extend {
                         // Through the following notes of the voice up to the next syllable.
                         let until = next.map(|(j, _)| self.notes[*j].start).unwrap_or(self.range.1);
@@ -348,7 +397,7 @@ impl<'a> Engraver<'a> {
             }
             let label: Vec<String> = e.numbers.iter().map(|n| format!("{n}.")).collect();
             let label = label.join(", ");
-            let lw = text_width(&label, 1.6, false);
+            let lw = text_width(&label, lily_text_size(-2.0), false);
             // The line clears everything under it; the label (hanging below the
             // line at the start) clears what is under the label.
             let _ = lw;
@@ -365,7 +414,7 @@ impl<'a> Engraver<'a> {
                 items.push(Item::line(x1, y, x1, y + 2.0, w, 0));
             }
             if starts_here {
-                items.push(Item::Text { text: label, at: pt(x0 + 0.4, y + 1.6), size: 1.6, italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
+                items.push(Item::Text { text: label, at: pt(x0 + 0.4, y + 1.6), size: lily_text_size(-2.0), italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
             }
             let mut o = Outside::new(0, priority::VOLTA, true, 0.0);
             o.items = self.side(0, true, 1.0, items);
@@ -377,7 +426,7 @@ impl<'a> Engraver<'a> {
         self.draw_bar_numbers();
         for (k, at) in marks.iter().enumerate().filter(|(_, at)| **at >= r0 && **at < r1) {
             let letter: String = std::iter::repeat_n((b'A' + (k % 26) as u8) as char, k / 26 + 1).collect();
-            let size = 2.4;
+            let size = lily_text_size(2.0); // RehearsalMark font-size 2
             let w = text_width(&letter, size, true);
             // (Opening a line: after the key signature, as LilyPond sets it.)
             let x = if *at == r0 { self.line_start_mark_x() + w / 2.0 + 0.4 } else { self.bar_x(*at) };

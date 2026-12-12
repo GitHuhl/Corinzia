@@ -3,12 +3,12 @@
 
 use super::*;
 
-pub(super) const NAME_SIZE: f32 = 2.0;
+pub(super) const NAME_SIZE: f32 = super::text::lily_text_size(0.0); // InstrumentName
 
 pub(super) const CLEF_CHANGE_SCALE: f32 = 0.8;
 
 /// Bar numbers at system starts (LilyPond's font-size -2).
-pub(super) const BAR_NUMBER_SIZE: f32 = 1.6;
+pub(super) const BAR_NUMBER_SIZE: f32 = super::text::lily_text_size(-2.0); // BarNumber font-size -2
 
 /// The brace before a grand staff, and its gap to the system's barline.
 pub(super) const BRACE_WIDTH: f32 = 1.3;

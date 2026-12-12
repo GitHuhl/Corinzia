@@ -198,7 +198,7 @@ fn class_of(item: &Item, name: &str, by_id: &BTreeMap<u64, &'static str>) -> Opt
     // Ties are known by their heads' ids, which other things carry too.
     let marked = by_id.get(&id).copied().filter(|&c| c != "Tie");
     if ids::as_lyric(id).is_some() {
-        return Some("LyricText");
+        return Some(if matches!(item, Item::Line { .. }) { "LyricHyphen" } else { "LyricText" });
     }
     if ids::as_dynamic(id).is_some() {
         return Some("DynamicText");

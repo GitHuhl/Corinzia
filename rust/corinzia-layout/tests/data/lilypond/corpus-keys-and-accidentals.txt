@@ -3,7 +3,7 @@ Accidental 0.07 0.01 0 0
 BarLine 0.73 0.00 0 1
 Beam 0.00 0.12 0 0
 Clef 0.39 0.03 0 0
-InstrumentName 0.08 0.20 0 0
+InstrumentName 0.39 0.15 0 0
 KeySignature 0.34 0.01 0 0
 NoteHead 0.00 0.00 0 0
 Stem 0.00 0.08 0 0
