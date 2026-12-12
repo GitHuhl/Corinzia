@@ -181,7 +181,10 @@ fn outer_marks_avoid_each_other() {
 
     // No two outer marks overlap (texts, dynamics, ornaments, numbers, brackets of the top staff).
     let font = corinzia_layout::font::Font::bravura();
-    let outer: Vec<[f32; 4]> = l
+    // (The letters of one dynamic stand an advance apart, their italic
+    // ink overlapping as in LilyPond's ff: they are one mark.)
+    let dyn_letter = |i: &Item| matches!(i, Item::Glyph { glyph, .. } if [Glyph::DynamicF, Glyph::DynamicP].iter().any(|g| g.codepoint() == *glyph));
+    let outer: Vec<([f32; 4], u64, bool)> = l
         .items
         .iter()
         .filter(|i| match i {
@@ -191,10 +194,13 @@ fn outer_marks_avoid_each_other() {
                 .any(|g| g.codepoint() == *glyph),
             _ => false,
         })
-        .map(|i| i.bounds(font))
+        .map(|i| (i.bounds(font), i.id(), dyn_letter(i)))
         .collect();
-    for (a, ra) in outer.iter().enumerate() {
-        for rb in &outer[a + 1..] {
+    for (a, (ra, ia, da)) in outer.iter().enumerate() {
+        for (rb, ib, db) in &outer[a + 1..] {
+            if *da && *db && ia == ib {
+                continue;
+            }
             let overlap = ra[0] < rb[2] - 0.05 && rb[0] < ra[2] - 0.05 && ra[1] < rb[3] - 0.05 && rb[1] < ra[3] - 0.05;
             assert!(!overlap, "outer marks overlap: {ra:?} {rb:?}");
         }

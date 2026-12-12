@@ -122,6 +122,9 @@ const KNOWN: &[(&str, &str, usize)] = &[
     ("accidentalNatural", "vertical line", 1),
     ("accidentalSharp", "horizontal line", 1),
     ("coda", "vertical line", 1),
+    // The fermata's box over a grace note's flag box; their ink is apart,
+    // skylines following outlines as LilyPond's do.
+    ("fermataAbove", "flag16thUp", 1),
     ("flag16thUp", "noteheadBlack", 1),
     ("flag8thUp", "noteheadBlack", 1),
 ];

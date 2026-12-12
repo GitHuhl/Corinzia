@@ -329,7 +329,7 @@ impl<'a> Engraver<'a> {
                     .flat_map(|(i, l)| {
                         let w = text_width(&l.text, size, st.bold);
                         let left = self.lyric_left(&self.notes[i], l, w);
-                        match crate::display::text_glyph_boxes(&l.text, size, st.bold) {
+                        match crate::display::text_glyph_boxes(&l.text, size, st.italic, st.bold) {
                             Some(g) => g.iter().map(|b| [left + b[0], -b[3], left + b[1], -b[2]]).collect::<Vec<_>>(),
                             None => {
                                 let (up, down) = crate::display::text_ink(&l.text, size, st.bold);

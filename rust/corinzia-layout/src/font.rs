@@ -389,6 +389,9 @@ pub struct Font {
     boxes: HashMap<String, BBox>,
     by_codepoint: HashMap<u32, BBox>,
     anchors: HashMap<String, HashMap<String, [f32; 2]>>,
+    /// Each glyph's advance width (staff spaces), from the font's own
+    /// metrics.
+    advances: HashMap<u32, f32>,
     pub units_per_space: f32,
 }
 
@@ -439,6 +442,7 @@ impl Font {
                 }
             }
         }
+        let given_advances = own["glyphAdvanceWidths"].clone();
         let own_names: std::collections::HashSet<String> = own["glyphBBoxes"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
         let raw: RawMetadata = serde_json::from_value(meta).expect("music font metadata");
         let boxes: HashMap<String, BBox> = raw
@@ -454,6 +458,21 @@ impl Font {
             .filter(|g| char::from_u32(g.codepoint()).and_then(|c| face.glyph_index(c)).is_some())
             .map(|g| g.codepoint())
             .collect();
+        // Advances: the font's own metrics, where its metadata gives none
+        // (SMuFL's optional `glyphAdvanceWidths`; Emmentaler's carry
+        // LilyPond's own for the glyphs set as text, which MuseScore's
+        // build of the font does not keep).
+        let given = given_advances.as_object();
+        let advances = Glyph::all()
+            .iter()
+            .filter_map(|g| {
+                if let Some(a) = given.and_then(|o| o.get(g.name())).and_then(|v| v.as_f64()) {
+                    return Some((g.codepoint(), a as f32));
+                }
+                let gid = char::from_u32(g.codepoint()).and_then(|c| face.glyph_index(c))?;
+                Some((g.codepoint(), face.glyph_hor_advance(gid)? as f32 / ups))
+            })
+            .collect();
         let mut defaults = raw.engraving_defaults;
         if music == MusicFont::Emmentaler {
             // LilyPond's own barlines, which its font is drawn with (its
@@ -468,6 +487,7 @@ impl Font {
             music,
             own,
             defaults,
+            advances,
             boxes,
             by_codepoint,
             anchors: raw.glyphs_with_anchors,
@@ -492,6 +512,11 @@ impl Font {
                 }
             }
         }
+    }
+
+    /// The glyph's advance width (staff spaces), if its font has it.
+    pub fn advance(&self, g: Glyph) -> Option<f32> {
+        self.advances.get(&g.codepoint()).copied()
     }
 
     pub fn bbox(&self, g: Glyph) -> BBox {

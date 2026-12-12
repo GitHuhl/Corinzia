@@ -176,9 +176,9 @@ pub(super) fn outline(i: &Item, font: &crate::font::Font) -> Vec<Rect> {
         // Text: a box per glyph, as LilyPond's skyline of a text stencil
         // follows its glyphs' outlines
         // (`grob::always-vertical-skylines-from-stencil`).
-        Item::Text { text, at, size, bold, anchor, angle, .. } if *angle == 0.0 => {
+        Item::Text { text, at, size, italic, bold, anchor, angle, .. } if *angle == 0.0 => {
             let x0 = at.x - crate::display::text_width(text, *size, *bold) * (*anchor as f32) / 2.0;
-            match crate::display::text_glyph_boxes(text, *size, *bold) {
+            match crate::display::text_glyph_boxes(text, *size, *italic, *bold) {
                 Some(g) if !g.is_empty() => g.iter().map(|b| [x0 + b[0], at.y - b[3], x0 + b[1], at.y - b[2]]).collect(),
                 _ => vec![i.bounds(font)],
             }

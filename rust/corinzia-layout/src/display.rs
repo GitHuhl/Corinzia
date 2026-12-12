@@ -273,9 +273,9 @@ pub fn text_ink(text: &str, size: f32, bold: bool) -> (f32, f32) {
 /// spaces, y up: x0, x1, bottom, top), as LilyPond's skylines of a text
 /// stencil follow its glyphs rather than one box; None where the font
 /// can't be read. Spread to `text_width` where bold is faked wider.
-pub fn text_glyph_boxes(text: &str, size: f32, bold: bool) -> Option<Vec<[f32; 4]>> {
+pub fn text_glyph_boxes(text: &str, size: f32, italic: bool, bold: bool) -> Option<Vec<[f32; 4]>> {
     let bold_face = if bold { TEXT_FONT_BOLD.get() } else { None };
-    let data = text_family(engraving_text_font()).map(|fam| fam.face(false, bold).0).or(bold_face.or(TEXT_FONT.get()).map(|b| &b[..]))?;
+    let data = text_family(engraving_text_font()).map(|fam| fam.face(italic, bold).0).or(bold_face.or(TEXT_FONT.get()).map(|b| &b[..]))?;
     let face = ttf_parser::Face::parse(data, 0).ok()?;
     let k = size / face.units_per_em() as f32;
     let mut x = 0.0;
