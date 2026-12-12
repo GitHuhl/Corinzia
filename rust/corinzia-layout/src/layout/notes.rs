@@ -191,14 +191,16 @@ impl<'a> Engraver<'a> {
     /// beyond the staff); lines at one height in a column are merged.
     fn push_ledgers(&mut self, ls: Vec<Ledger>) {
         // Requests per staff and side, in column order.
-        let mut reqs: Vec<((usize, i32, (usize, Frac)), LedgerRequest)> = Vec::new();
+        // Keyed by staff, side and column.
+        type Key = (usize, i32, (usize, Frac));
+        let mut reqs: Vec<(Key, LedgerRequest)> = Vec::new();
         let mut order: Vec<usize> = (0..ls.len()).collect();
         let dir = |p: i32| if p >= 0 { 1 } else { -1 };
         order.sort_by(|&i, &j| (ls[i].part, dir(ls[i].pos), ls[i].col).cmp(&(ls[j].part, dir(ls[j].pos), ls[j].col)));
         for i in order {
             let l = &ls[i];
             let key = (l.part, dir(l.pos), l.col);
-            if reqs.last().map_or(true, |r| r.0 != key) {
+            if reqs.last().is_none_or(|r| r.0 != key) {
                 reqs.push((key, LedgerRequest::default()));
             }
             let r = &mut reqs.last_mut().unwrap().1;
