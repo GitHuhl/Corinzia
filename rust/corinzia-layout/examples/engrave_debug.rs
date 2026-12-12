@@ -17,6 +17,9 @@
 //!   `target/engrave-debug/<name>`)
 //! - `--all`: list every column, not only those that differ
 //! - `--no-names`: no instrument names (on either side)
+//! - `--page-height <spaces>`: break pages this tall (staff spaces, with
+//!   the margins), and compare the systems on each page and the page
+//!   breakers' scores; without it (and with `--line-width`) one tall page
 //!
 //! LilyPond's side comes from a LilyPond built with Corinzia's trace
 //! (`nix build .#lilypond-trace`): the program finds it with Nix, or at
@@ -57,6 +60,9 @@ fn main() {
         // One tall page: line breaking alone, not page filling.
         spec.height = 10_000.0;
     }
+    if let Some(h) = opt("--page-height").and_then(|h| h.parse::<f32>().ok()) {
+        spec.height = h;
+    }
     let out = opt("--out").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/engrave-debug").join(slug(&name)));
     std::fs::create_dir_all(&out).expect("the output folder");
     let names = !args.iter().any(|a| a == "--no-names");
@@ -67,7 +73,7 @@ fn main() {
 }
 
 fn is_value(args: &[String], a: &String) -> bool {
-    args.windows(2).any(|w| w[1] == *a && matches!(w[0].as_str(), "--line-width" | "--movement" | "--out"))
+    args.windows(2).any(|w| w[1] == *a && matches!(w[0].as_str(), "--line-width" | "--movement" | "--out" | "--page-height"))
 }
 
 fn slug(s: &str) -> String {
@@ -119,7 +125,7 @@ fn traced_lilypond() -> Result<PathBuf, String> {
 fn run_traced(bin: &Path, ly: &str, dir: &Path) -> Result<String, String> {
     std::fs::write(dir.join("lilypond.ly"), ly).map_err(|e| e.to_string())?;
     let mut cmd = std::process::Command::new(bin);
-    cmd.current_dir(dir).args(["--png", "-dresolution=110", "-o", "lilypond", "lilypond.ly"]).env("LILYPOND_TRACE_SPACING", "1");
+    cmd.current_dir(dir).args(["--png", "-dresolution=110", "-ddebug-page-breaking-scoring", "-o", "lilypond", "lilypond.ly"]).env("LILYPOND_TRACE_SPACING", "1");
     if let Some(conf) = std::env::var_os("CORINZIA_LILYPOND_FONTCONFIG") {
         let cache = std::env::temp_dir().join("corinzia-lilypond-cache");
         let _ = std::fs::create_dir_all(cache.join("fontconfig"));
@@ -220,6 +226,10 @@ fn our_columns(trace: &[String]) -> (Columns, Vec<String>) {
     let mut breaking = Vec::new();
     for l in trace {
         let f: Vec<&str> = l.split_whitespace().collect();
+        if matches!(f.first(), Some(&("BREAKS" | "PICK" | "PAGES"))) {
+            breaking.push(l.clone());
+            continue;
+        }
         if f.first() == Some(&"STAGE") {
             stage = if f.get(1) == Some(&"system") { "system" } else if f.get(1) == Some(&"breaking") { "breaking" } else { "natural" };
             continue;
@@ -245,7 +255,6 @@ fn our_columns(trace: &[String]) -> (Columns, Vec<String>) {
                 let [force, pen] = nums::<2>(&f[3..5]);
                 c.lines.insert((f[1].parse().unwrap_or(0), f[2].parse().unwrap_or(0)), (force, pen));
             }
-            ("breaking", Some("BREAKS" | "PICK")) => breaking.push(l.clone()),
             _ => {}
         }
     }
@@ -282,7 +291,10 @@ fn debug(name: &str, s: &Score, spec: &PageSpec, out: &Path, all: bool, names: b
         }
     }
     let s = &s;
-    let ly = lilypond::score(s, &lilypond::Options { report: true, page: Some(page), ..Default::default() });
+    let mut ly = lilypond::score(s, &lilypond::Options { report: true, page: Some(page), ..Default::default() });
+    // The systems on each page; no headers or footers (ours stand in the
+    // margins, LilyPond's take room from the page).
+    ly.push_str("\\paper { oddHeaderMarkup = ##f evenHeaderMarkup = ##f oddFooterMarkup = ##f evenFooterMarkup = ##f\n  #(define (page-post-process layout pages) (for-each (lambda (p) (format #t \"LYPAGE ~a\\n\" (length (filter (lambda (l) (not (ly:prob-property l 'is-title #f))) (ly:prob-property p 'lines))))) pages)) }\n");
     let lily = match traced_lilypond().and_then(|bin| run_traced(&bin, &ly, out)) {
         Ok(t) => t,
         Err(e) => {
@@ -321,11 +333,12 @@ fn debug(name: &str, s: &Score, spec: &PageSpec, out: &Path, all: bool, names: b
         }
     }
     let our_choice: Vec<(usize, usize)> = {
+        // (The systems the breakers chose; others are engraved to try.)
         let mut v = Vec::new();
         for l in &trace {
             let f: Vec<&str> = l.split_whitespace().collect();
-            if f.first() == Some(&"STAGE") && f.get(1) == Some(&"system") {
-                if let (Some(a), Some(b)) = (f.get(2).and_then(|v| v.parse().ok()), f.get(3).and_then(|v| v.parse().ok())) {
+            if f.first() == Some(&"CHOSEN") {
+                if let (Some(a), Some(b)) = (f.get(1).and_then(|v| v.parse().ok()), f.get(2).and_then(|v| v.parse().ok())) {
                     v.push((a, b));
                 }
             }
@@ -374,7 +387,7 @@ fn debug(name: &str, s: &Score, spec: &PageSpec, out: &Path, all: bool, names: b
         let ends: Vec<String> = lc.picks[&n].iter().map(|&(c, f)| format!("{}:{f:.6}", ly_bar(c))).collect();
         let _ = writeln!(r, "  LilyPond {n:>2} {sum:10.6} {}", ends.join(" "));
     }
-    for l in &our_breaking {
+    for l in our_breaking.iter().filter(|l| l.starts_with("BREAKS")) {
         let score: f64 = l.split_whitespace().nth(2).and_then(|v| v.parse().ok()).unwrap_or(0.0);
         if score > 100.0 && !all {
             continue;
@@ -383,7 +396,31 @@ fn debug(name: &str, s: &Score, spec: &PageSpec, out: &Path, all: bool, names: b
     }
     let _ = writeln!(r);
 
-    // 2. Columns: springs side by side.
+    // 2. Page breaking (a page shorter than the music).
+    if spec.height < 10_000.0 {
+        let _ = writeln!(r, "== Page breaking ==\n");
+        let _ = writeln!(r, "Demerits: the lines' forces squared plus ten times the pages' (the last page, ragged, left out).\n");
+        let ly_pages: Vec<&str> = lily.lines().filter_map(|l| l.strip_prefix("LYPAGE ")).collect();
+        let our_pages: Vec<String> = pages.iter().map(|p| p.staves.iter().map(|st| st.system as usize + 1).max().unwrap_or(0).to_string()).collect();
+        let _ = writeln!(r, "Systems per page: LilyPond [{}], ours [{}]\n", ly_pages.join(", "), our_pages.join(", "));
+        let log = std::fs::read_to_string(out.join("lilypond.log")).unwrap_or_default();
+        let _ = writeln!(r, "LilyPond's best score for each number of systems:");
+        let mut count = String::new();
+        for l in log.lines() {
+            if let Some(n) = l.strip_prefix("trying ") {
+                count = n.split_whitespace().next().unwrap_or("").to_string();
+            } else if let Some(v) = l.strip_prefix("best score for this sys-count: ") {
+                let _ = writeln!(r, "  LilyPond {count:>2} {v}");
+            }
+        }
+        let _ = writeln!(r, "Ours, each configuration tried (systems, demerits, division, systems:force per page):");
+        for l in our_breaking.iter().filter(|l| l.starts_with("PAGES") || l.starts_with("PICK")) {
+            let _ = writeln!(r, "  {l}");
+        }
+        let _ = writeln!(r);
+    }
+
+    // 3. Columns: springs side by side.
     let _ = writeln!(r, "== Columns (natural line) ==\n");
     let _ = writeln!(r, "Each column's spring to the next: ideal, least, stretch and compress flexibility; LilyPond's,");
     let _ = writeln!(r, "then ours. Bar columns are a barline with what follows it; `start` is the same at a line's start.");

@@ -17,6 +17,9 @@ Options:
 
 - `--line-width <spaces>` sets the line width in staff spaces, on one tall
   page, so you see line breaking without page filling.
+- `--page-height <spaces>` breaks pages of that height (staff spaces,
+  margins included) instead of one tall page, and adds the page-breaking
+  section. Neither side draws headers or footers there.
 - `--movement <n>` picks the movement of a multi-movement file.
 - `--out <dir>` sets where the output goes (default
   `target/engrave-debug/<name>`).
@@ -32,12 +35,21 @@ The output folder gets `report.txt`, `objects.txt`, `ours.png`,
 `lilypond.png`, `ours.trace`, `lilypond.trace`, `lilypond.ly` and
 `lilypond.log`.
 
-`report.txt` has three sections:
+`report.txt` has three sections, four with `--page-height`:
 
 1. **Line breaking.** Each line's force as both engines solve it
    (positive: stretched), for LilyPond's breaking and for ours. Then the
    best breaking for each number of systems, scored the way LilyPond's
    page breaker scores them (the sum of the forces squared).
+   With `--page-height`, **Page breaking** follows: the systems on each
+   page on both sides, LilyPond's best score for each number of systems
+   (from its `-ddebug-page-breaking-scoring`), and every configuration our
+   page breaker tried (`PAGES`: systems, demerits, systems per chunk, and
+   systems and force for each page; `PICK`: the one chosen). Demerits are
+   the lines' forces squared plus ten times the pages' (`page-spacing-weight`),
+   the last page left out (`ragged-last-bottom`). A page's count includes
+   the title block on our side's `PAGES` and `PICK`, not in "Systems per
+   page".
 2. **Columns.** For each column of the natural (unjustified) line, its
    spring to the next column, LilyPond's beside ours: ideal length, least
    length, and how much it stretches and compresses.
