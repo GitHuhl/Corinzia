@@ -29,7 +29,9 @@ install, no gigabytes to download and no articulations to wire up. Every
 staff finds its sound from the instrument's name, and the whole orchestra
 plays in real time on an ordinary four-core computer.
 
-* **Strings that are really bowed.** Every violin, viola, cello and double
+* **Strings that are really bowed (Strings engine integration).** Built on
+  the [Strings](https://github.com/kenotron-ms/strings-vst) physical model
+  by kenotron-ms, ported into Corinzia's own engine. Every violin, viola, cello and double
   bass is a physical model of the real instrument: four strings, a bow that
   grips the string and lets it slip, and a body that resonates, with the
   open strings ringing along. Attacks catch, a slur carries on the moving
