@@ -30,6 +30,9 @@ pub struct Options {
     pub page: Option<Page>,
     /// Systems start exactly at these times (and nowhere else).
     pub systems: Option<Vec<Frac>>,
+    /// With `systems`: pages start exactly at these of them (and nowhere
+    /// else).
+    pub pages: Option<Vec<Frac>>,
     /// The staff size in points without a `page` (LilyPond's default is 20;
     /// 18 when None).
     pub staff_pt: Option<f32>,
@@ -50,6 +53,7 @@ pub struct Page {
 ///
 /// ```text
 /// STAFF <system> <y0> <y1>
+/// SYSPOS <system> <page number> <its offset on the page: y up from the printable top>
 /// GROB <system> <class> <when num> <when den> <grace> <column x> <x0> <x1> <y0> <y1> <head id> <object id> <text>
 /// ```
 ///
@@ -96,6 +100,9 @@ pub const REPORT: &str = r#"#(define cz-system 0)
         (let ((ye (ly:grob-extent st sys Y)))
           (format #t "STAFF ~a ~,3f ~,3f\n" cz-system (car ye) (cdr ye))))
       (filter (lambda (g) (eq? (grob::name g) 'StaffSymbol)) all))
+     (let* ((groups (filter (lambda (g) (eq? (grob::name g) 'VerticalAxisGroup)) all))
+            (off (if (pair? groups) (ly:grob-property (car groups) 'system-Y-offset 0) 0)))
+       (format #t "SYSPOS ~a ~a ~,3f\n" cz-system (ly:grob-property sys 'page-number 0) off))
      (for-each
       (lambda (g)
         (let ((st (ly:grob-property g 'stencil #f)))
@@ -416,8 +423,9 @@ impl Writer<'_> {
             }
         }
         if let Some(sys) = &self.o.systems {
+            let pages = self.o.pages.as_deref().unwrap_or(&[]);
             for at in sys.iter().filter(|t| **t > Frac::ZERO) {
-                tl.at(*at, "\\break");
+                tl.at(*at, if pages.contains(at) { "\\pageBreak" } else { "\\break" });
             }
         }
         // Keys: the score's, shifted for the staff.
@@ -891,6 +899,9 @@ impl Writer<'_> {
         let _ = writeln!(ly, "\\paper {{ tagline = ##f {} }}", self.o.paper);
         if self.o.systems.is_some() {
             ly.push_str("\\layout { \\context { \\Score \\override NonMusicalPaperColumn.line-break-permission = ##f } }\n");
+            if self.o.pages.is_some() {
+                ly.push_str("\\layout { \\context { \\Score \\override NonMusicalPaperColumn.page-break-permission = ##f } }\n");
+            }
         }
         // The header.
         ly.push_str("\\header {\n");

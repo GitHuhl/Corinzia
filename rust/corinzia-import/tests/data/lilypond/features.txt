@@ -6,7 +6,7 @@ Clef 0.44 0.10 0 0
 Dots 0.20 0.12 0 0
 DynamicText 0.28 1.30 0 0
 Hairpin 0.16 1.30 0 0
-InstrumentName 0.91 0.95 0 0
+InstrumentName 0.91 0.20 0 0
 KeySignature 0.04 0.04 0 0
 LyricHyphen 2.29 0.15 0 0
 LyricText 0.31 0.88 0 0
@@ -16,8 +16,8 @@ Rest 0.00 0.67 0 0
 Script 0.02 0.07 0 0
 Slur 0.03 0.15 0 0
 Stem 0.03 0.09 0 0
-SystemStartBar 0.03 0.61 0 0
-SystemStartBrace 0.61 1.50 0 0
+SystemStartBar 0.03 0.89 0 0
+SystemStartBrace 0.61 0.00 0 0
 Tie 0.16 0.63 0 0
 TimeSignature 0.01 0.00 0 0
 VoltaBracket 0.00 0.00 2 1

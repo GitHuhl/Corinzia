@@ -66,7 +66,7 @@ impl Side {
 }
 
 /// The staff space in millimetres of a page.
-fn space_mm(page: &PageSpec) -> f32 {
+pub fn space_mm(page: &PageSpec) -> f32 {
     if page.space_pt > 0.0 {
         page.space_pt * 25.4 / 72.27
     } else {
@@ -75,7 +75,7 @@ fn space_mm(page: &PageSpec) -> f32 {
 }
 
 /// Where our systems start (whole notes).
-fn system_starts(pages: &[DisplayList]) -> Vec<Frac> {
+pub fn system_starts(pages: &[DisplayList]) -> Vec<Frac> {
     let mut starts = vec![Frac::ZERO];
     for p in pages {
         let systems = p.staves.iter().map(|st| st.system + 1).max().unwrap_or(0);

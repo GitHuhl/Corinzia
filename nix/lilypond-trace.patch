@@ -118,3 +118,37 @@ diff -ru a/lily/simple-spacer.cc b/lily/simple-spacer.cc
  
            if (!sol.fits_)
              {
+diff -ru a/lily/page-layout-problem.cc b/lily/page-layout-problem.cc
+--- a/lily/page-layout-problem.cc	2026-12-12 03:26:17.903651699 +0000
++++ b/lily/page-layout-problem.cc	2026-12-12 03:26:17.925426303 +0000
+@@ -35,6 +35,9 @@
+ #include "text-interface.hh"
+ #include "lily-imports.hh"
+ 
++#include <cstdio>
++#include <cstdlib>
++
+ /*
+  Returns the number of footnotes associated with a given line.
+ */
+@@ -840,6 +843,20 @@
+   SCM system_offsets = SCM_EOL;
+   SCM *tail = &system_offsets;
+ 
++  /* Corinzia's trace (LILYPOND_TRACE_SPACING set): each page's springs,
++     top of the page to its foot, and where the solution puts their ends,
++     on stdout. */
++  if (getenv ("LILYPOND_TRACE_SPACING"))
++    {
++      printf ("LYVPAGE %.4f %.6f %zu\n", page_height_, force_, springs_.size ());
++      for (vsize i = 0; i < springs_.size (); i++)
++        printf ("LYVSPRING %zu %.4f %.4f %.4f %.4f %.4f\n", i,
++                springs_[i].ideal_distance (), springs_[i].min_distance (),
++                springs_[i].inverse_stretch_strength (),
++                springs_[i].inverse_compress_strength (),
++                i + 1 < solution_.size () ? solution_[i + 1] - solution_[i] : 0.0);
++    }
++
+   // spring_idx 0 is the top of the page. Interesting values start from 1.
+   vsize spring_idx = 1;
+   std::vector<Grob *> loose_lines;

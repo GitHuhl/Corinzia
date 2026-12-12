@@ -1,7 +1,7 @@
 # scherzino against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.
 Accidental 0.10 0.01 0 0
 BarLine 0.17 0.01 0 0
-BarNumber 0.14 1.00 0 0
+BarNumber 0.14 0.28 0 0
 Beam 0.00 0.01 0 0
 Clef 0.06 0.08 0 0
 Dots 0.20 0.00 0 0

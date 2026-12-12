@@ -13,6 +13,7 @@ pub mod display;
 pub mod font;
 pub mod layout;
 pub mod notation;
+pub mod contour;
 pub mod skyline;
 pub mod slur;
 pub mod trace;
