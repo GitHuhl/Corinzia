@@ -78,14 +78,10 @@ collision tests run in Bravura, as scores are engraved.
 
 ## Marks around the staff
 
-None of these marks is yet placed by LilyPond's general rule for objects
-outside the staff (`axis-group-interface.cc` `avoid_outside_staff_collisions`:
-each grob in `outside-staff-priority` order, moved out past the skyline of
-those before it by `outside-staff-padding` 0.46, with
-`outside-staff-horizontal-padding`). Each kind of mark is placed by its own
-code, in a fixed order, against our box skylines, with its own paddings:
-those are listed below as measured where they are not LilyPond's. Slurs and
-ties do not join the skylines as LilyPond's do.
+Marks outside the staff are stacked by LilyPond's rule
+(`layout/outside.rs`) where the chart says so; the others (dynamics,
+fermatas and other scripts, fingering, chord names, lyrics) are still placed
+by their own code against our box skylines, before the stacked ones.
 
 | Part | Status | LilyPond source | Notes |
 |---|---|---|---|
@@ -93,11 +89,11 @@ ties do not join the skylines as LilyPond's do.
 | Tuplet brackets and numbers | Ported | `tuplet-bracket.cc` | |
 | Dynamics and hairpins (side position, hairpin ends at barlines) | Partly ported | `hairpin.cc`, `side-position-interface.cc` | Paddings `DYN_PAD`, `DYN_BAR_PAD`, `PIN_PAD` are measured |
 | Skylines that stack marks | Our own | LilyPond also uses skylines (`skyline.cc`) | Our own simpler box skylines, for speed; boxes per item, not glyph outlines |
-| Stacking order and padding outside the staff (`outside-staff-priority`, `outside-staff-padding`, `outside-staff-horizontal-padding`) | Not ported | `axis-group-interface.cc` `avoid_outside_staff_collisions`, `add_grobs_of_one_priority`; priorities in `define-grobs.scm` | Next to port |
+| Stacking outside the staff: side position from the staff (`staff-padding`, `padding`), then by `outside-staff-priority` and from the left, moved the least way out to be `outside-staff-padding` (0.46) clear of the staff's contents and the marks before, widened by `outside-staff-horizontal-padding`; `left-to-right-polite` | Partly ported | `axis-group-interface.cc` `skyline_spacing`, `add_grobs_of_one_priority`, `avoid_outside_staff_collisions`; `side-position-interface.cc`; priorities and paddings in `define-grobs.scm` | Used by text, tempo (and rit.), rehearsal, segno, coda, jumps, bar numbers above, voltas, ottavas, trills, pedals, cue lines. Not yet: dynamics (DynamicLineSpanner 250), scripts; side position is from the staff only (LilyPond's note support is covered by the stacking's 0.46); boxes, not outlines |
 | Breath marks and caesuras | Measured | `breathing-sign.cc`, BreathingSign `space-alist` | |
-| Segno and coda at barlines | Measured | `scm/define-grobs.scm` SegnoMark, CodaMark | The font's own glyphs, centred on the barline |
+| Segno and coda at barlines | Partly ported | `scm/define-grobs.scm` SegnoMark, CodaMark | The font's own glyphs, centred on the barline |
 | Glissando ends (0.5 from the head or its dots, to the next head or its accidental) | Ported, checked | Glissando `bound-details` in `define-grobs.scm` | The "gliss." words are our own |
-| Text, tempo marks, rehearsal marks, endings, pedal, octave lines | Measured | `define-grobs.scm` paddings, `volta-bracket.cc`, `piano-pedal-engraver.cc` | |
+| Text, tempo marks, rehearsal marks, endings, pedal, octave lines: vertical place | Ported | TextScript, MetronomeMark, RehearsalMark, VoltaBracketSpanner, SustainPedalLineSpanner, OttavaBracket, TrillSpanner, TextSpanner in `define-grobs.scm`; stacked as above | Their drawing (box sizes, dash lengths, hooks, text sizes) and horizontal place are still measured |
 | Lyrics (`WORD_GAP`, `HYPHEN_GAP`) | Measured | `lyric-hyphen.cc`, LyricText `extra-spacing-width` | LilyPond also drops hyphens between close syllables; not yet |
 | Chord symbols | Our own | | |
 | Fretboards, figured bass, Roman numerals, harp pedals | Our own | | |
