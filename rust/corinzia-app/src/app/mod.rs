@@ -4,7 +4,7 @@
 use crate::{arrange, browser, demo, editor, files, keys, midi_in, mix, panels, playback, prefs, presets, roll, score_view, theme};
 use crate::cli::*;
 use crate::dialogs::*;
-use crate::LIVE_AUDIO;
+use crate::{BACKGROUND_ENGRAVING, LIVE_AUDIO};
 use corinzia_layout::{layout_line, layout_pages, DisplayList};
 use corinzia_model::Project;
 use corinzia_score::Frac;
@@ -23,6 +23,7 @@ mod actions;
 pub(crate) mod along;
 mod chant;
 mod document;
+pub(crate) mod engraving;
 mod midi_keys;
 mod mixing;
 mod piano_roll;
@@ -213,6 +214,11 @@ pub(crate) struct ScoreState {
     pub(crate) view: View,
     pub(crate) pages: Vec<DisplayList>,
     pub(crate) engraved: Option<u64>, // editor revision of `pages`
+    /// The engraving thread (in the app; tests engrave in place), whether
+    /// it is working on newer pages, and what the shown pages show.
+    pub(crate) engraver: Option<engraving::Worker>,
+    pub(crate) engraving: bool,
+    pub(crate) shown_key: Option<(usize, View, bool, Option<corinzia_model::Id>, bool)>,
     /// Pitch drags applied but not yet engraved (a flush is queued).
     pub(crate) pitch_flush: bool,
     pub(crate) engrave_ms: f64,
@@ -564,6 +570,9 @@ impl App {
                 view,
                 pages: vec![],
                 engraved: None,
+                engraver: if BACKGROUND_ENGRAVING.load(std::sync::atomic::Ordering::Relaxed) { Some(engraving::Worker::start()) } else { None },
+                engraving: false,
+                shown_key: None,
                 pitch_flush: false,
                 engrave_ms: 0.0,
                 zoom: 0.9, // an A4 page fits the default window
@@ -656,120 +665,65 @@ impl App {
             self.score.staff_lanes.clear();
             self.score.page_movements = vec![self.editor.movement; self.score.pages.len()];
             self.score.engrave_ms = t.elapsed().as_secs_f64() * 1000.0;
+            self.score.shown_key = None;
             self.mix.arrange = arrange::content(&self.editor.project, self.editor.movement);
             return;
         }
-        let Some(m) = self.editor.movement() else {
+        if self.editor.movement().is_none() {
             self.score.pages.clear();
+            self.score.shown_key = None;
             return;
+        }
+        let job = engraving::Job {
+            revision: self.editor.music_revision,
+            project: std::sync::Arc::new(self.editor.project.clone()),
+            movement: self.editor.movement,
+            view: self.score.view,
+            all_movements: self.score.all_movements,
+            part: self.score.part,
+            transposed: self.editor.transposed,
         };
-        let t = Instant::now();
-        // A part: the player's staves, as written, with multi-bar rests.
-        let part = self.score.part.filter(|p| m.lanes.iter().any(|l| l.player == *p));
-        let project = &self.editor.project;
-        let score_of = |mi: usize| {
-            let m = &project.movements[mi];
-            match part {
-                Some(p) => {
-                    let s = corinzia_perform::part_score(project, m, p);
-                    let lanes = (0..m.lanes.len()).filter(|&li| m.lanes[li].player == p).collect();
-                    ((s, lanes), files::page_setup(&project.part_layout, true))
-                }
-                None => {
-                    let mut s = corinzia_perform::score_as(project, m, self.editor.transposed);
-                    let lanes = if project.layout.condense { corinzia_model::notation::condense(&mut s) } else { (0..s.parts.len()).collect() };
-                    ((s, lanes), files::page_setup(&project.layout, false))
-                }
+        self.mix.arrange = arrange::content(&self.editor.project, self.editor.movement);
+        // The same pages with other music: engraved on the side, the old
+        // ones shown until then. Anything else (another movement, view or
+        // part, or nothing yet) at once.
+        match &self.score.engraver {
+            Some(w) if !self.score.pages.is_empty() && self.score.shown_key == Some(job.key()) => {
+                w.submit(job);
+                self.score.engraving = true;
             }
-        };
-        let ((score, lanes), (opt, spec)) = score_of(self.editor.movement);
-        self.score.staff_lanes = lanes;
-        self.score.page_movements.clear();
-        self.score.pages = match self.score.view {
-            // Every movement, as printed: each from a new page, the work's
-            // header on the first, page numbers running on.
-            View::Page if self.score.all_movements => {
-                let mut pages = Vec::new();
-                for mi in 0..project.movements.len() {
-                    if part.is_some_and(|p| !project.movements[mi].lanes.iter().any(|l| l.player == p)) {
-                        continue;
-                    }
-                    let ((mut score, _), (opt, spec)) = score_of(mi);
-                    if mi > 0 {
-                        for t in [&mut score.work_title, &mut score.composer, &mut score.subtitle, &mut score.lyricist, &mut score.arranger, &mut score.copyright] {
-                            t.clear();
-                        }
-                    }
-                    let spec = corinzia_layout::PageSpec { first_page: pages.len() + 1, ..spec };
-                    let these = layout_pages(&score, &opt, &spec);
-                    self.score.page_movements.extend(std::iter::repeat_n(mi, these.len()));
-                    pages.extend(these);
-                }
-                pages
+            _ => {
+                let e = engraving::engrave(&job);
+                self.apply_engraving(e);
             }
-            View::Page => layout_pages(&score, &opt, &spec),
-            View::Panorama => {
-                let l = layout_line(&score, &opt);
-                // A panorama strip: as tall and wide as everything on it
-                // (marks high above or far below the staves included), with
-                // a margin all round.
-                let font = corinzia_layout::font::Font::bravura();
-                let (mut x0, mut y0, mut x1, mut y1) = (0.0f32, 0.0f32, l.width, l.height);
-                for it in l.items.iter().chain(&l.signposts) {
-                    let r = it.bounds(font);
-                    if r.iter().all(|v| v.is_finite()) {
-                        (x0, y0, x1, y1) = (x0.min(r[0]), y0.min(r[1]), x1.max(r[2]), y1.max(r[3]));
-                    }
-                }
-                for p in &l.pictures {
-                    (x0, y0, x1, y1) = (x0.min(p.rect[0]), y0.min(p.rect[1]), x1.max(p.rect[2]), y1.max(p.rect[3]));
-                }
-                let pad = 3.0;
-                let (dx, dy) = (pad - x0.min(0.0), pad - y0);
-                let l = DisplayList {
-                    space_pt: l.space_pt,
-                    width: x1 - x0.min(0.0) + 2.0 * pad,
-                    height: y1 - y0 + 2.0 * pad,
-                    items: l.items.into_iter().map(|i| i.translated(dx, dy)).collect(),
-                    signposts: l.signposts.into_iter().map(|i| i.translated(dx, dy)).collect(),
-                    staves: l
-                        .staves
-                        .into_iter()
-                        .map(|mut s| {
-                            s.top += dy;
-                            s.left += dx;
-                            s.right += dx;
-                            s
-                        })
-                        .collect(),
-                    columns: l
-                        .columns
-                        .into_iter()
-                        .map(|mut c| {
-                            c.x += dx;
-                            c
-                        })
-                        .collect(),
-                    barlines: l
-                        .barlines
-                        .into_iter()
-                        .map(|mut c| {
-                            c.x += dx;
-                            c
-                        })
-                        .collect(),
-                    pictures: l.pictures.into_iter().map(|p| p.translated(dx, dy)).collect(),
-                    text_font: l.text_font,
-                };
-                vec![l]
-            }
-        };
+        }
+    }
+
+    /// Puts engraved pages on screen.
+    pub(crate) fn apply_engraving(&mut self, e: engraving::Engraved) {
+        self.score.pages = e.pages;
+        self.score.staff_lanes = e.staff_lanes;
+        self.score.page_movements = e.page_movements;
+        self.score.shown_key = Some(e.key);
+        self.score.engrave_ms = e.ms;
         self.score.pages_gen += 1;
         if self.score.page_movements.len() != self.score.pages.len() {
-            self.score.page_movements = vec![self.editor.movement; self.score.pages.len()];
+            self.score.page_movements = vec![e.key.0; self.score.pages.len()];
         }
-        self.score.engrave_ms = t.elapsed().as_secs_f64() * 1000.0;
-        self.mix.arrange = arrange::content(&self.editor.project, self.editor.movement);
+    }
+
+    /// Takes pages the engraving thread has finished (each frame while it works).
+    pub(crate) fn poll_engraving(&mut self) {
+        let Some(e) = self.score.engraver.as_ref().and_then(|w| w.take()) else { return };
+        let current = e.revision == self.editor.music_revision;
+        // (Still the same movement, view and part: else they are stale.)
+        if self.score.shown_key == Some(e.key) {
+            self.apply_engraving(e);
+        }
+        if current {
+            self.score.engraving = false;
+        }
+        self.sync();
     }
 
     /// Brings the engraving and the selection colours up to date.
@@ -960,7 +914,7 @@ impl App {
         // (Playing along is timed by these ticks too: then they always come.)
         crate::midi_in::TICKING.store(self.along.on, std::sync::atomic::Ordering::Relaxed);
         let keys = if self.midi.input.is_some() || self.along.on { Subscription::batch([keys, Subscription::run(midi_clock)]) } else { keys };
-        if self.screenshot.is_some() || self.playback.busy() || self.doc.autosave_at.is_some() || self.exports.bounce.is_some() {
+        if self.screenshot.is_some() || self.playback.busy() || self.doc.autosave_at.is_some() || self.score.engraving || self.exports.bounce.is_some() {
             Subscription::batch([keys, iced::window::frames().map(|_| Message::Frame)])
         } else {
             keys

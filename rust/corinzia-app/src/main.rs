@@ -43,6 +43,9 @@ use app::*;
 use iced::Size;
 use cli::*;
 
+/// Engraving on a thread of its own (the app; tests and screenshots
+/// engrave in place, so what they check is on the pages at once).
+static BACKGROUND_ENGRAVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static LIVE_AUDIO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The score's text font (serif) and its bold cut next to it (Foo.ttf /
@@ -179,6 +182,7 @@ fn main() -> iced::Result {
         app = app.font(face);
     }
     LIVE_AUDIO.store(true, std::sync::atomic::Ordering::Relaxed);
+    BACKGROUND_ENGRAVING.store(cli::args().screenshot.is_none(), std::sync::atomic::Ordering::Relaxed);
     for font in load_text_fonts() {
         app = app.font(font);
     }

@@ -1272,19 +1272,26 @@ pub fn split_written(m: &mut Movement, ids: &mut Ids) -> bool {
     for lane in m.lanes.iter_mut() {
         for v in lane.voices.iter_mut() {
             let in_tuplet = |a: Frac, b: Frac| v.tuplets.iter().any(|t| t.start < b && a < t.end());
+            // (Where two-note tremolos end: their second halves start there.)
+            let trem_ends: Vec<Frac> = v.events.iter().filter(|o| o.spans & span::TREM_PAIR != 0).map(|o| o.end()).collect();
             let pieces = |e: &Event| -> Option<Vec<(Frac, Frac)>> {
-                if in_tuplet(e.start, e.end()) || e.spans & span::TREM_PAIR != 0 || v.events.iter().any(|o| o.end() == e.start && o.spans & span::TREM_PAIR != 0) {
+                if in_tuplet(e.start, e.end()) || e.spans & span::TREM_PAIR != 0 || trem_ends.contains(&e.start) {
                     return None;
                 }
-                let p = if e.is_rest() { rest_pieces(&bars, e.start, e.end()) } else { note_pieces(&bars, e.start, e.end()) };
+                // Only the bars it overlaps (they run on, in order): each
+                // edit splits every voice, so a long score must not cost
+                // bars × notes.
+                let near = &bars[bars.partition_point(|x| x.0 + x.1 <= e.start)..bars.partition_point(|x| x.0 < e.end())];
+                let p = if e.is_rest() { rest_pieces(near, e.start, e.end()) } else { note_pieces(near, e.start, e.end()) };
                 (p.len() > 1).then_some(p)
             };
-            if !v.events.iter().any(|e| pieces(e).is_some()) {
+            let cut: Vec<Option<Vec<(Frac, Frac)>>> = v.events.iter().map(pieces).collect();
+            if cut.iter().all(Option::is_none) {
                 continue;
             }
             let mut out = Vec::with_capacity(v.events.len() + 4);
-            for e in v.events.iter() {
-                let Some(p) = pieces(e) else {
+            for (e, p) in v.events.iter().zip(cut) {
+                let Some(p) = p else {
                     out.push(e.clone());
                     continue;
                 };

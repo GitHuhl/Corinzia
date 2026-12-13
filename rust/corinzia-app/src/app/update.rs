@@ -225,6 +225,7 @@ impl App {
             }
             Message::PitchDragFlush => self.flush_pitch_drag(),
             Message::Frame => {
+                self.poll_engraving();
                 self.playback.tick();
                 if self.playback.singers_ready() {
                     self.sync();
