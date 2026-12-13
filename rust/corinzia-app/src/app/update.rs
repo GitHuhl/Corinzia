@@ -223,6 +223,7 @@ impl App {
                 self.playback.tick();
                 return Task::none();
             }
+            Message::PitchDragFlush => self.flush_pitch_drag(),
             Message::Frame => {
                 self.poll_engraving();
                 self.playback.tick();
@@ -469,13 +470,19 @@ impl App {
             }
             ViewEvent::SlurDragEnd => self.editor.end_gesture(),
             // A notehead dragged: its new pitch, heard as it changes.
+            // Engraving waits for the steps already queued: a fast drag
+            // engraves once for them all, not once each (which lagged
+            // further behind the pointer the bigger the score).
             ViewEvent::PitchDrag { id, steps } => {
-                if self.editor.drag_pitch(id, steps) {
-                    self.sync();
-                    self.audition();
+                if self.editor.drag_pitch(id, steps) && !std::mem::replace(&mut self.score.pitch_flush, true) {
+                    return Some(Task::done(Message::PitchDragFlush));
                 }
+                return Some(Task::none());
             }
-            ViewEvent::PitchDragEnd => self.editor.end_gesture(),
+            ViewEvent::PitchDragEnd => {
+                self.editor.end_gesture();
+                self.flush_pitch_drag();
+            }
             ViewEvent::Context { target, at, screen } => {
                 self.dialogs.export_menu = false;
                 self.editor.status.clear();

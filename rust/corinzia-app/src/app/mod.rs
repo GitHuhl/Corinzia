@@ -219,6 +219,8 @@ pub(crate) struct ScoreState {
     pub(crate) engraver: Option<engraving::Worker>,
     pub(crate) engraving: bool,
     pub(crate) shown_key: Option<(usize, View, bool, Option<corinzia_model::Id>, bool)>,
+    /// Pitch drags applied but not yet engraved (a flush is queued).
+    pub(crate) pitch_flush: bool,
     pub(crate) engrave_ms: f64,
     pub(crate) zoom: f32,
     pub(crate) pan: Vector,
@@ -456,6 +458,8 @@ pub(crate) enum Message {
     Export(files::Format),
     ExportTo(files::Format, Option<PathBuf>),
     Frame,
+    /// The pitch drags queued so far: engrave and sound them once.
+    PitchDragFlush,
     /// While plugin editors are open: their timers, descriptors and windows.
     PluginTick,
     Autosaved(u64, Result<(), String>),
@@ -569,6 +573,7 @@ impl App {
                 engraver: if BACKGROUND_ENGRAVING.load(std::sync::atomic::Ordering::Relaxed) { Some(engraving::Worker::start()) } else { None },
                 engraving: false,
                 shown_key: None,
+                pitch_flush: false,
                 engrave_ms: 0.0,
                 zoom: 0.9, // an A4 page fits the default window
                 pan: Vector::new(24.0, 24.0),
@@ -722,6 +727,14 @@ impl App {
     }
 
     /// Brings the engraving and the selection colours up to date.
+    /// Shows and sounds the pitch drags not yet engraved.
+    pub(crate) fn flush_pitch_drag(&mut self) {
+        if std::mem::take(&mut self.score.pitch_flush) {
+            self.sync();
+            self.audition();
+        }
+    }
+
     pub(crate) fn sync(&mut self) {
         if self.score.engraved != Some(self.editor.music_revision) {
             self.engrave();
