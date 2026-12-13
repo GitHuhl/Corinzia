@@ -288,14 +288,20 @@ impl MarkDrag {
 fn staff_heads<'a>(page: &'a DisplayList, origin: Vector, st: &'a corinzia_layout::display::StaffGeom) -> impl Iterator<Item = Point> + 'a {
     let (top, bottom) = (st.top - 6.0 * st.space, st.top + 10.0 * st.space);
     page.items.iter().filter_map(move |i| match i {
-        Item::Glyph { glyph, at, .. } if (0xE0A0..=0xE0FF).contains(glyph) && at.y >= top && at.y <= bottom && at.x >= st.left && at.x <= st.right => Some(Point::new(at.x + origin.x, at.y + origin.y)),
+        Item::Glyph { glyph, at, .. } if is_notehead_glyph(*glyph) && at.y >= top && at.y <= bottom && at.x >= st.left && at.x <= st.right => Some(Point::new(at.x + origin.x, at.y + origin.y)),
         _ => None,
     })
 }
 
 /// Whether `id` is drawn as a notehead (SMuFL's noteheads block).
 fn is_notehead(pages: &[DisplayList], id: u64) -> bool {
-    pages.iter().any(|p| p.items.iter().any(|i| matches!(i, Item::Glyph { glyph, id: g, .. } if *g == id && (0xE0A0..=0xE0FF).contains(glyph))))
+    pages.iter().any(|p| p.items.iter().any(|i| matches!(i, Item::Glyph { glyph, id: g, .. } if *g == id && is_notehead_glyph(*glyph))))
+}
+
+/// Whether `glyph` is in SMuFL's noteheads block, in any music font (the
+/// font's flag bits masked off: a score in Emmentaler or Leland sets them).
+fn is_notehead_glyph(glyph: u32) -> bool {
+    (0xE0A0..=0xE0FF).contains(&(glyph & !corinzia_layout::font::FONT_FLAGS))
 }
 
 /// The staff point under a desk position: the nearest staff of the system
@@ -1252,4 +1258,21 @@ fn draw_text(f: &mut Frame, content: &str, at: corinzia_layout::display::Point, 
         g.scale(1.0 / K);
         text.draw_with(|path, color| g.fill(&path, color));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use corinzia_layout::font::MusicFont;
+
+    /// A notehead is one in every music font: a score set in Emmentaler
+    /// (its glyphs flagged) still drags to repitch.
+    #[test]
+    fn noteheads_are_found_in_every_music_font() {
+        let black = corinzia_layout::font::Glyph::NoteheadBlack.codepoint();
+        for f in [MusicFont::Bravura, MusicFont::Emmentaler] {
+            assert!(is_notehead_glyph(black | f.flag()), "{f:?}");
+        }
+        assert!(!is_notehead_glyph(corinzia_layout::font::Glyph::Flag8thUp.codepoint() | MusicFont::Emmentaler.flag()));
+    }
 }
