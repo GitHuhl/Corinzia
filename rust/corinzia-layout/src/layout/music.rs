@@ -9,6 +9,7 @@ pub(super) fn diatonic(p: &Pitch) -> i32 {
 }
 
 use corinzia_score::score::clef::spec as clef_spec;
+use corinzia_score::score::Event;
 
 /// Diatonic step (step + 7 * octave) on the clef's middle line.
 pub fn clef_middle(clef: &str) -> i32 {
@@ -97,9 +98,11 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
     keys.sort_by_key(|a| a.at);
     let mut out: Vec<Measure> = Vec::new();
     let mut at = Frac::ZERO;
-    // The signature last shown (none after a hidden one: the next shown
-    // meter is written even if it is the same).
-    let mut shown: Option<(i64, i64, bool)> = None;
+    // The signature in force in the bar before, shown or hidden. A time
+    // signature is written only where it changes: a hidden one hides its
+    // restatements too (a 4/4 hidden at the start stays hidden through
+    // later 4/4 entries), and the first different one is written.
+    let mut prev_sig: Option<(i64, i64, bool)> = None;
     while at < s.length && out.len() < 100_000 {
         let m = meters.iter().rev().find(|m| m.at <= at).copied();
         let (mut num, mut den) = m.map(|m| (m.num.max(1), m.den.max(1))).unwrap_or((4, 4));
@@ -127,8 +130,8 @@ pub(super) fn measures(s: &Score) -> Vec<Measure> {
             len = s.length - at;
         }
         let prev = out.last();
-        let show_time = !hidden && shown != Some((num, den, common));
-        shown = if hidden { None } else { Some((num, den, common)) };
+        let show_time = !hidden && prev_sig != Some((num, den, common));
+        prev_sig = Some((num, den, common));
         let meter = m.and_then(|m| s.meter.iter().position(|x| x.at == m.at));
         let hidden_time = hidden && m.is_some_and(|m| m.at == at);
         let key = keys.iter().rev().find(|k| k.at <= at).copied();
@@ -226,6 +229,32 @@ pub(super) fn tuplet_list(score: &Score) -> Vec<(usize, u8, corinzia_score::scor
     out
 }
 
+/// `events` with rests in the gaps between them (and before the first and
+/// after the last, to `length`); `None` when nothing is missing.
+fn fill_gaps(events: &[Event], length: Frac) -> Option<Vec<Event>> {
+    let mut sorted: Vec<&Event> = events.iter().collect();
+    sorted.sort_by_key(|e| e.start);
+    let rest = |start: Frac, dur: Frac| Event { id: 0, start, dur, pitches: Vec::new(), art: 0, dynamic: None, spans: 0, lyrics: Vec::new(), graces: Vec::new(), fingering: Vec::new() };
+    let mut gaps = Vec::new();
+    let mut t = Frac::ZERO;
+    for e in &sorted {
+        if e.start > t {
+            gaps.push(rest(t, e.start - t));
+        }
+        t = t.max(e.start + e.dur);
+    }
+    if t < length {
+        gaps.push(rest(t, length - t));
+    }
+    if gaps.is_empty() {
+        return None;
+    }
+    let mut out: Vec<Event> = events.to_vec();
+    out.extend(gaps);
+    out.sort_by_key(|e| e.start);
+    Some(out)
+}
+
 pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
     let tuplets = tuplet_list(score);
     let clefs_at = |part: &Part, at: Frac| -> String {
@@ -233,15 +262,20 @@ pub(super) fn split(score: &Score, ms: &[Measure]) -> Vec<Note> {
     };
     let mut out = Vec::new();
     for (pi, part) in score.parts.iter().enumerate() {
+        let first_voice = part.voices.iter().map(|v| v.index).min();
         for v in &part.voices {
+            // The staff's first voice is never left with an unwritten gap:
+            // time no event covers is written as rests, so every bar adds
+            // up (a half note alone in a 4/4 bar gets its half rest).
+            let filled = (Some(v.index) == first_voice).then(|| fill_gaps(&v.events, score.length)).flatten();
+            let events: &[Event] = filled.as_deref().unwrap_or(&v.events);
             // Tremolos between two notes: each written at their combined value.
-            let pairs: Vec<(Frac, Frac)> = v
-                .events
+            let pairs: Vec<(Frac, Frac)> = events
                 .iter()
                 .filter(|e| e.spans & span::TREM_PAIR != 0 && !e.pitches.is_empty())
-                .filter_map(|e| v.events.iter().find(|o| o.start == e.start + e.dur && !o.pitches.is_empty()).map(|o| (e.start, o.start)))
+                .filter_map(|e| events.iter().find(|o| o.start == e.start + e.dur && !o.pitches.is_empty()).map(|o| (e.start, o.start)))
                 .collect();
-            for e in &v.events {
+            for e in events {
                 let end = e.start + e.dur;
                 let mut first = true;
                 let trem = if pairs.iter().any(|p| p.0 == e.start) { 1 } else if pairs.iter().any(|p| p.1 == e.start) { 2 } else { 0 };
