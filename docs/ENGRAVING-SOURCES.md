@@ -110,6 +110,7 @@ by their own code against our box skylines, before the stacked ones.
 | Barline drawing | Our own drawing, with the font's engraving defaults | `bar-line.cc` | |
 | Clef changes (size, placement before the column) | Partly ported | font-size −2 for clef changes; `break-alignment-interface.cc` | Placement padding is measured |
 | Key and time signatures aligned across staves | Ported | `break-alignment-interface.cc` | |
+| Time signatures only where the meter changes (a restated meter is no change, so a hidden one stays hidden through its restatements); gaps in a staff's first voice written as rests, split on the beats (and as `r`/`R` in the .ly export, not `s`) | Ported | `time-signature-engraver.cc` (prints on a changed `timeSignatureFraction`); `rest.cc` | |
 | Braces: gap to the system's barline (SystemStartBrace `padding` 0.3 from SystemStartBar, 1.6 line thicknesses) | Ported | `define-grobs.scm`, `side-position-interface.cc` | The brace's shape is our own drawing, not the font's brace glyph (LilyPond picks an Emmentaler brace by height) |
 | Brackets | Measured | `system-start-delimiter.cc`, `define-grobs.scm` | |
 | Instrument names | Partly ported | `system-start-text::calc-x-offset` (`output-lib.scm`); `indent` (`paper-defaults-init.ly`) | On pages the first system is indented 15 mm and its names centred in it, as LilyPond does; later systems' short names are set flush right, a space from the delimiters (`short-indent` is not ported) |

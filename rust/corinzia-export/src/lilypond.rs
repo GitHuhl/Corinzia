@@ -441,6 +441,13 @@ impl Writer<'_> {
         // Meters: a pickup is written with the next meter's signature.
         let mut after_pickup = false;
         for (i, m) in s.meter.iter().enumerate() {
+            // A restatement of the meter in force is no change: not written
+            // (a hidden one would otherwise show again from there).
+            let prev = i.checked_sub(1).and_then(|j| s.meter.get(j));
+            if !m.pickup && prev.is_some_and(|p| (p.num, p.den, p.common, p.beams) == (m.num, m.den, m.common, m.beams)) {
+                after_pickup = false;
+                continue;
+            }
             let shown = if m.pickup { s.meter.get(i + 1).copied().unwrap_or(*m) } else { *m };
             let style = if shown.common { "\\defaultTimeSignature" } else { "\\numericTimeSignature" };
             let groups: Vec<String> = shown.beams.iter().take_while(|b| **b > 0).map(|b| b.to_string()).collect();
@@ -546,7 +553,8 @@ impl Writer<'_> {
         let mut tremolo_left = 0;
         let events = &v.events;
         let (beams_off, beams_after) = hand_beams(s, v);
-        let whole: Vec<(Frac, Frac)> = bars(s).iter().filter(|b| b.3 == Frac::ZERO).map(|b| (b.0, b.1)).collect();
+        let bar_list = bars(s);
+        let whole: Vec<(Frac, Frac)> = bar_list.iter().filter(|b| b.3 == Frac::ZERO).map(|b| (b.0, b.1)).collect();
         for (k, e) in events.iter().enumerate() {
             if beams_off.contains(&k) {
                 out.push_str("\\autoBeamOff ");
@@ -563,7 +571,7 @@ impl Writer<'_> {
             }
             if e.start > now {
                 if open.is_empty() {
-                    out.push_str(&gap(v, &whole, now, e.start));
+                    out.push_str(&gap(v, &bar_list, now, e.start));
                 } else {
                     let _ = write!(out, "s{} ", length((e.start - now) * ratio(&open)));
                 }
@@ -663,7 +671,7 @@ impl Writer<'_> {
             out.push_str("} ");
         }
         if s.length > now {
-            out.push_str(&gap(v, &whole, now, s.length));
+            out.push_str(&gap(v, &bar_list, now, s.length));
         }
         out
     }
@@ -1005,22 +1013,28 @@ impl Writer<'_> {
 /// left out).
 /// Nothing in a voice from `from` to `to`: spacers, but voice 1's empty
 /// bars have a bar rest, as ours do.
-fn gap(v: &Voice, whole: &[(Frac, Frac)], from: Frac, to: Frac) -> String {
+fn gap(v: &Voice, bars: &[(Frac, Frac, &Meter, Frac)], from: Frac, to: Frac) -> String {
     let mut out = String::new();
-    let mut now = from;
-    if v.index == 1 {
-        for &(start, len) in whole.iter().filter(|b| b.0 >= from && b.0 + b.1 <= to) {
+    if v.index != 1 {
+        if to > from {
+            let _ = write!(out, "s{} ", length(to - from));
+        }
+        return out;
+    }
+    // The first voice leaves no time unwritten, as ours: a whole bar is a
+    // bar rest, any other gap rests split on the beats.
+    for &(start, len, m, phase) in bars.iter().filter(|b| b.0 + b.1 > from && b.0 < to) {
+        let (a, b) = (from.max(start), to.min(start + len));
+        if a == start && b == start + len && phase.is_zero() {
             if let [nv] = decompose(len)[..] {
-                if start > now {
-                    let _ = write!(out, "s{} ", length(start - now));
-                }
                 let _ = write!(out, "R{} ", value(nv));
-                now = start + len;
+                continue;
             }
         }
-    }
-    if to > now {
-        let _ = write!(out, "s{} ", length(to - now));
+        let rest = Event { id: 0, start: a, dur: b - a, pitches: vec![], art: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
+        for nv in rest_values(&[(start, len, m, phase)], &rest) {
+            let _ = write!(out, "r{} ", value(nv));
+        }
     }
     out
 }

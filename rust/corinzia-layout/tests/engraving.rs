@@ -2049,3 +2049,37 @@ fn a_high_slur_keeps_clear_of_the_dynamics_above() {
         }
     }
 }
+
+#[test]
+fn a_hidden_time_signature_hides_its_restatements() {
+    use corinzia_score::score::Meter;
+    use corinzia_score::Frac;
+    let music = std::iter::repeat_n("c''4 d'' e'' f''", 6).collect::<Vec<_>>().join(" | ");
+    let mut s = score(&[("treble", &[music.as_str()])], (4, 4), 0);
+    let m = |at: i64, num: i64, hidden: bool| Meter { at: Frac::int(at), num, den: 4, pickup: false, beams: [0; 8], hidden, common: false };
+    // A 4/4 hidden at the start, restated (unhidden) in bars 3 and 4.
+    s.meter = vec![m(0, 4, true), m(2, 4, false), m(3, 4, false)];
+    let l = layout_line(&s, &Options::default());
+    assert!(glyphs(&l, Glyph::TimeSigDigit(4)).is_empty(), "the restatements stay hidden with it");
+    // A real change after it is written, and the 4/4 coming back after that.
+    let music = "c''4 d'' e'' f'' | c''4 d'' e'' f'' | c''4 d'' e'' f'' | c''4 d'' e'' f'' | c''4 d'' e'' | c''4 d'' e'' f''";
+    let mut s = score(&[("treble", &[music])], (4, 4), 0);
+    s.meter = vec![m(0, 4, true), m(2, 4, false), m(3, 4, false), m(4, 3, false), m(19, 4, false)];
+    s.meter[4].at = Frac::new(19, 4);
+    let l = layout_line(&s, &Options::default());
+    assert_eq!(glyphs(&l, Glyph::TimeSigDigit(3)).len(), 1);
+    assert_eq!(glyphs(&l, Glyph::TimeSigDigit(4)).len(), 3, "the 3/4's 4, then the 4/4 after it");
+}
+
+#[test]
+fn a_half_note_in_four_four_gets_its_rest() {
+    // The editor stores no rests: a gap in a voice is silence.
+    let mut s = score(&[("treble", &["c''2 r2 | d''1"])], (4, 4), 0);
+    for p in s.parts.iter_mut() {
+        for v in p.voices.iter_mut() {
+            v.events.retain(|e| !e.pitches.is_empty());
+        }
+    }
+    let l = layout_line(&s, &Options::default());
+    assert_eq!(glyphs(&l, Glyph::RestHalf).len(), 1, "the bar's second half is a half rest");
+}
