@@ -16,6 +16,7 @@ mod motifs;
 mod playback;
 mod score;
 mod room;
+mod responsiveness;
 
 fn app(view: View) -> App {
     App::new(demo::project(), None, view, String::new())

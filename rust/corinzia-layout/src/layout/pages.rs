@@ -279,6 +279,29 @@ fn mm_per_space(page: &PageSpec) -> f32 {
 }
 
 /// The movement on pages: each page a display list in page coordinates.
+/// `f` over `items` on every core, in order (in turn while the engraving
+/// debugger traces, so that its lines stay in order). Systems are engraved
+/// independently, and a page break tries many: this is most of an
+/// engraving's time.
+fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let n = std::thread::available_parallelism().map_or(1, |n| n.get()).min(items.len());
+    if n <= 1 || crate::trace::on() {
+        return items.iter().map(f).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out: Vec<std::sync::Mutex<Option<R>>> = items.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    std::thread::scope(|sc| {
+        for _ in 0..n {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(it) = items.get(i) else { break };
+                *out[i].lock().unwrap() = Some(f(it));
+            });
+        }
+    });
+    out.into_iter().map(|m| m.into_inner().unwrap().unwrap()).collect()
+}
+
 pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<DisplayList> {
     // LilyPond's `indent` (15 mm) before the first system.
     let opt = &Options { indent: INDENT_MM / mm_per_space(page), ..opt.clone() };
@@ -416,12 +439,8 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     };
     // Each system engraved once, when a breaking first needs it.
     let cache: RefCell<HashMap<(usize, usize), Rc<Sys>>> = RefCell::new(HashMap::new());
-    let system_at = |a: usize, b: usize| -> Rc<Sys> {
-        if let Some(s) = cache.borrow().get(&(a, b)) {
-            return s.clone();
-        }
-        crate::trace!("STAGE system {a} {b}");
-        let Engraved { list, mut gaps } = system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), &[]);
+    let finish = |a: usize, b: usize, e: Engraved| -> Rc<Sys> {
+        let Engraved { list, mut gaps } = e;
         let (boxes, top_ref, bot_ref) = measure(&list);
         // (Staves that aren't one per spring, such as an ossia's
         // extra, keep the system's height as engraved.)
@@ -432,6 +451,26 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
         let s = Rc::new(Sys { list, top_ref, bot_ref, gaps, up, down, frame: false, bars: (a, b) });
         cache.borrow_mut().insert((a, b), s.clone());
         s
+    };
+    let system_at = |a: usize, b: usize| -> Rc<Sys> {
+        if let Some(s) = cache.borrow().get(&(a, b)) {
+            return s.clone();
+        }
+        crate::trace!("STAGE system {a} {b}");
+        finish(a, b, system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), &[]))
+    };
+    // The systems of a breaking not engraved yet, all at once.
+    let prefetch = |systems: &[(usize, usize)]| {
+        let mut missing: Vec<(usize, usize)> = systems.iter().copied().filter(|k| !cache.borrow().contains_key(k)).collect();
+        missing.sort_unstable();
+        missing.dedup();
+        if missing.len() < 2 || crate::trace::on() {
+            return;
+        }
+        let done = par_map(&missing, |&(a, b)| system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), &[]));
+        for (&(a, b), e) in missing.iter().zip(done) {
+            finish(a, b, e);
+        }
     };
     // Frames go in before the system starting at their bar (at the end:
     // after the last), stacked and spaced like systems. A frame before a
@@ -548,6 +587,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     let (systems, per_page) = if page.bars_per_system > 0 {
         let systems = fixed_systems(ms.len(), &forced, page.bars_per_system);
         let forces: Vec<f64> = systems.iter().map(|&(a, b)| force(a, b)).collect();
+        prefetch(&systems);
         let cfg = page_lines(&entries(&systems), &forces);
         (systems, page_breaking::pages_of(&cfg, &paper))
     } else {
@@ -563,6 +603,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
             let lines = breaking(div);
             let systems: Vec<(usize, usize)> = lines.iter().map(|l| (l.0, l.1)).collect();
             let forces: Vec<f64> = lines.iter().map(|l| l.2).collect();
+            prefetch(&systems);
             page_lines(&entries(&systems), &forces)
         });
         (breaking(&div).iter().map(|l| (l.0, l.1)).collect(), per_page)
@@ -672,10 +713,8 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
     // (Pages come from the page breaker above.)
     // The force of the page before (the last page is spaced with it).
     let mut last_page_force = 0.0f64;
+    let mut page_pos: Vec<Vec<f64>> = Vec::new();
     for (pi, &(lo, hi)) in ranges.iter().enumerate() {
-        if pi > 0 {
-            pages.push(std::mem::replace(&mut cur, new_page()));
-        }
         let (sp, fixed) = springs_of(lo, hi, lo == 0);
         let last = pi + 1 == ranges.len();
         // LilyPond's `solve_rod_spring_problem`: the last page
@@ -707,6 +746,43 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
         for (i, s) in sp.iter().enumerate() {
             crate::trace!("VSPRING {i} {:.4} {:.4} {:.4} {:.4} {:.4}", s.ideal(), s.min(), s.inv_stretch(), s.inv_compress(), pos[i + 1] - pos[i]);
         }
+        page_pos.push(pos);
+    }
+    // Systems whose staves the page spreads otherwise than engraved:
+    // engraved again so (LilyPond moves the staves), all at once.
+    let mut respace: Vec<(usize, Vec<f32>)> = Vec::new();
+    for (&(lo, hi), pos) in ranges.iter().zip(&page_pos) {
+        let len = |i: usize| (pos[i + 1] - pos[i]) as f32;
+        let mut next = usize::from(lo == 0 && header.is_some());
+        for (k, (_, sys)) in built.iter().enumerate().take(hi).skip(lo) {
+            next += 1;
+            let n = sys.gaps.len();
+            let want: Vec<f32> = (next..next + n).map(len).collect();
+            next += n;
+            let has: Vec<f32> = sys.list.staves.windows(2).map(|w| w[1].top - w[0].top).collect();
+            if n > 0 && want.iter().zip(&has).any(|(w, h)| (w - h).abs() > 0.01) {
+                respace.push((k, want));
+            }
+        }
+    }
+    let respaced: HashMap<usize, Sys> = respace
+        .iter()
+        .map(|(k, _)| *k)
+        .zip(par_map(&respace, |(k, want)| {
+            let (a, b) = built[*k].1.bars;
+            crate::trace!("STAGE respace {a} {b}");
+            system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), want).list
+        }))
+        .map(|(k, list)| {
+            let (boxes, top_ref, bot_ref) = measure(&list);
+            let (up, down) = outline(&boxes, top_ref, bot_ref);
+            (k, Sys { list, top_ref, bot_ref, gaps: vec![], up, down, frame: false, bars: built[k].1.bars })
+        })
+        .collect();
+    for (pi, (&(lo, hi), pos)) in ranges.iter().zip(&page_pos).enumerate() {
+        if pi > 0 {
+            pages.push(std::mem::replace(&mut cur, new_page()));
+        }
         let len = |i: usize| (pos[i + 1] - pos[i]) as f32;
         let mut next = 0;
         let mut y = page.margin_y;
@@ -719,26 +795,10 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
             y += len(0) + bottom - top;
             next = 1;
         }
-        for (_, built_sys) in &built[lo..hi] {
+        for (k, (_, built_sys)) in built.iter().enumerate().take(hi).skip(lo) {
             y += len(next);
-            next += 1;
-            // Its staves as far apart as the page has them: engraved again
-            // where that is not as they are (LilyPond moves the staves).
-            let k = built_sys.gaps.len();
-            let want: Vec<f32> = (next..next + k).map(len).collect();
-            next += k;
-            let respaced;
-            let mut sys = built_sys;
-            let has: Vec<f32> = sys.list.staves.windows(2).map(|w| w[1].top - w[0].top).collect();
-            if k > 0 && want.iter().zip(&has).any(|(w, h)| (w - h).abs() > 0.01) {
-                let (a, b) = sys.bars;
-                crate::trace!("STAGE respace {a} {b}");
-                let list = system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), &want).list;
-                let (boxes, top_ref, bot_ref) = measure(&list);
-                let (up, down) = outline(&boxes, top_ref, bot_ref);
-                respaced = Sys { list, top_ref, bot_ref, gaps: vec![], up, down, frame: false, bars: (a, b) };
-                sys = &respaced;
-            }
+            next += 1 + built_sys.gaps.len();
+            let sys = respaced.get(&k).unwrap_or(built_sys);
             let dy = y - sys.top_ref;
             let dx = page.margin_x - opt.margin;
             let sys_index = cur.staves.last().map(|s| s.system + 1).unwrap_or(0);

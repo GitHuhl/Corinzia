@@ -224,6 +224,7 @@ impl App {
                 return Task::none();
             }
             Message::Frame => {
+                self.poll_engraving();
                 self.playback.tick();
                 if self.playback.singers_ready() {
                     self.sync();
