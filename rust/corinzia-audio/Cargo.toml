@@ -1,6 +1,6 @@
 [package]
 name = "corinzia-audio"
-description = "Corinzia's audio engine: CLAP hosting, realtime rendering of performed scores, PipeWire output"
+description = "Corinzia's audio engine: CLAP hosting, realtime rendering of performed scores, PipeWire/WASAPI/CoreAudio output"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -37,9 +37,18 @@ x11rb = "0.13"
 cpal = { version = "0.16", optional = true }
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+cpal = { version = "0.16", optional = true }
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+
 [features]
-default = ["pipewire", "wasapi"]
+default = ["pipewire", "wasapi", "coreaudio"]
 # Live output through PipeWire on Linux (needs libpipewire; bindgen at build time).
 pipewire = ["dep:pipewire"]
 # Live output through WASAPI on Windows.
 wasapi = ["dep:cpal"]
+# Live output through CoreAudio on macOS.
+coreaudio = ["dep:cpal"]

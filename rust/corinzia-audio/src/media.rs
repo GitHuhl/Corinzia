@@ -433,11 +433,13 @@ pub fn resample(channels: Vec<Vec<f32>>, from: f64, to: f64) -> Result<Vec<Vec<f
 }
 
 /// Where decoded sound is kept (`$XDG_CACHE_HOME/corinzia/audio`,
-/// `~/.cache/corinzia/audio`, or `%LOCALAPPDATA%\Corinzia\audio`), made
+/// `~/.cache/corinzia/audio`, `%LOCALAPPDATA%\Corinzia\audio`, or `~/Library/Caches/Corinzia/audio`), made
 /// if need be; the first time, entries unused for a month go.
 pub fn cache_folder() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA").map(|a| PathBuf::from(a).join("Corinzia"))
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Caches/Corinzia"))
     } else {
         std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache"))).map(|d| d.join("corinzia"))
     };

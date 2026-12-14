@@ -117,6 +117,7 @@ impl Workers {
 
     /// Gives the workers the audio thread's scheduling (realtime under
     /// PipeWire), once; best effort: without the right, they stay normal.
+    #[cfg_attr(not(target_os = "linux"), allow(clippy::needless_return))]
     fn match_priority(&mut self) {
         if std::mem::replace(&mut self.prioritized, true) {
             return;

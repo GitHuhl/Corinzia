@@ -1,24 +1,30 @@
-# Builds the Linux AppImage and the Windows zip with Nix and publishes them
-# as a GitHub release.
+# Builds the Linux AppImage and the Windows zip with Nix, and the macOS app
+# with Cargo on a macOS runner, and publishes them as a GitHub release.
 #
 # A push to main publishes release v<version> (the workspace version in
 # rust/Cargo.toml, which flake.nix reads too) if there is none yet: bump
 # the version to make a new release. Pushing a v* tag publishes that tag. "Run workflow" builds
-# without publishing (the files are kept as a workflow artifact).
+# without publishing (the files are kept as workflow artifacts). A pull
+# request builds the macOS app only, as a check that it still builds there.
 name: Release
 
 on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  appimage:
+  decide:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      publish: ${{ steps.release.outputs.publish }}
+      build: ${{ steps.release.outputs.build }}
     steps:
       - uses: actions/checkout@v5
       - name: Decide the release
@@ -35,38 +41,103 @@ jobs:
               publish=true
             fi
           fi
+          build=false
+          if [ "$publish" = true ] || [ "${GITHUB_EVENT_NAME}" = workflow_dispatch ]; then build=true; fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
-          echo "release $tag, publish: $publish"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "release $tag, publish: $publish, build: $build"
+
+  linux-windows:
+    needs: decide
+    if: needs.decide.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
       - uses: cachix/install-nix-action@v31
-        if: steps.release.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
       - name: Build the AppImage and the Windows zip
-        if: steps.release.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
         run: |
-          tag="${{ steps.release.outputs.tag }}"
+          tag="${{ needs.decide.outputs.tag }}"
           nix build .#appimage -L -o appimage
           cp appimage/Corinzia-x86_64.AppImage "Corinzia-${tag}-x86_64.AppImage"
           nix build .#windows -L -o windows
           cp windows/Corinzia-x86_64-windows.zip "Corinzia-${tag}-x86_64-windows.zip"
-          sha256sum Corinzia-*.AppImage Corinzia-*.zip > SHA256SUMS
       - uses: actions/upload-artifact@v4
-        if: steps.release.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
         with:
-          name: corinzia
+          name: corinzia-linux-windows
           path: |
             Corinzia-*.AppImage
             Corinzia-*.zip
+
+  # macOS is built with the Rust toolchain directly (no Nix): Apple silicon,
+  # macOS 11 and later, as an unsigned Corinzia.app in a zip.
+  macos:
+    needs: decide
+    if: needs.decide.outputs.build == 'true' || github.event_name == 'pull_request'
+    runs-on: macos-14
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Build
+        working-directory: rust
+        run: cargo build --release --locked -p corinzia-app --features portable
+      - name: Test the platform code
+        working-directory: rust
+        run: cargo test --release --locked -p corinzia-audio --lib
+      - name: Make Corinzia.app
+        run: |
+          set -euo pipefail
+          tag="${{ needs.decide.outputs.tag }}"
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml | head -n1)
+          app=dist/Corinzia.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/fonts"
+          cp rust/target/release/corinzia "$app/Contents/MacOS/corinzia"
+          sed "s/@VERSION@/${version}/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+          curl -fsSL -o dejavu.tar.bz2 https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+          tar xjf dejavu.tar.bz2
+          cp dejavu-fonts-ttf-2.37/ttf/*.ttf "$app/Contents/Resources/fonts/"
+          cp LICENSE "$app/Contents/Resources/LICENSE"
+          cp packaging/macos/README.txt dist/README.txt
+          # Ad-hoc signature: Apple silicon will not run an unsigned binary.
+          codesign --force --deep --sign - "$app"
+          (cd dist && ditto -c -k --keepParent Corinzia.app "../Corinzia-${tag}-macos-arm64.zip.tmp" && zip -q "../Corinzia-${tag}-macos-arm64.zip.tmp" README.txt)
+          mv "Corinzia-${tag}-macos-arm64.zip.tmp" "Corinzia-${tag}-macos-arm64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corinzia-macos
+          path: Corinzia-*-macos-arm64.zip
+
+  publish:
+    needs: [decide, linux-windows, macos]
+    if: needs.decide.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Checksums
+        run: sha256sum Corinzia-* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: needs.decide.outputs.publish != 'true'
+        with:
+          name: corinzia
+          path: |
+            Corinzia-*
             SHA256SUMS
       - name: Publish the release
-        if: steps.release.outputs.publish == 'true'
+        if: needs.decide.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.release.outputs.tag }}
+          tag_name: ${{ needs.decide.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: Corinzia ${{ steps.release.outputs.tag }}
+          name: Corinzia ${{ needs.decide.outputs.tag }}
           files: |
-            Corinzia-*.AppImage
-            Corinzia-*.zip
+            Corinzia-*
             SHA256SUMS
           generate_release_notes: true
-          prerelease: ${{ startsWith(steps.release.outputs.tag, 'v0.') }}
+          prerelease: ${{ startsWith(needs.decide.outputs.tag, 'v0.') }}

@@ -12,6 +12,8 @@ with singers who sing the words you typed. There is nothing to download,
 set up or route. When you want more, it is also a full DAW for your own
 CLAP and VST3 instruments, effects and recordings.
 
+Corinzia runs on **macOS, Windows and Linux**.
+
 It also writes **Byzantine chant** alongside Western music, and sings it
 back in the true intervals of each mode.
 
@@ -289,6 +291,16 @@ MIDI, and audio as WAV, WavPack or MP3.
 
 ## Download
 
+Corinzia is available for macOS, Windows and Linux. Every build is on
+[Releases](https://github.com/githuhl/corinzia/releases).
+
+**macOS:** download `Corinzia-…-macos-arm64.zip` (Apple silicon, macOS 11
+or later), unzip it and move `Corinzia.app` to Applications. The app is not
+notarized yet, so the first time right-click it and choose **Open**. Sound
+goes through CoreAudio and MIDI keyboards through CoreMIDI, and it finds
+your CLAP and VST3 plugins in `~/Library/Audio/Plug-Ins` and
+`/Library/Audio/Plug-Ins`.
+
 **Linux:** download `Corinzia-…-x86_64.AppImage` from
 [Releases](https://github.com/githuhl/corinzia/releases), make it executable
 and run it:
@@ -306,7 +318,8 @@ Fedora 32 and later), with PipeWire for sound. It finds the CLAP and VST3
 plugins you already have installed.
 
 **Windows:** download `Corinzia-…-x86_64-windows.zip`, unzip it and run
-`corinzia.exe`. It finds your CLAP and VST3 plugins in their usual folders.
+`corinzia.exe`. Sound goes through WASAPI, and it finds your CLAP and VST3
+plugins in their usual folders.
 
 Corinzia is free and open source, under the
 [GNU Affero General Public License, version 3](LICENSE) or later.
@@ -353,7 +366,8 @@ trademarks of MakeMusic, Inc. MuseScore is a trademark of MuseScore BVBA.
 VST is a trademark of Steinberg Media Technologies GmbH, registered in
 Europe and other countries. Linux is the registered trademark of Linus
 Torvalds in the U.S. and other countries. Windows is a trademark of the
-Microsoft group of companies. Ubuntu is a registered trademark of
+Microsoft group of companies. macOS is a trademark of Apple Inc.,
+registered in the U.S. and other countries and regions. Ubuntu is a registered trademark of
 Canonical Ltd. Debian is a registered trademark of Software in the Public
 Interest, Inc. Fedora is a trademark of Red Hat, Inc. All other product
 names, font names (including Reserved Font Names under the SIL Open Font

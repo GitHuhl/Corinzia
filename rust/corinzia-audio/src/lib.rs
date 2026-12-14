@@ -32,6 +32,6 @@ pub mod vst3;
 pub mod workers;
 #[cfg(all(feature = "pipewire", target_os = "linux"))]
 pub mod backend;
-#[cfg(all(feature = "wasapi", windows))]
-#[path = "backend_wasapi.rs"]
+#[cfg(any(all(feature = "wasapi", windows), all(feature = "coreaudio", target_os = "macos")))]
+#[path = "backend_cpal.rs"]
 pub mod backend;
