@@ -24,7 +24,7 @@ rust/
 | Thread | Does | Never |
 |---|---|---|
 | UI (iced) | editing, engraving (milliseconds), plan building, plugin main-thread calls, plugin editors | blocks on audio |
-| Audio (PipeWire's RT thread; WASAPI's on Windows) | `Engine::process`: notes, plugins, mixing | allocates, locks, touches the model |
+| Audio (PipeWire's RT thread) | `Engine::process`: notes, plugins, mixing | allocates, locks, touches the model |
 | Worker (iced executor) | autosave, file dialogs | — |
 
 Engraving runs on the UI thread because it is fast: the demo score engraves
@@ -567,8 +567,8 @@ rehearsal marks.
     thread; a wait-free queue takes them to the audio thread, where they
     are given to the processor as `IParameterChanges` in the next block.
 * **`gui`** holds the editors' windows and the run loop their GUIs need:
-  * editors are embedded in a window the host owns: X11 through `x11rb` on
-    Linux (XWayland under Wayland), Win32 on Windows. Plugins that only
+  * editors are embedded in a window the host owns: X11 through `x11rb`
+    (XWayland under Wayland). Plugins that only
     float open their own (CLAP). Closing the window closes the editor;
     resizing follows the plugin's constraints, and plugins may resize it;
   * the run loop carries the timers and file descriptors plugins register
@@ -604,8 +604,7 @@ rehearsal marks.
   * `render_offline` drives the same code for tests.
 * **`backend`** is the live output, on its own thread, whose realtime
   callback runs `Engine::process` (32-bit float, stereo):
-  * on Linux, a PipeWire playback stream;
-  * on Windows, the default WASAPI device through `cpal`.
+  a PipeWire playback stream.
 
 Not yet: buses and plugin delay compensation (tracks mix straight to the
 output), automation, VST3 state in the project.
@@ -771,17 +770,7 @@ distributions:
   a stand-in `libpipewire` (`packaging/pipewire-stub.c`) when the system has
   none, so Corinzia runs without sound instead of failing to start.
 * The squashfs image is appended to the pinned AppImage type-2 runtime.
-`nix build .#windows` builds `Corinzia-x86_64-windows.zip`:
-* It is cross-compiled with the official Rust binaries that nixpkgs carries
-  for bootstrapping, plus the matching official Windows standard library.
-  nixpkgs' mingw-w64 GCC links it, with a static C runtime.
-* Audio goes through WASAPI (`cpal`, the `wasapi` feature).
-* CLAP and VST3 plugins are found in the specifications' Windows folders;
-  editors open in Win32 windows, whose messages winit's loop dispatches.
-* The interface and score fonts (DejaVu) ship in `fonts/` next to the
-  executable.
-
-`.github/workflows/release.yml` builds both on GitHub and publishes them:
+`.github/workflows/release.yml` builds the AppImage on GitHub and publishes it:
   * a push to `main` creates release `v<version>` (the workspace version)
     if it doesn't exist yet, so bumping the version makes a new release;
   * a pushed `v*` tag is published as well.

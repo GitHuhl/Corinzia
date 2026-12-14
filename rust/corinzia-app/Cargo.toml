@@ -35,13 +35,10 @@ wayland-client = "0.31"
 wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
 libc = "0.2"
 
-[target.'cfg(windows)'.dependencies]
-midir = "0.10"
-
 [features]
 default = ["audio-out"]
-# Live output: PipeWire on Linux, WASAPI on Windows.
-audio-out = ["corinzia-audio/pipewire", "corinzia-audio/wasapi"]
+# Live output through PipeWire.
+audio-out = ["corinzia-audio/pipewire"]
 # A self-contained build for the AppImage: SQLite compiled in.
 portable = ["corinzia-model/bundled-sqlite"]
 # The piano roll (double-click a track's lane in the arrange view), set

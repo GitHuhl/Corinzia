@@ -113,16 +113,7 @@ pub fn module_binary(bundle: &Path) -> PathBuf {
     }
     let stem = bundle.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let contents = bundle.join("Contents");
-    if cfg!(windows) {
-        let arch = match std::env::consts::ARCH {
-            "aarch64" => "arm64-win",
-            "x86" => "x86-win",
-            _ => "x86_64-win",
-        };
-        contents.join(arch).join(format!("{stem}.vst3"))
-    } else {
-        contents.join(format!("{}-linux", std::env::consts::ARCH)).join(format!("{stem}.so"))
-    }
+    contents.join(format!("{}-linux", std::env::consts::ARCH)).join(format!("{stem}.so"))
 }
 
 impl Module {
@@ -504,7 +495,6 @@ impl Instance {
     ///
     /// # Safety
     /// Audio thread only, while active and processing.
-    #[allow(clippy::unnecessary_cast)] // the SDK's enums are i32 on Windows
     pub unsafe fn rt_process(&self, p: &clap_process) -> clap_process_status {
         let rt = &mut *self.rt.get();
         let frames = p.frames_count.min(rt.max_frames);
@@ -652,9 +642,6 @@ impl Instance {
     pub fn open_editor(&self, title: &str) -> Result<Editor, String> {
         let none = || format!("{} has no editor", self.name);
         let ctrl = self.controller.as_ref().ok_or_else(none)?;
-        #[cfg(windows)]
-        let platform = kPlatformTypeHWND;
-        #[cfg(not(windows))]
         let platform = kPlatformTypeX11EmbedWindowID;
         unsafe {
             let view = ComPtr::<IPlugView>::from_raw(ctrl.createView(c"editor".as_ptr())).ok_or_else(none)?;
@@ -671,7 +658,6 @@ impl Instance {
             view.setFrame(frame.as_com_ref::<IPlugFrame>().unwrap().as_ptr());
             let parent = match window.handle() {
                 gui::Handle::X11(id) => id as usize as *mut c_void,
-                gui::Handle::Win32(hwnd) => hwnd,
             };
             if !ok(view.attached(parent, platform)) {
                 view.setFrame(std::ptr::null_mut());
@@ -1198,7 +1184,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let bin = module_binary(&dir);
         assert!(bin.starts_with(dir.join("Contents")));
-        assert!(bin.to_string_lossy().ends_with(if cfg!(windows) { "Plug.vst3" } else { "Plug.so" }));
+        assert!(bin.to_string_lossy().ends_with("Plug.so"));
         std::fs::remove_dir_all(dir.parent().unwrap()).ok();
     }
 

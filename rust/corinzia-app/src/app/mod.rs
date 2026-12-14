@@ -923,7 +923,7 @@ impl App {
 }
 
 /// The main window's Wayland display and surface, for the file drops winit
-/// does not take there (none on X11 and Windows: winit takes them).
+/// does not take there (none on X11: winit takes them).
 fn native_window() -> Task<Message> {
     use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
     iced::window::oldest().then(|id| match id {

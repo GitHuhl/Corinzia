@@ -2,12 +2,11 @@
 //!
 //! * [`Window`] is a plain top-level window the host owns. A plugin's editor
 //!   is embedded into it (CLAP `set_parent`, VST3 `IPlugView::attached`):
-//!   an X11 window on Linux (XWayland under Wayland), an HWND on Windows.
+//!   an X11 window (XWayland under Wayland).
 //! * The run loop carries the timers and file descriptors plugins register
 //!   (CLAP `timer-support` and `posix-fd-support`, VST3 `Linux::IRunLoop`).
-//!   On Linux, plugin GUIs have no event loop of their own: the host drives
-//!   them through these. On Windows, plugins use the thread's message loop
-//!   (winit's), so only the timers are used there.
+//!   Plugin GUIs have no event loop of their own: the host drives them
+//!   through these.
 //!
 //! Everything here lives on the main (UI) thread; [`pump`] is called by
 //! the application several dozen times a second while an editor is open.
@@ -224,7 +223,6 @@ thread_local! {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Handle {
     X11(u32),
-    Win32(*mut std::ffi::c_void),
 }
 
 /// What happened to a window since the last look.
@@ -434,147 +432,7 @@ mod platform {
     }
 }
 
-#[cfg(windows)]
-mod platform {
-    //! Win32: a plain window class; the thread's message loop (winit's)
-    //! dispatches its messages, the window procedure records them.
-    use super::{Events, Handle};
-    use std::cell::Cell;
-    use windows_sys::Win32::Foundation::*;
-    use windows_sys::Win32::Graphics::Gdi::*;
-    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::*;
-
-    pub fn prepare() -> Result<(), String> {
-        Ok(())
-    }
-
-    pub fn pump_events() {}
-
-    struct State {
-        events: Cell<Events>,
-        last: Cell<(u32, u32)>,
-    }
-
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
-    const CLASS: &str = "CorinziaPluginEditor";
-
-    unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const State;
-        if let Some(s) = state.as_ref() {
-            match msg {
-                WM_CLOSE => {
-                    let mut e = s.events.get();
-                    e.close = true;
-                    s.events.set(e);
-                    return 0; // the host closes the editor, then the window
-                }
-                WM_SIZE => {
-                    let size = ((lparam & 0xffff) as u32, ((lparam >> 16) & 0xffff) as u32);
-                    if size != s.last.get() && size.0 > 0 && size.1 > 0 {
-                        s.last.set(size);
-                        let mut e = s.events.get();
-                        e.resized = Some(size);
-                        s.events.set(e);
-                    }
-                }
-                _ => {}
-            }
-        }
-        DefWindowProcW(hwnd, msg, wparam, lparam)
-    }
-
-    fn style(resizable: bool) -> u32 {
-        if resizable {
-            WS_OVERLAPPEDWINDOW
-        } else {
-            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-        }
-    }
-
-    fn outer(width: u32, height: u32, style: u32) -> (i32, i32) {
-        let mut r = RECT { left: 0, top: 0, right: width as i32, bottom: height as i32 };
-        unsafe { AdjustWindowRectEx(&mut r, style, 0, 0) };
-        (r.right - r.left, r.bottom - r.top)
-    }
-
-    pub struct Window {
-        hwnd: HWND,
-        state: Box<State>,
-    }
-
-    impl Window {
-        pub fn new(title: &str, width: u32, height: u32, resizable: bool) -> Result<Window, String> {
-            unsafe {
-                let instance = GetModuleHandleW(std::ptr::null());
-                let class = wide(CLASS);
-                let wc = WNDCLASSW {
-                    style: CS_HREDRAW | CS_VREDRAW,
-                    lpfnWndProc: Some(wndproc),
-                    cbClsExtra: 0,
-                    cbWndExtra: 0,
-                    hInstance: instance,
-                    hIcon: std::ptr::null_mut(),
-                    hCursor: LoadCursorW(std::ptr::null_mut(), IDC_ARROW),
-                    hbrBackground: GetStockObject(BLACK_BRUSH) as HBRUSH,
-                    lpszMenuName: std::ptr::null(),
-                    lpszClassName: class.as_ptr(),
-                };
-                RegisterClassW(&wc); // fails harmlessly once registered
-                let st = style(resizable);
-                let (w, h) = outer(width, height, st);
-                let hwnd = CreateWindowExW(0, class.as_ptr(), wide(title).as_ptr(), st, CW_USEDEFAULT, CW_USEDEFAULT, w, h, std::ptr::null_mut(), std::ptr::null_mut(), instance, std::ptr::null());
-                if hwnd.is_null() {
-                    return Err(format!("cannot open a window (error {})", GetLastError()));
-                }
-                let state = Box::new(State { events: Cell::new(Events::default()), last: Cell::new((width, height)) });
-                SetWindowLongPtrW(hwnd, GWLP_USERDATA, &*state as *const State as isize);
-                Ok(Window { hwnd, state })
-            }
-        }
-        pub fn handle(&self) -> Handle {
-            Handle::Win32(self.hwnd as *mut std::ffi::c_void)
-        }
-        pub fn show(&self) {
-            unsafe { ShowWindow(self.hwnd, SW_SHOWNORMAL) };
-        }
-        pub fn raise(&self) {
-            unsafe { SetForegroundWindow(self.hwnd) };
-        }
-        pub fn set_size(&self, width: u32, height: u32) {
-            self.state.last.set((width, height));
-            unsafe {
-                let st = GetWindowLongW(self.hwnd, GWL_STYLE) as u32;
-                let (w, h) = outer(width, height, st);
-                SetWindowPos(self.hwnd, std::ptr::null_mut(), 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-            }
-        }
-        pub fn set_resizable(&self, resizable: bool, width: u32, height: u32) {
-            unsafe {
-                let visible = GetWindowLongW(self.hwnd, GWL_STYLE) as u32 & WS_VISIBLE;
-                SetWindowLongW(self.hwnd, GWL_STYLE, (style(resizable) | visible) as i32);
-            }
-            self.set_size(width, height);
-        }
-        pub fn events(&self) -> Events {
-            self.state.events.take()
-        }
-    }
-
-    impl Drop for Window {
-        fn drop(&mut self) {
-            unsafe {
-                SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
-                DestroyWindow(self.hwnd);
-            }
-        }
-    }
-}
-
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(target_os = "linux"))]
 mod platform {
     use super::{Events, Handle};
     pub fn prepare() -> Result<(), String> {

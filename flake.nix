@@ -192,72 +192,10 @@
           runHook postInstall
         '';
       };
-      # Windows (x86-64): a zip with corinzia.exe and its fonts. Built with
-      # the official Rust binaries that nixpkgs carries for
-      # bootstrapping, the matching official Windows standard library, and
-      # nixpkgs' mingw-w64 GCC as linker. Audio through WASAPI.
-      windows = pkgs: let
-        prebuilt = pkgs.rust.packages.prebuilt;
-        mingw = pkgs.pkgsCross.mingwW64;
-        target = "x86_64-pc-windows-gnu";
-        rustStd = pkgs.fetchurl {
-          url = "https://static.rust-lang.org/dist/rust-std-${prebuilt.rustc.version}-${target}.tar.xz";
-          # For Rust 1.99.1 (nixpkgs 26.11): update with nixpkgs, as the
-          # version above follows it (rust-lang.org publishes the .sha256).
-          hash = "sha256-sX47yWL/JLO8R6dQ2Dje/thbKAdGJQ46OtAp5sGindc=";
-        };
-        # The compiler's own sysroot plus the Windows standard library.
-        sysroot = pkgs.runCommand "rust-sysroot-windows" { nativeBuildInputs = [ prebuilt.rustc ]; } ''
-          mkdir -p $out/lib/rustlib
-          for d in $(rustc --print sysroot)/lib/rustlib/*; do ln -s $d $out/lib/rustlib/; done
-          tar -xJf ${rustStd}
-          cp -r rust-std-*/rust-std-${target}/lib/rustlib/${target} $out/lib/rustlib/
-        '';
-        rustPlatform = pkgs.makeRustPlatform { rustc = prebuilt.rustc; cargo = prebuilt.cargo; };
-        fonts = "${pkgs.dejavu_fonts}/share/fonts/truetype";
-      in rustPlatform.buildRustPackage {
-        pname = "corinzia-windows";
-        inherit version;
-        src = self;
-        cargoRoot = "rust";
-        buildAndTestSubdir = "rust";
-        cargoLock = { lockFile = ./rust/Cargo.lock; outputHashes = chimeraHashes; };
-        nativeBuildInputs = [ mingw.stdenv.cc pkgs.zip ];
-        doCheck = false; # the Linux package runs the tests
-        dontFixup = true;
-        buildPhase = ''
-          runHook preBuild
-          cd rust
-          # SQLite built in (the portable feature), not the system's.
-          export LIBSQLITE3_SYS_USE_PKG_CONFIG=0
-          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
-          export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
-          # Static C runtime; winpthreads for the standard library.
-          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="--sysroot ${sysroot} -C target-feature=+crt-static -L native=${mingw.windows.pthreads}/lib"
-          cargo build --offline --release -p corinzia-app --features portable --target ${target}
-          cd ..
-          runHook postBuild
-        '';
-        installPhase = ''
-          runHook preInstall
-          dir=$TMPDIR/Corinzia
-          mkdir -p $dir/fonts $out
-          x86_64-w64-mingw32-strip -o $dir/corinzia.exe rust/target/${target}/release/corinzia.exe
-          for f in DejaVuSerif DejaVuSerif-Bold DejaVuSans DejaVuSans-Bold; do cp ${fonts}/$f.ttf $dir/fonts/; done
-          cp packaging/windows/README.txt $dir/README.txt
-          cp assets/fonts/bravura/OFL.txt $dir/fonts/Bravura-OFL.txt
-          cp assets/fonts/neanes/OFL.txt $dir/fonts/Neanes-OFL.txt
-          (cd $TMPDIR && zip -qr9 $out/Corinzia-x86_64-windows.zip Corinzia)
-          runHook postInstall
-        '';
-      };
     in {
       packages = forAll (pkgs: { default = corinzia pkgs; lilypond-trace = lilypondTrace pkgs; }
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           appimage = appimage pkgs;
-          windows = windows pkgs;
-          # Both downloads in one ./result: `nix build .#release`.
-          release = pkgs.symlinkJoin { name = "corinzia-release-${version}"; paths = [ (appimage pkgs) (windows pkgs) ]; };
         });
 
       devShells = forAll (pkgs: {

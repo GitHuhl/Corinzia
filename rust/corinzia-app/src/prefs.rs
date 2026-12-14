@@ -1,6 +1,6 @@
 //! Preferences: the look, the audio output and where plugins are looked
 //! for. Kept as JSON in the user's configuration folder
-//! (`$XDG_CONFIG_HOME/corinzia`, `~/.config/corinzia`, or `%APPDATA%\Corinzia`).
+//! (`$XDG_CONFIG_HOME/corinzia`, or `~/.config/corinzia`).
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -96,9 +96,6 @@ pub const BUFFERS: [u32; 6] = [128, 256, 512, 1024, 2048, 4096];
 
 /// The configuration folder.
 pub fn folder() -> Option<PathBuf> {
-    if cfg!(windows) {
-        return std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Corinzia"));
-    }
     std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))).map(|d| d.join("corinzia"))
 }
 

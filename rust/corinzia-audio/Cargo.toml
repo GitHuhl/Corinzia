@@ -33,13 +33,7 @@ pipewire = { version = "0.8", optional = true, features = ["v0_3_49"] }
 libc = "0.2"
 x11rb = "0.13"
 
-[target.'cfg(windows)'.dependencies]
-cpal = { version = "0.16", optional = true }
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
-
 [features]
-default = ["pipewire", "wasapi"]
+default = ["pipewire"]
 # Live output through PipeWire on Linux (needs libpipewire; bindgen at build time).
 pipewire = ["dep:pipewire"]
-# Live output through WASAPI on Windows.
-wasapi = ["dep:cpal"]

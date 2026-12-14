@@ -1,7 +1,7 @@
 //! Files dropped on the window from a file manager, under Wayland.
 //!
 //! The window system Corinzia runs on (winit, under iced) takes drops on
-//! X11 and Windows, not on Wayland. This listens for them itself: on the
+//! X11, not on Wayland. This listens for them itself: on the
 //! window's own Wayland connection, with an event queue of its own on a
 //! thread of its own, a data device for each seat; a drag of files
 //! (`text/uri-list`) over the window is accepted as a copy, and when it is

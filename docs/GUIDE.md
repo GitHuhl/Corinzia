@@ -290,8 +290,7 @@ the output), automation playback and saving plugin settings.
   the tuning), and the subtitle, lyricist, arranger and copyright.
 * **Preferences** (⚙ in the toolbar, Ctrl+,): theme (dark, light, high
   contrast), audio output device, sample rate, buffer size, and extra plugin
-  folders. They're saved in `~/.config/corinzia/preferences.json`
-  (`%APPDATA%\Corinzia` on Windows). Changing the device, rate or buffer
+  folders. They're saved in `~/.config/corinzia/preferences.json`. Changing the device, rate or buffer
   restarts the audio, and plugins keep their settings.
 * **Safe plugin scanning:** each plugin bundle is opened by a child process
   (`corinzia --scan-plugin <bundle>`) with a 30-second limit, so a plugin
@@ -378,8 +377,7 @@ the output), automation playback and saving plugin settings.
   arrange view highlights the lane and beat it will land on ("New audio
   track" over empty space), and anywhere else the window is outlined.
   Sound files are decoded once into a cache folder
-  (`~/.cache/corinzia/audio`, or `%LOCALAPPDATA%\Corinzia\audio` on
-  Windows) and played from disk, not held in memory, so long recordings
+  (`~/.cache/corinzia/audio`) and played from disk, not held in memory, so long recordings
   and many takes need little RAM; a project opens faster the second
   time. Entries unused for a month are removed; the folder can be
   emptied at any time. Clips sit at fixed times (seconds after their movement's start: tempo
@@ -460,8 +458,8 @@ the output), automation playback and saving plugin settings.
   each key played is entered at the caret with the current duration,
   spelled in the key signature. Keys held together make a chord, and on a
   drum set a key picks the drum mapped to it. Keys also sound on the
-  caret's instrument. On Linux the raw MIDI ports (`/dev/snd/midiC*D*`)
-  are read directly, with no library needed; Windows uses WinMM.
+  caret's instrument. The raw MIDI ports (`/dev/snd/midiC*D*`)
+  are read directly, with no library needed.
 * **Analysis and diagrams** (Structure): a chord symbol with its guitar
   diagram (the shape from the name, open or barre, or typed after it:
   "Cadd9 x32030"); figured bass under the lowest staff ("6 4", "7 #",

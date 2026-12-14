@@ -105,7 +105,7 @@ Status: **yes** — has it; **partly** — some of it; **no** — missing;
   then carry too.
 * **Getting files in:** "Add sound…", or drag and drop from the file
   manager. Under Wayland, Corinzia listens for drops itself (the window
-  library takes them only on X11 and Windows): a `wl_data_device` per
+  library takes them only on X11): a `wl_data_device` per
   seat on the window's own connection, taking `text/uri-list` as a copy.
 * **In the arrange view (Mix tab):** audio tracks are lanes with clips
   drawn as blocks with their waveform. Clips are dragged along the

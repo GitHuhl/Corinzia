@@ -454,17 +454,13 @@ pub struct Plugin {
 unsafe impl Send for Plugin {}
 unsafe impl Sync for Plugin {}
 
-#[cfg(target_os = "linux")]
 const CLAP_API: &CStr = CLAP_WINDOW_API_X11;
-#[cfg(not(target_os = "linux"))]
-const CLAP_API: &CStr = CLAP_WINDOW_API_WIN32;
 
 fn clap_window(h: gui::Handle) -> clap_window {
     clap_window {
         api: CLAP_API.as_ptr(),
         specific: match h {
             gui::Handle::X11(id) => clap_window_handle { x11: id as clap_xwnd },
-            gui::Handle::Win32(hwnd) => clap_window_handle { win32: hwnd },
         },
     }
 }
@@ -1035,27 +1031,14 @@ impl Drop for Plugin {
 }
 
 /// Where plugins live, CLAP and VST3:
-/// * CLAP: `CLAP_PATH`, then on Linux ~/.clap, /usr/lib/clap and the NixOS
-///   profile directories; on Windows %LOCALAPPDATA%\Programs\Common\CLAP
-///   and %COMMONPROGRAMFILES%\CLAP (the CLAP specification's);
-/// * VST3: `VST3_PATH`, then on Linux ~/.vst3, /usr/lib/vst3,
-///   /usr/local/lib/vst3 and the NixOS profiles; on Windows
-///   %LOCALAPPDATA%\Programs\Common\VST3 and %COMMONPROGRAMFILES%\VST3
-///   (Steinberg's).
+/// * CLAP: `CLAP_PATH`, then ~/.clap, /usr/lib/clap and the NixOS
+///   profile directories;
+/// * VST3: `VST3_PATH`, then ~/.vst3, /usr/lib/vst3, /usr/local/lib/vst3
+///   and the NixOS profiles.
 pub fn search_paths() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
     for (var, dir) in [("CLAP_PATH", "clap"), ("VST3_PATH", "vst3")] {
         v.extend(std::env::var(var).map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default());
-        if cfg!(windows) {
-            let folder = dir.to_uppercase();
-            if let Ok(local) = std::env::var("LOCALAPPDATA") {
-                v.push(PathBuf::from(local).join("Programs").join("Common").join(&folder));
-            }
-            if let Ok(common) = std::env::var("COMMONPROGRAMFILES") {
-                v.push(PathBuf::from(common).join(&folder));
-            }
-            continue;
-        }
         if let Ok(home) = std::env::var("HOME") {
             v.push(PathBuf::from(&home).join(format!(".{dir}")));
             v.push(PathBuf::from(&home).join(format!(".nix-profile/lib/{dir}")));

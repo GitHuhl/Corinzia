@@ -336,7 +336,7 @@ impl Class for View {
 impl IPlugViewTrait for View {
     unsafe fn isPlatformTypeSupported(&self, t: FIDString) -> tresult {
         let t = CStr::from_ptr(t);
-        if t == CStr::from_ptr(kPlatformTypeX11EmbedWindowID) || t == CStr::from_ptr(kPlatformTypeHWND) {
+        if t == CStr::from_ptr(kPlatformTypeX11EmbedWindowID) {
             kResultTrue
         } else {
             kResultFalse

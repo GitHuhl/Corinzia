@@ -68,7 +68,7 @@ pub struct Playback {
 }
 
 impl Playback {
-    /// Starts audio output (PipeWire, or WASAPI on Windows) unless `live`
+    /// Starts audio output (PipeWire) unless `live`
     /// is false, at the preferences' rate and buffer, on their device.
     pub fn new(live: bool, prefs: &crate::prefs::Prefs) -> Playback {
         let (rate, frames) = (prefs.sample_rate as f64, prefs.buffer);
@@ -84,7 +84,7 @@ impl Playback {
                 Ok(o) => output = Some(o),
                 Err(e) => {
                     eprintln!("corinzia: no audio output: {e}");
-                    problem = Some(if cfg!(windows) { "No audio output (no audio device)" } else { "No audio output (PipeWire unavailable)" }.into());
+                    problem = Some("No audio output (PipeWire unavailable)".into());
                 }
             }
             #[cfg(not(feature = "audio-out"))]
