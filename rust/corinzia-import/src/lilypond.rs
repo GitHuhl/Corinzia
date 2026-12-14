@@ -486,6 +486,8 @@ struct Reader {
     parts: Vec<PartRead>,
     staves: Vec<StaffRead>,
     lyrics: Vec<LyricLine>,
+    /// Named lyrics contexts: the staff each sits under.
+    lyrics_staves: BTreeMap<String, usize>,
     /// Chord symbols waiting for the next staff.
     chords: Vec<Vec<(Frac, String)>>,
     slurs: Vec<Slur>,
@@ -825,7 +827,14 @@ impl Reader {
                         self.add_lyrics_after(s);
                     }
                     "Lyrics" => {
-                        let under = with.get("alignBelowContext").and_then(|n| self.staff_named(n)).or_else(|| self.staves.len().checked_sub(1));
+                        // Below a staff, or below another verse of one.
+                        let under = with
+                            .get("alignBelowContext")
+                            .and_then(|n| self.staff_named(n).or_else(|| self.lyrics_staves.get(n.as_str()).copied()))
+                            .or_else(|| self.staves.len().checked_sub(1));
+                        if let (Some(n), Some(s)) = (name, under) {
+                            self.lyrics_staves.insert(n, s);
+                        }
                         self.lyrics_context(under)?;
                     }
                     "ChordNames" => {

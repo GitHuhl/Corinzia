@@ -44,18 +44,29 @@ const LY_SPACE_MM: f32 = 5.0 * 25.4 / 72.27;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(input) = args.iter().find(|a| !a.starts_with("--") && !is_value(&args, a)) else {
-        eprintln!("usage: engrave_debug <score.ly|score.musicxml|sample:NAME> [--line-width SPACES] [--movement N] [--out DIR] [--all]");
+        eprintln!("usage: engrave_debug <score.ly|score.musicxml|sample:NAME> [--line-width SPACES] [--movement N] [--part N] [--out DIR] [--all]");
         std::process::exit(2);
     };
     let opt = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let all = args.iter().any(|a| a == "--all");
-    let (name, score) = match load(input, opt("--movement").and_then(|m| m.parse().ok()).unwrap_or(1)) {
+    let (name, mut score) = match load(input, opt("--movement").and_then(|m| m.parse().ok()).unwrap_or(1)) {
         Ok(v) => v,
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(1);
         }
     };
+    // One part alone, as its part sheet (`--part N`, from 1).
+    if let Some(k) = opt("--part").and_then(|k| k.parse::<usize>().ok()) {
+        let mut i = 0;
+        score.parts.retain(|_| {
+            i += 1;
+            i == k
+        });
+        for p in score.parts.iter_mut() {
+            p.group = 0;
+        }
+    }
     let mut spec = PageSpec { space_pt: LY_SPACE_MM * 72.0 / 25.4, ..Default::default() };
     if let Some(w) = opt("--line-width").and_then(|w| w.parse::<f32>().ok()) {
         spec.width = w + 2.0 * spec.margin_x;
@@ -75,7 +86,7 @@ fn main() {
 }
 
 fn is_value(args: &[String], a: &String) -> bool {
-    args.windows(2).any(|w| w[1] == *a && matches!(w[0].as_str(), "--line-width" | "--movement" | "--out" | "--page-height"))
+    args.windows(2).any(|w| w[1] == *a && matches!(w[0].as_str(), "--line-width" | "--movement" | "--part" | "--out" | "--page-height"))
 }
 
 fn frac(s: &str) -> Option<Frac> {
