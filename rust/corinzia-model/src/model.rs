@@ -1246,6 +1246,10 @@ pub struct Project {
     /// The virtual room the players sit in, heard through a three-mic
     /// tree; none: the mixer alone (pan and faders).
     pub room: Option<Room>,
+    /// The drum room the drum kits are recorded in, apart from the
+    /// ensemble's room, with its own microphones; none: the kits sit in
+    /// the main room with everyone else.
+    pub drum_room: Option<DrumRoom>,
 }
 
 /// A room to play in: its floor (metres, x across from the left wall, y
@@ -1458,7 +1462,10 @@ impl Room {
     /// plan (see [`section_place`]), several tracks of one section spread
     /// across its place.
     pub fn seats_in(&self, project: &Project) -> Vec<(Id, (f64, f64))> {
-        let tracks: Vec<&Track> = project.tracks.iter().filter(|t| !t.audio).collect();
+        // (Drum kits in a drum room of their own are not in this one.)
+        let apart = project.drum_room.as_ref().is_some_and(|d| d.on);
+        let kits = project.drum_kits();
+        let tracks: Vec<&Track> = project.tracks.iter().filter(|t| !t.audio && !(apart && kits.contains(&t.id))).collect();
         let kind_of = |t: &Track| project.instruments.iter().find(|i| i.track == Some(t.id)).and_then(|i| i.kind).map(|k| k.id).unwrap_or("");
         let places: Vec<Place> = tracks.iter().map(|t| section_place(kind_of(t), &t.name)).collect();
         // The conductor's podium: just before the tree, facing the stage
@@ -1575,6 +1582,7 @@ impl Default for Project {
             nodes: vec![],
             edges: vec![],
             room: None,
+            drum_room: None,
             plugin_state: Default::default(),
             phrasing: false,
             motifs: vec![],
@@ -1750,5 +1758,90 @@ mod warp_tests {
                 assert!((t.file_at(p) - f).abs() < 1e-9, "nothing inside moves: {offset} {length} {:?}", t.warp);
             }
         }
+    }
+}
+
+/// A room for the drum kits alone: its floor (metres, x across, y from the
+/// wall behind the kit out into the room), reverberation and walls as a
+/// [`Room`]'s, where the kit stands, and the microphones around it (each
+/// on a bus of its own, as a room's). The kit faces +y: its front (the
+/// bass drum's head) towards the room.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrumRoom {
+    /// Heard (off: the kits are in the main room again).
+    pub on: bool,
+    pub width: f64,
+    pub depth: f64,
+    pub height: f64,
+    pub reverb_time: f64,
+    pub brightness: f64,
+    pub kit: (f64, f64),
+    pub mics: Vec<Mic>,
+}
+
+impl DrumRoom {
+    /// The kit's height above the floor (m): its middle, about the snare's.
+    pub const KIT_HEIGHT: f64 = 0.7;
+
+    /// Rooms to record drums in: (name, width, depth, height,
+    /// reverberation time, brightness).
+    pub const KINDS: [(&'static str, f64, f64, f64, f64, f64); 4] = [
+        ("Dead booth", 4.5, 4.0, 2.7, 0.25, 0.3),
+        ("Studio live room", 8.0, 7.0, 3.6, 0.6, 0.55),
+        ("Big wooden room", 11.0, 9.0, 5.0, 1.0, 0.5),
+        ("Stone room", 14.0, 12.0, 7.0, 1.8, 0.8),
+    ];
+
+    /// A drum room of kind `k` (of [`DrumRoom::KINDS`]), its kit standing
+    /// in it, without microphones (see [`DrumRoom::standard_mics`]).
+    pub fn of_kind(k: usize) -> DrumRoom {
+        let (_, width, depth, height, reverb_time, brightness) = DrumRoom::KINDS[k.min(DrumRoom::KINDS.len() - 1)];
+        DrumRoom { on: true, width, depth, height, reverb_time, brightness, kit: (width / 2.0, depth * 0.4), mics: vec![] }
+    }
+
+    /// The kind this room is, if it is one of [`DrumRoom::KINDS`] still.
+    pub fn kind(&self) -> Option<usize> {
+        DrumRoom::KINDS.iter().position(|k| (k.1, k.2, k.3, k.4) == (self.width, self.depth, self.height, self.reverb_time))
+    }
+
+    /// The microphones a drum kit is recorded with, placed around the kit
+    /// (close ones pointing at it), each with its channel's pan and level
+    /// (dB) to start with: the bass drum, snare, hi-hat and toms close; a
+    /// spaced pair of overheads; a room pair out in front.
+    pub fn standard_mics(&self) -> Vec<(Mic, f64, f64)> {
+        let (kx, ky) = self.kit;
+        let at = |name: &str, dx: f64, dy: f64, height: f64, pattern: f64, pan: f64, db: f64| {
+            let (x, y) = ((kx + dx).clamp(0.3, self.width - 0.3), (ky + dy).clamp(0.3, self.depth - 0.3));
+            // Facing the kit: (sin aim, −cos aim) along (kx − x, ky − y).
+            let aim = if (kx - x).abs() + (ky - y).abs() < 1e-6 { 0.0 } else { (kx - x).atan2(-(ky - y)) };
+            (Mic { name: name.into(), x, y, height: height.min(self.height - 0.2), aim, pattern, bus: 0 }, pan, db)
+        };
+        // (The drummer sits behind the kit, at −y; the pans are the
+        // drummer's view: the hi-hat left, the floor tom right.)
+        vec![
+            at("Kick", 0.0, 0.45, 0.3, Mic::CARDIOID, 0.0, -14.0),
+            at("Snare", -0.25, 0.25, 0.9, Mic::CARDIOID, -0.1, -14.0),
+            at("Hi-hat", -0.5, 0.1, 1.0, Mic::CARDIOID, -0.5, -18.0),
+            at("Rack tom", 0.15, 0.3, 1.0, Mic::CARDIOID, 0.2, -18.0),
+            at("Floor tom", 0.55, 0.05, 0.7, Mic::CARDIOID, 0.6, -18.0),
+            at("Overhead L", -0.6, 0.0, 1.8, Mic::CARDIOID, -1.0, -8.0),
+            at("Overhead R", 0.6, 0.0, 1.8, Mic::CARDIOID, 1.0, -8.0),
+            at("Room L", -1.6, 2.6, 1.6, Mic::OMNI, -1.0, -4.0),
+            at("Room R", 1.6, 2.6, 1.6, Mic::OMNI, 1.0, -4.0),
+        ]
+    }
+}
+
+impl Project {
+    /// The tracks a drum kit plays (an instrument of a drum-set kind).
+    pub fn drum_kits(&self) -> Vec<Id> {
+        let mut kits: Vec<Id> = self.tracks.iter().filter(|t| !t.audio).map(|t| t.id).filter(|&t| self.instruments.iter().any(|i| i.track == Some(t) && i.kind.is_some_and(|k| k.drums == crate::catalog::Drums::Kit))).collect();
+        kits.dedup();
+        kits
+    }
+
+    /// The tracks heard in the drum room: the drum kits while it is on.
+    pub fn in_drum_room(&self) -> Vec<Id> {
+        if self.drum_room.as_ref().is_some_and(|d| d.on) { self.drum_kits() } else { vec![] }
     }
 }

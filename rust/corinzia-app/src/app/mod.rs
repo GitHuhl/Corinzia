@@ -78,6 +78,9 @@ pub(crate) enum Tab {
     Explore,
     /// The virtual room the players sit in, heard through a three-mic tree.
     Room,
+    /// The room the drum kits are recorded in, with their own microphones
+    /// (offered only when the players include a drum kit).
+    DrumRoom,
 }
 
 /// What a mark's right-click menu is about: a time signature (its meter's
@@ -171,6 +174,27 @@ pub(crate) enum RoomMsg {
     Released,
     ResetSeats,
     Plan(crate::room_view::RoomEvent),
+}
+
+/// The Drum Room tab's controls and floor plan.
+#[derive(Debug, Clone)]
+pub(crate) enum DrumMsg {
+    /// A kind of drum room (of `DrumRoom::KINDS`): made, or changed to.
+    Kind(usize),
+    /// Heard, or not (the kits back in the main room).
+    On(bool),
+    Width(f64),
+    Depth(f64),
+    Height(f64),
+    Reverb(f64),
+    Bright(f64),
+    RemoveMic(usize),
+    MicPattern(usize, f64),
+    /// Degrees (0 towards the wall behind the kit).
+    MicAim(usize, f64),
+    MicHeight(usize, f64),
+    Released,
+    Plan(crate::drum_view::DrumEvent),
 }
 
 /// The keypad's own controls (its keys send `Action`s).
@@ -395,6 +419,7 @@ pub(crate) enum Message {
     TextBox(TextBoxMsg),
     /// The Room tab.
     Room(RoomMsg),
+    DrumRoom(DrumMsg),
     SetView(View),
     SetPanel(Panel),
     Mix(mix::MixMsg),

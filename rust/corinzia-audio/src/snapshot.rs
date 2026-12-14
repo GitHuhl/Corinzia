@@ -180,6 +180,8 @@ pub struct Node {
     /// Its place in the room (when the room is heard): its sound goes to
     /// the tree's microphones, not to its own output.
     pub room: Option<crate::room::Placement>,
+    /// Its `room` is the drum room's (a drum kit recorded there).
+    pub drum: bool,
 }
 
 /// A bus: what tracks send or route to it, through its effects and fader,
@@ -212,6 +214,8 @@ pub struct Snapshot {
     /// left, centre and right first): its bus (index) and how it hears the
     /// reverberation, when the room is heard.
     pub room: Option<(crate::room::Space, Vec<RoomMic>)>,
+    /// The drum room's, as `room`'s, when the drum kits are recorded there.
+    pub drum_room: Option<(crate::room::Space, Vec<RoomMic>)>,
 }
 
 /// A room microphone in the plan: its bus (index) and how it hears the
@@ -303,7 +307,10 @@ fn solo(project: &Project) -> Heard {
     // The room's microphones hear every instrument (as sends do): soloing
     // a microphone's bus is hearing the ensemble through it.
     let mics: Vec<Id> = project.room.as_ref().filter(|r| r.on).map(|r| r.mics.iter().copied().chain(r.extra.iter().map(|m| m.bus)).collect()).unwrap_or_default();
-    let in_room = |t: &corinzia_model::Track| !t.audio && mics.iter().any(|m| meets(&project.bus_chain(*m)));
+    // (The drum kits in the drum room: its microphones instead.)
+    let kits = project.in_drum_room();
+    let drum_mics: Vec<Id> = project.drum_room.as_ref().filter(|r| r.on).map(|r| r.mics.iter().map(|m| m.bus).collect()).unwrap_or_default();
+    let in_room = |t: &corinzia_model::Track| !t.audio && (if kits.contains(&t.id) { &drum_mics } else { &mics }).iter().any(|m| meets(&project.bus_chain(*m)));
     let tracks = project
         .tracks
         .iter()
@@ -368,6 +375,7 @@ pub fn routing(project: &Project) -> String {
     }
     // The room: where everyone sits, and how it sounds.
     format!("{:?}", project.room).hash(&mut h);
+    format!("{:?}", project.drum_room).hash(&mut h);
     s + &format!("m[{}]a{:x}", fx(&project.master.inserts), h.finish())
 }
 
@@ -659,7 +667,7 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
             let host = plugin.as_ref().and_then(|p| nodes.iter().position(|n| n.host.is_none() && n.plugin.as_ref().is_some_and(|q| Arc::ptr_eq(p, q)))).map(|i| i as u32);
             let plugin = if host.is_some() { None } else { plugin };
             let channel = t.map(|t| t.midi_channel & 15).unwrap_or(0);
-            nodes.push(Node { track, plugin, clips: vec![], gain, pan, audible, direct, host, channel, inserts, out, sends, program, players, room: None });
+            nodes.push(Node { track, plugin, clips: vec![], gain, pan, audible, direct, host, channel, inserts, out, sends, program, players, room: None, drum: false });
         }
     }
     // The room, heard through its microphones' buses: the instruments'
@@ -682,6 +690,19 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
     let room = room.map(|(r, mics)| {
         let mix = crate::room::reverb_mix(&crate::room::all(r));
         (crate::room::space(r, sample_rate), mics.into_iter().zip(mix).collect())
+    });
+    // The drum room: the drum kits placed in it (out of the main room).
+    let kits = project.in_drum_room();
+    let drum_room = project.drum_room.as_ref().filter(|d| d.on && !d.mics.is_empty() && !kits.is_empty()).map(|d| {
+        let kit = crate::room::place_kit(d, sample_rate);
+        for node in nodes.iter_mut().filter(|n| kits.contains(&n.track)) {
+            node.room = Some(kit.clone());
+            node.drum = true;
+        }
+        let mics = crate::room::drum_mics(d);
+        let mix = crate::room::reverb_mix(&mics);
+        let buses = mics.iter().map(|m| bus_index(m.bus).unwrap_or(u32::MAX));
+        (crate::room::space(&crate::room::drum_space_room(d), sample_rate), buses.zip(mix).collect())
     });
     let master_inserts = effects(&project.master.inserts, get);
     let master_gain = db_to_gain(project.master.gain_db);
@@ -1070,7 +1091,7 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
     // Offs before ons at the same sample: a repeated key restarts cleanly.
     notes.sort_by_key(|n| (n.at, n.on));
     let effects = fx_nodes.into_iter().map(|x| x.1).collect();
-    Snapshot { generation, sample_rate, sections, notes, nodes, buses, master_inserts, master_gain, effects, clip_errors, room }
+    Snapshot { generation, sample_rate, sections, notes, nodes, buses, master_inserts, master_gain, effects, clip_errors, room, drum_room }
 }
 
 #[cfg(test)]

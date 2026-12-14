@@ -14,7 +14,7 @@
 //! each player feeds it so that its direct sound and the reverberation are
 //! equally loud at the room's critical distance.
 
-use corinzia_model::{Mic, Room};
+use corinzia_model::{DrumRoom, Mic, Room};
 
 /// The most microphones a room can have (the tree's three included).
 pub const MAX_MICS: usize = 32;
@@ -126,27 +126,63 @@ pub fn critical_distance(room: &Room) -> f64 {
 /// A player at `seat` in `room`, at this sample rate.
 pub fn place(room: &Room, seat: (f64, f64), sample_rate: f64) -> Placement {
     let mics = all(room);
+    let p = place_among(room, &mics, (seat.0, seat.1, PLAYER_HEIGHT), Near::HALL, sample_rate);
+    // (From when it reaches the tree: the hall's microphones hear it later.)
+    let direct = p.taps.iter().filter(|t| t.mic < 3).map(|t| t.delay).min().unwrap_or(0);
+    // The air over the distance to the tree.
+    let (cx, cy) = room.tree;
+    let dist = ((seat.0 - cx).powi(2) + (seat.1 - cy).powi(2)).sqrt();
+    Placement { direct, air: air(dist, sample_rate), ..p }
+}
+
+/// How close a microphone can be heard from: paths shorter than
+/// `closest` count as that long, and none louder than `loudest` (the
+/// gain at the reference distance being 1).
+#[derive(Clone, Copy)]
+pub struct Near {
+    pub closest: f64,
+    pub loudest: f64,
+}
+
+impl Near {
+    /// A hall's microphones: none nearer than half a metre, +6 dB at most.
+    pub const HALL: Near = Near { closest: 0.5, loudest: 2.0 };
+    /// A drum kit's close microphones: a few centimetres off a head
+    /// (+30 dB over the reference distance; their channels start low).
+    pub const CLOSE: Near = Near { closest: 0.1, loudest: 30.0 };
+}
+
+/// The air's softening of the highs over `dist` metres: about 1 dB a
+/// metre at 10 kHz, here a gentle low-pass falling from 20 kHz.
+fn air(dist: f64, sample_rate: f64) -> f32 {
+    let cutoff = (20_000.0 / (1.0 + dist / 15.0)).min(sample_rate * 0.45);
+    (-2.0 * std::f64::consts::PI * cutoff / sample_rate).exp() as f32
+}
+
+/// A source at `source` (x, y, height) heard by `mics` in `room` (its
+/// floor, height, walls): the direct path and first-order images to each.
+fn place_among(room: &Room, mics: &[Mic], source: (f64, f64, f64), near: Near, sample_rate: f64) -> Placement {
     let r = reflection(room);
     // The images of the source: itself, mirrored in the four walls (x = 0,
     // x = width, y = 0, y = depth), in the floor and in the ceiling, with how many
     // reflections each took.
-    let (sx, sy) = seat;
+    let (sx, sy, sz) = source;
     let images = [
-        (sx, sy, PLAYER_HEIGHT, 0),
-        (-sx, sy, PLAYER_HEIGHT, 1),
-        (2.0 * room.width - sx, sy, PLAYER_HEIGHT, 1),
-        (sx, -sy, PLAYER_HEIGHT, 1),
-        (sx, 2.0 * room.depth - sy, PLAYER_HEIGHT, 1),
-        (sx, sy, -PLAYER_HEIGHT, 1),
-        (sx, sy, 2.0 * room.height - PLAYER_HEIGHT, 1),
+        (sx, sy, sz, 0),
+        (-sx, sy, sz, 1),
+        (2.0 * room.width - sx, sy, sz, 1),
+        (sx, -sy, sz, 1),
+        (sx, 2.0 * room.depth - sy, sz, 1),
+        (sx, sy, -sz, 1),
+        (sx, sy, 2.0 * room.height - sz, 1),
     ];
     let mut taps = Vec::with_capacity(mics.len() * images.len());
     for (m, mic) in mics.iter().enumerate() {
         for &(ix, iy, iz, bounces) in &images {
             let dir = (ix - mic.x, iy - mic.y, iz - mic.height);
-            let d = (dir.0.powi(2) + dir.1.powi(2) + dir.2.powi(2)).sqrt().max(0.5);
+            let d = (dir.0.powi(2) + dir.1.powi(2) + dir.2.powi(2)).sqrt().max(near.closest);
             // Quieter with distance, by the walls, and off its axis.
-            let g = ((REFERENCE / d).min(2.0) * r.powi(bounces) * mic.response(dir)) as f32;
+            let g = ((REFERENCE / d).min(near.loudest) * r.powi(bounces) * mic.response(dir)) as f32;
             let delay = ((d / SPEED * sample_rate).round() as u32).min(LINE as u32 - 1);
             // (Paths under −66 dB, in a pattern's null, cost a tap for nothing.)
             if g.abs() < 5e-4 {
@@ -155,18 +191,29 @@ pub fn place(room: &Room, seat: (f64, f64), sample_rate: f64) -> Placement {
             taps.push(Tap { delay, mic: m as u8, gain: g });
         }
     }
-    // The air takes the highs over distance: about 1 dB a metre at 10 kHz,
-    // here a gentle low-pass falling from 20 kHz.
-    let (cx, cy) = room.tree;
-    let dist = ((sx - cx).powi(2) + (sy - cy).powi(2)).sqrt();
-    let cutoff = (20_000.0 / (1.0 + dist / 15.0)).min(sample_rate * 0.45);
-    let air = (-2.0 * std::f64::consts::PI * cutoff / sample_rate).exp() as f32;
     // Direct sound at the reference distance is 1; the reverberation
     // matches the direct sound at the critical distance.
     let reverb_send = (REFERENCE / critical_distance(room)).min(2.0) as f32 * 0.5;
-    // (From when it reaches the tree: the hall's microphones hear it later.)
-    let direct = taps.iter().filter(|t| t.mic < 3).map(|t| t.delay).min().unwrap_or(0);
-    Placement { taps, air, reverb_send, direct }
+    let direct = taps.iter().map(|t| t.delay).min().unwrap_or(0);
+    Placement { taps, air: 0.0, reverb_send, direct }
+}
+
+/// The drum room as a room (its floor, height and walls; no tree).
+pub fn drum_space_room(d: &DrumRoom) -> Room {
+    Room { on: d.on, width: d.width, depth: d.depth, height: d.height, reverb_time: d.reverb_time, brightness: d.brightness, tree: d.kit, tree_width: 1.0, mics: [0; 3], extra: vec![], seats: vec![] }
+}
+
+/// The drum room's microphones, at most [`MAX_MICS`].
+pub fn drum_mics(d: &DrumRoom) -> Vec<Mic> {
+    d.mics.iter().take(MAX_MICS).cloned().collect()
+}
+
+/// A drum kit in its drum room, heard by the room's microphones (in
+/// order): one source at the kit's middle, close microphones and all.
+/// (No air: the room is small and the close microphones close.)
+pub fn place_kit(d: &DrumRoom, sample_rate: f64) -> Placement {
+    let room = drum_space_room(d);
+    place_among(&room, &drum_mics(d), (d.kit.0, d.kit.1, DrumRoom::KIT_HEIGHT), Near::CLOSE, sample_rate)
 }
 
 /// The room's reverberation at this sample rate.

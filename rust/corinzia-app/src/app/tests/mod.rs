@@ -16,6 +16,7 @@ mod motifs;
 mod playback;
 mod score;
 mod room;
+mod drum_room;
 mod responsiveness;
 
 fn app(view: View) -> App {

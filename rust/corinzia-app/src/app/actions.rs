@@ -253,6 +253,46 @@ impl App {
         self.sync();
     }
 
+    /// The Drum Room tab's controls and its floor plan.
+    pub(crate) fn drum_room(&mut self, msg: DrumMsg) {
+        let ed = &mut self.editor;
+        match msg {
+            DrumMsg::Kind(k) => {
+                ed.end_gesture();
+                ed.set_drum_room(k);
+            }
+            DrumMsg::On(on) => {
+                ed.end_gesture();
+                ed.edit_drum_room(if on { "Drum room on" } else { "Drum room off" }, |r| r.on = on);
+                ed.end_gesture();
+            }
+            DrumMsg::Width(v) => ed.edit_drum_room("Drum room width", |r| r.width = v),
+            DrumMsg::Depth(v) => ed.edit_drum_room("Drum room depth", |r| r.depth = v),
+            DrumMsg::Height(v) => ed.edit_drum_room("Drum room height", |r| r.height = v),
+            DrumMsg::Reverb(v) => ed.edit_drum_room("Drum room reverberation", |r| r.reverb_time = v),
+            DrumMsg::Bright(v) => ed.edit_drum_room("Drum room brightness", |r| r.brightness = v),
+            DrumMsg::RemoveMic(k) => {
+                ed.end_gesture();
+                ed.remove_drum_mic(k);
+            }
+            DrumMsg::MicPattern(k, v) => ed.edit_drum_mic(k, "Microphone pattern", |m| m.pattern = v),
+            DrumMsg::MicAim(k, v) => ed.edit_drum_mic(k, "Aim microphone", |m| m.aim = v.to_radians()),
+            DrumMsg::MicHeight(k, v) => ed.edit_drum_mic(k, "Microphone height", |m| m.height = v),
+            DrumMsg::Released => ed.end_gesture(),
+            DrumMsg::Plan(crate::drum_view::DrumEvent::Kit { x, y }) => {
+                ed.end_gesture();
+                ed.move_kit(x, y);
+                ed.end_gesture();
+            }
+            DrumMsg::Plan(crate::drum_view::DrumEvent::Mic { k, x, y }) => {
+                ed.end_gesture();
+                ed.edit_drum_mic(k, "Move microphone", |m| (m.x, m.y) = (x, y));
+                ed.end_gesture();
+            }
+        }
+        self.sync();
+    }
+
     /// How far right and down the keypad may go: whole across the score's
     /// area, and its title bar always in it (to drag it back by).
     pub(crate) fn keypad_room(&self) -> (f32, f32) {
@@ -492,6 +532,12 @@ impl App {
             Action::ShowRoom => {
                 self.tab = Tab::Room;
                 ed.set_input_mode(false);
+            }
+            Action::ShowDrumRoom => {
+                if !ed.project.drum_kits().is_empty() {
+                    self.tab = Tab::DrumRoom;
+                    ed.set_input_mode(false);
+                }
             }
             Action::AddMotif => match ed.motif_from_selection() {
                 Ok(m) => self.dialogs.motif = Some(MotifDialog::new(&ed.project, m, true)),
