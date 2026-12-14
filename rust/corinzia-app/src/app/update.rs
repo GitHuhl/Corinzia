@@ -88,6 +88,7 @@ impl App {
             Message::Navigator(msg) => self.navigator(msg),
             Message::TextBox(msg) => self.text_box(msg),
             Message::Room(msg) => self.room(msg),
+            Message::DrumRoom(msg) => self.drum_room(msg),
             Message::Along(msg) => return self.along(msg),
             Message::Canvas(e) => {
                 // Anything done on the page closes the menu.

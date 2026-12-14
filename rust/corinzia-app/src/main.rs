@@ -27,6 +27,7 @@ mod mix;
 mod motif_view;
 mod navigator;
 mod room_view;
+mod drum_view;
 mod panels;
 mod playback;
 mod prefs;

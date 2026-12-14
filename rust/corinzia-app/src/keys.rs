@@ -124,6 +124,8 @@ pub enum Action {
     ShowExplore,
     /// The Room tab (Ctrl+4).
     ShowRoom,
+    /// The Drum Room tab (Ctrl+5), when there is a drum kit.
+    ShowDrumRoom,
     /// The side panel's page: 0 Notes, 1 Structure, 2 Motifs.
     ShowPanel(u8),
     /// The passage selected on one staff into the motif bank (a card asks
@@ -214,6 +216,7 @@ impl Action {
                 | ShowMix
                 | ShowExplore
                 | ShowRoom
+                | ShowDrumRoom
                 | ShowPanel(_)
                 | AuditionMotif(_)
                 | AddMotif
@@ -357,6 +360,7 @@ pub fn map(key: &Key, mods: Modifiers, input_mode: bool) -> Option<Action> {
             ('2', _) => ShowMix,
             ('3', _) => ShowExplore,
             ('4', _) => ShowRoom,
+            ('5', _) => ShowDrumRoom,
             ('m', false) => AddMotif,
             _ => return None,
         });

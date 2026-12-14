@@ -222,6 +222,9 @@ impl App {
             }
             Tab::Mix => self.mix_body(),
             Tab::Room => self.room_body(),
+            // (The drum kit gone from the players: the main room.)
+            Tab::DrumRoom if ed.project.drum_kits().is_empty() => self.room_body(),
+            Tab::DrumRoom => self.drum_room_body(),
         };
         let window = column![self.toolbar(), hline(), body, hline(), self.transport_bar(), hline(), self.status_bar()];
         // Files dragged over anywhere but the arrange view: the window
@@ -258,14 +261,19 @@ impl App {
         // Two rows: the tabs, undo and the files above; the players and the
         // score's views below. (Playback is in the transport bar at the foot.)
         let has_selection = ed.selection.is_some() || ed.range.is_some() || !ed.picked.is_empty();
+        let mut tabs = vec![
+            ("Score", self.tab == Tab::Score, Message::Act(Action::ShowScore)),
+            ("Mix", self.tab == Tab::Mix, Message::Act(Action::ShowMix)),
+            ("Explore", self.tab == Tab::Explore, Message::Act(Action::ShowExplore)),
+            ("Room", self.tab == Tab::Room, Message::Act(Action::ShowRoom)),
+        ];
+        // (Only when a drum kit is among the players.)
+        if !ed.project.drum_kits().is_empty() {
+            tabs.push(("Drum Room", self.tab == Tab::DrumRoom, Message::Act(Action::ShowDrumRoom)));
+        }
         let top = row![
             text("Corinzia").size(15).font(bold).style(theme::accent),
-            segmented(vec![
-                ("Score", self.tab == Tab::Score, Message::Act(Action::ShowScore)),
-                ("Mix", self.tab == Tab::Mix, Message::Act(Action::ShowMix)),
-                ("Explore", self.tab == Tab::Explore, Message::Act(Action::ShowExplore)),
-                ("Room", self.tab == Tab::Room, Message::Act(Action::ShowRoom)),
-            ]),
+            segmented(tabs),
             rule(),
             panels::tip(flat("↶", ed.can_undo(), Message::Act(Action::Undo)), self.undo_tip.as_str()),
             panels::tip(flat("↷", ed.can_redo(), Message::Act(Action::Redo)), "Redo (Ctrl+Shift+Z)"),
@@ -523,6 +531,78 @@ impl App {
         .width(300);
         let plan = crate::room_view::Plan { room, players: crate::room_view::players(&ed.project, room) };
         let plan = Element::from(iced::widget::canvas(plan).width(Length::Fill).height(Length::Fill)).map(|e| Message::Room(RoomMsg::Plan(e)));
+        let side = container(iced::widget::scrollable(container(panel).padding(16))).height(Length::Fill).style(theme::panel);
+        row![side, plan].height(Length::Fill).into()
+    }
+
+    /// The Drum Room tab: the room the drum kits are recorded in (made on
+    /// the first choice of a kind), its microphones, and its floor plan.
+    fn drum_room_body(&self) -> Element<'_, Message> {
+        use corinzia_model::DrumRoom;
+        let ed = &self.editor;
+        let room = ed.project.drum_room.as_ref();
+        let heading = |s: &'static str| text(s).size(11).style(theme::dim);
+        let kinds = DrumRoom::KINDS.iter().enumerate().fold(column![].spacing(4), |c, (k, kind)| {
+            let on = room.and_then(|r| r.kind()) == Some(k);
+            c.push(button(text(kind.0).size(13)).width(Length::Fill).padding([5, 10]).style(theme::tool(on)).on_press(Message::DrumRoom(DrumMsg::Kind(k))))
+        });
+        let kits: Vec<String> = ed.project.drum_kits().iter().filter_map(|t| ed.project.track(*t)).map(|t| t.name.clone()).collect();
+        let Some(room) = room else {
+            let panel = column![
+                text("Drum room").size(16),
+                text(format!("Record {} in a room of its own, with drum microphones: kick, snare, hi-hat, toms, overheads and a room pair, each on a channel of its own. Choose a room to start.", kits.join(", "))).size(12).style(theme::dim),
+                heading("KIND"),
+                kinds,
+            ]
+            .spacing(8)
+            .width(320);
+            return container(container(panel).padding(16)).height(Length::Fill).style(theme::panel).into();
+        };
+        let slider = |label: &'static str, range: std::ops::RangeInclusive<f64>, v: f64, unit: &'static str, step: f64, msg: fn(f64) -> DrumMsg| {
+            column![
+                row![text(label).size(12), panels::spacer(), text(format!("{v:.1} {unit}")).size(12).style(theme::dim)],
+                iced::widget::slider(range, v, move |x| Message::DrumRoom(msg(x))).step(step).on_release(Message::DrumRoom(DrumMsg::Released)),
+            ]
+            .spacing(2)
+        };
+        let mic_list = room.mics.iter().enumerate().fold(column![].spacing(10), |c, (k, m)| {
+            let line = |label: String, range: std::ops::RangeInclusive<f64>, v: f64, step: f64, msg: fn(usize, f64) -> DrumMsg| {
+                column![row![text(label).size(11), panels::spacer()], iced::widget::slider(range, v, move |x| Message::DrumRoom(msg(k, x))).step(step).on_release(Message::DrumRoom(DrumMsg::Released)),].spacing(1)
+            };
+            c.push(
+                column![
+                    row![text(m.name.clone()).size(12), panels::spacer(), button(text("Remove").size(11)).padding([2, 6]).style(theme::flat(false)).on_press(Message::DrumRoom(DrumMsg::RemoveMic(k)))],
+                    line(format!("Pattern: {}", corinzia_model::Mic::pattern_name(m.pattern)), 0.0..=1.0, m.pattern, 0.05, DrumMsg::MicPattern),
+                    line(format!("Aim: {:.0}°", m.aim.to_degrees()), -180.0..=180.0, m.aim.to_degrees(), 1.0, DrumMsg::MicAim),
+                    line(format!("Height: {:.2} m", m.height), 0.1..=room.height.max(0.5), m.height, 0.05, DrumMsg::MicHeight),
+                ]
+                .spacing(3),
+            )
+        });
+        let as_room = corinzia_audio::room::drum_space_room(room);
+        let crit = corinzia_audio::room::critical_distance(&as_room);
+        let absorb = 1.0 - corinzia_audio::room::reflection(&as_room).powi(2);
+        let panel = column![
+            row![text("Drum room").size(16), panels::spacer(), button(text(if room.on { "Heard" } else { "Off" }).size(12)).padding([3, 10]).style(theme::tool(room.on)).on_press(Message::DrumRoom(DrumMsg::On(!room.on)))].align_y(iced::Alignment::Center),
+            text(format!("Recorded here: {}", kits.join(", "))).size(11).style(theme::dim),
+            heading("KIND"),
+            kinds,
+            heading("SIZE"),
+            slider("Width", 2.5..=30.0, room.width, "m", 0.25, DrumMsg::Width),
+            slider("Depth", 2.5..=30.0, room.depth, "m", 0.25, DrumMsg::Depth),
+            slider("Height", 2.2..=12.0, room.height, "m", 0.1, DrumMsg::Height),
+            heading("SOUND"),
+            slider("Reverberation time (−60 dB)", 0.1..=4.0, room.reverb_time, "s", 0.05, DrumMsg::Reverb),
+            slider("Brightness of the walls", 0.0..=1.0, room.brightness, "", 0.05, DrumMsg::Bright),
+            heading("MICROPHONES"),
+            mic_list,
+            text(format!("Walls absorb {:.0}% (Sabine). Direct sound and reverberation are equal {crit:.1} m from the kit.", absorb * 100.0)).size(11).style(theme::dim),
+            text("Drag the kit (its microphones move with it) or a microphone on the plan. Each microphone is a channel in the mixer: the close ones dry, the room pair wet. The kit is heard here instead of in the main room.").size(11).style(theme::dim),
+        ]
+        .spacing(8)
+        .width(300);
+        let plan = crate::drum_view::Plan { room };
+        let plan = Element::from(iced::widget::canvas(plan).width(Length::Fill).height(Length::Fill)).map(|e| Message::DrumRoom(DrumMsg::Plan(e)));
         let side = container(iced::widget::scrollable(container(panel).padding(16))).height(Length::Fill).style(theme::panel);
         row![side, plan].height(Length::Fill).into()
     }

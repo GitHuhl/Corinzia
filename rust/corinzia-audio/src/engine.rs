@@ -472,18 +472,53 @@ pub struct Engine {
     /// waiting for their moment on it (in order).
     clock: u64,
     live: Vec<LiveNote>,
-    /// The room: what its microphones hear this block, what feeds its
-    /// reverberation, and the reverberation.
-    mics: Vec<Vec<f32>>,
-    /// How each microphone hears the reverberation (made before playback, kept).
-    mix: Vec<[f32; 8]>,
-    room_in: Vec<f32>,
-    reverb: Box<crate::room::Reverb>,
+    /// The rooms: the main one, and the drum room (see [`RoomSim`]).
+    rooms: [RoomSim; 2],
     /// The tree's level: 1 while playing; stopped, it fades out (50 ms)
     /// and the room is cleared, so Stop is silence soon after.
     room_level: f32,
 }
 unsafe impl Send for Engine {}
+
+/// A room in the engine: what its microphones hear this block, how each
+/// hears the reverberation (made before playback, kept), what feeds its
+/// reverberation, and the reverberation.
+struct RoomSim {
+    mics: Vec<Vec<f32>>,
+    mix: Vec<[f32; 8]>,
+    input: Vec<f32>,
+    reverb: Box<crate::room::Reverb>,
+}
+
+impl RoomSim {
+    fn new(max_frames: usize) -> RoomSim {
+        RoomSim { mics: (0..crate::room::MAX_MICS).map(|_| vec![0.0; max_frames]).collect(), mix: Vec::with_capacity(crate::room::MAX_MICS), input: vec![0.0; max_frames], reverb: Box::default() }
+    }
+
+    fn silence(&mut self, frames: usize) {
+        for m in self.mics.iter_mut() {
+            m[..frames].fill(0.0);
+        }
+        self.input[..frames].fill(0.0);
+    }
+
+    /// Its reverberation, then each microphone into its bus (both sides:
+    /// the bus's pan places it), faded from `from` to `to`.
+    fn finish(&mut self, plan: &(crate::room::Space, Vec<crate::snapshot::RoomMic>), sample_rate: f64, frames: usize, buses: &mut [BusState], from: f32, to: f32) {
+        let (space, mics) = plan;
+        self.reverb.set(*space, sample_rate);
+        self.mix.clear();
+        self.mix.extend(mics.iter().map(|m| m.1));
+        let n = mics.len().min(self.mics.len());
+        self.reverb.process(&self.input[..frames], &self.mix[..n], &mut self.mics[..n]);
+        for (k, &(bus, _)) in mics.iter().enumerate().take(n) {
+            if let Some(bs) = buses.get_mut(bus as usize) {
+                mix_into(&mut bs.left[..frames], &self.mics[k][..frames], from, to);
+                mix_into(&mut bs.right[..frames], &self.mics[k][..frames], from, to);
+            }
+        }
+    }
+}
 
 /// A note played live, waiting for its moment.
 #[derive(Clone, Copy)]
@@ -541,10 +576,7 @@ pub fn with_workers(sample_rate: f64, max_frames: u32, workers: Workers) -> (Eng
         fx_auto: FxAuto { effects: Vec::with_capacity(MAX_NODES * 4), queue: Vec::with_capacity(EVENTS_PER_NODE) },
         clock: 0,
         live: Vec::with_capacity(MAX_LIVE),
-        mics: (0..crate::room::MAX_MICS).map(|_| vec![0.0; max_frames as usize]).collect(),
-        mix: Vec::with_capacity(crate::room::MAX_MICS),
-        room_in: vec![0.0; max_frames as usize],
-        reverb: Box::default(),
+        rooms: [RoomSim::new(max_frames as usize), RoomSim::new(max_frames as usize)],
         room_level: 1.0,
     };
     (EngineHandle { commands: ctx, retired: rrx, shared, sample_rate, max_frames }, engine)
@@ -1134,7 +1166,9 @@ impl Engine {
     /// The room silent again: its players' delay lines and its
     /// reverberation (Stop and a jump stop the sound at once).
     fn clear_room(&mut self) {
-        self.reverb.clear();
+        for r in self.rooms.iter_mut() {
+            r.reverb.clear();
+        }
         for n in self.nodes.iter_mut() {
             if let Some(v) = n.voice.as_mut() {
                 v.clear();
@@ -1150,10 +1184,9 @@ impl Engine {
             b.left[..frames].fill(0.0);
             b.right[..frames].fill(0.0);
         }
-        for m in self.mics.iter_mut() {
-            m[..frames].fill(0.0);
+        for r in self.rooms.iter_mut() {
+            r.silence(frames);
         }
-        self.room_in[..frames].fill(0.0);
         // Instruments in parallel, each into its own buffers.
         let count = snap.nodes.len().min(MAX_NODES);
         let jobs = NodeJobs {
@@ -1179,10 +1212,13 @@ impl Engine {
             // microphones, as loud as it plays (its fader is its own, direct
             // microphone's); muted or soloed away, not at all. (Its delay
             // line is made the first time it is placed.)
-            if let (Some(p), Some(_)) = (&node.room, &snap.room) {
+            // (A drum kit in the drum room: heard there instead.)
+            let heard = if node.drum { snap.drum_room.is_some() } else { snap.room.is_some() };
+            if let (Some(p), true) = (&node.room, heard) {
                 let g = if ns.audible { 1.0 } else { 0.0 };
                 let voice = ns.voice.get_or_insert_with(Default::default);
-                voice.process(p, g, &ns.left[..frames], &ns.right[..frames], &mut self.mics, &mut self.room_in[..frames]);
+                let r = &mut self.rooms[node.drum as usize];
+                voice.process(p, g, &ns.left[..frames], &ns.right[..frames], &mut r.mics, &mut r.input[..frames]);
             }
             // Equal-power pan; silent when muted (or another track soloed).
             let (gl, gr) = pan_gains(ns.gain, ns.pan, ns.audible);
@@ -1224,22 +1260,16 @@ impl Engine {
                 }
             }
         }
-        // The room: its reverberation, then each microphone into its bus
-        // (both sides: the bus's pan places it).
-        if let Some((space, mics)) = &snap.room {
-            self.reverb.set(*space, self.sample_rate);
-            self.mix.clear();
-            self.mix.extend(mics.iter().map(|m| m.1));
-            let n = mics.len().min(self.mics.len());
-            self.reverb.process(&self.room_in[..frames], &self.mix[..n], &mut self.mics[..n]);
+        // The rooms: their reverberations, then each microphone into its
+        // bus (both sides: the bus's pan places it).
+        if snap.room.is_some() || snap.drum_room.is_some() {
             let from = self.room_level;
             let to = if self.playing || self.counting.is_some() { 1.0 } else { (from - frames as f32 / (0.05 * self.sample_rate as f32)).max(0.0) };
             self.room_level = to;
-            for (k, &(bus, _)) in mics.iter().enumerate().take(n) {
-                if (bus as usize) < nb {
-                    let bs = &mut self.buses[bus as usize];
-                    mix_into(&mut bs.left[..frames], &self.mics[k][..frames], from, to);
-                    mix_into(&mut bs.right[..frames], &self.mics[k][..frames], from, to);
+            let buses = &mut self.buses[..nb];
+            for (k, plan) in [&snap.room, &snap.drum_room].into_iter().enumerate() {
+                if let Some(plan) = plan {
+                    self.rooms[k].finish(plan, self.sample_rate, frames, buses, from, to);
                 }
             }
             if from > 0.0 && to == 0.0 {

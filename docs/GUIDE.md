@@ -60,6 +60,20 @@ tree's outer microphones, are set beside the plan. New projects get a
 chamber hall, or a concert hall for more than eight instruments; projects
 saved before the Room tab open with one. Stop fades the room out at once.
 
+### The drum room (Drum Room tab)
+
+When a drum kit is among the players, a **Drum Room** tab (Ctrl+5) sits
+beside the Room tab. Choose a kind of room (dead booth, studio live room,
+big wooden room, stone room) and the drum kits are recorded there instead
+of in the main room, through their own microphones: kick, snare, hi-hat,
+rack tom, floor tom, a spaced pair of overheads and a room pair out in
+front. Each one is a channel in the mixer, the close ones starting low.
+Drag the kit (its microphones come with it) or any microphone on the plan;
+each microphone's pattern, aim and height are set beside it. **Heard**
+switches the drum room off, putting the kits back in the main room. For
+now the kit is one sound source at its middle, so the close microphones
+differ by distance and direction, not yet by drum.
+
 ## Writing notes
 
 Press **N** to write notes: A–G enter pitches, 1–9 pick durations

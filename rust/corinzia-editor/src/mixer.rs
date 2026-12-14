@@ -213,6 +213,86 @@ impl Editor {
         });
     }
 
+    /// The drum room of kind `kind` (of `DrumRoom::KINDS`), heard: the
+    /// drum kits are recorded there, apart from the main room. The first
+    /// time, with the standard drum microphones, each on a channel of its
+    /// own; after that its kit and microphones are kept (moved in to fit).
+    pub fn set_drum_room(&mut self, kind: usize) {
+        use corinzia_model::DrumRoom;
+        let before = self.snapshot();
+        let mut room = DrumRoom::of_kind(kind);
+        match &self.project.drum_room {
+            Some(old) => {
+                let (dx, dy) = (room.kit.0 - old.kit.0, room.kit.1 - old.kit.1);
+                room.mics = old.mics.iter().map(|m| corinzia_model::Mic { x: (m.x + dx).clamp(0.3, room.width - 0.3), y: (m.y + dy).clamp(0.3, room.depth - 0.3), height: m.height.min(room.height - 0.2), ..m.clone() }).collect();
+            }
+            None => {
+                for (mut m, pan, db) in room.standard_mics() {
+                    let id = self.project.allocate_id();
+                    self.project.buses.push(Bus { id, name: m.name.clone(), inserts: vec![], gain_db: db, pan, mute: false, solo: false, output: None });
+                    m.bus = id;
+                    room.mics.push(m);
+                }
+            }
+        }
+        self.project.drum_room = Some(room);
+        self.status = format!("{}: the drum kits are recorded there, each microphone on a channel of its own", DrumRoom::KINDS[kind.min(DrumRoom::KINDS.len() - 1)].0);
+        self.commit_with(before, "Drum room", false, None);
+    }
+
+    /// Changes the drum room. Changes under the same label one after
+    /// another (a slider dragged) are one undo step.
+    pub fn edit_drum_room(&mut self, label: &str, f: impl FnOnce(&mut corinzia_model::DrumRoom)) {
+        let before = self.snapshot();
+        let Some(room) = self.project.drum_room.as_mut() else { return };
+        let old = room.clone();
+        f(room);
+        room.width = room.width.clamp(2.5, 30.0);
+        room.depth = room.depth.clamp(2.5, 30.0);
+        room.height = room.height.clamp(2.2, 12.0);
+        room.reverb_time = room.reverb_time.clamp(0.1, 4.0);
+        room.brightness = room.brightness.clamp(0.0, 1.0);
+        let (w, d, h) = (room.width, room.depth, room.height);
+        room.kit = (room.kit.0.clamp(0.6, w - 0.6), room.kit.1.clamp(0.6, d - 0.6));
+        for m in &mut room.mics {
+            (m.x, m.y) = (m.x.clamp(0.3, w - 0.3), m.y.clamp(0.3, d - 0.3));
+            m.height = m.height.clamp(0.1, h - 0.2);
+            m.pattern = m.pattern.clamp(0.0, 1.0);
+            m.aim = (m.aim + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        }
+        if *room != old {
+            self.commit_with(before, label, false, Some(1));
+        }
+    }
+
+    /// Moves the kit, its microphones with it (as a kit and its stands are
+    /// moved together).
+    pub fn move_kit(&mut self, x: f64, y: f64) {
+        self.edit_drum_room("Move the kit", |r| {
+            let (dx, dy) = (x - r.kit.0, y - r.kit.1);
+            r.kit = (x, y);
+            for m in &mut r.mics {
+                (m.x, m.y) = (m.x + dx, m.y + dy);
+            }
+        });
+    }
+
+    /// Changes drum-room microphone `k`.
+    pub fn edit_drum_mic(&mut self, k: usize, label: &str, f: impl FnOnce(&mut corinzia_model::Mic)) {
+        self.edit_drum_room(label, |r| {
+            if let Some(m) = r.mics.get_mut(k) {
+                f(m);
+            }
+        });
+    }
+
+    /// Takes drum-room microphone `k` away, with its channel.
+    pub fn remove_drum_mic(&mut self, k: usize) {
+        if let Some(bus) = self.project.drum_room.as_ref().and_then(|r| r.mics.get(k)).map(|m| m.bus) {
+            self.remove_bus(bus);
+        }
+    }
+
     /// Sits track `track`'s player at (`x`, `y`) in the room (metres).
     pub fn seat(&mut self, track: Id, x: f64, y: f64) {
         self.edit_room("Move player", |r| match r.seats.iter_mut().find(|s| s.track == track) {
@@ -243,6 +323,9 @@ impl Editor {
         // A room microphone's channel: the microphone goes with it.
         if let Some(room) = self.project.room.as_mut() {
             room.extra.retain(|m| m.bus != bus);
+        }
+        if let Some(room) = self.project.drum_room.as_mut() {
+            room.mics.retain(|m| m.bus != bus);
         }
         for n in &b.inserts {
             self.project.nodes.retain(|x| x.id != *n);

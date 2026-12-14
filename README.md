@@ -201,6 +201,13 @@ at its real speed, bounces off the room's walls and floor, and fills the
 room for as long as that room rings. Drag any player to a new seat and hear
 the difference.
 
+When a drum kit is among the players, a **Drum Room** tab appears: the kit
+is recorded in a room of its own (a dead booth, a studio live room, a big
+wooden room or a stone room) through the usual drum microphones (kick,
+snare, hi-hat, toms, a pair of overheads and a room pair), each on its own
+channel, so how wet or dry the drums sound comes from where the
+microphones stand.
+
 ![The Room tab: an orchestra seated in a concert hall, with its three-mic tree](docs/screenshots/room.png)
 
 ## A real mixing desk behind the score
