@@ -785,7 +785,7 @@ distributions:
   executable.
 
 The macOS app (Apple silicon, macOS 11+) is built without Nix, by the
-release workflow's `macos` job on a macOS runner: `cargo build --release
+release workflow's `macos` job on a macOS runner (macos-latest, Apple silicon): `cargo build --release
 --features portable`, then `Corinzia.app` (`packaging/macos/Info.plist`,
 DejaVu in `Contents/Resources/fonts`), ad-hoc signed, zipped. Audio is
 CoreAudio, MIDI in CoreMIDI (midir), plugins come from

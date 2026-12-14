@@ -74,7 +74,7 @@ jobs:
   macos:
     needs: decide
     if: needs.decide.outputs.build == 'true' || github.event_name == 'pull_request'
-    runs-on: macos-14
+    runs-on: macos-latest
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
