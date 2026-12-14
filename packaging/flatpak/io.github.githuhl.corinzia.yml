@@ -1,0 +1,34 @@
+# Flatpak bundle of Corinzia, made in the release workflow from the files of
+# the AppImage (the same portable binary, built by `nix build .#appimage`).
+# The workflow extracts the AppImage into appdir/ next to this file first.
+app-id: io.github.githuhl.corinzia
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+command: corinzia
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=all              # MIDI devices (ALSA sequencer, raw MIDI)
+  - --socket=pulseaudio
+  - --filesystem=xdg-run/pipewire-0
+  - --filesystem=home         # scores, and CLAP/VST3 plugins in ~/.clap, ~/.vst3
+  - --filesystem=/usr/lib/clap:ro
+  - --filesystem=/usr/lib/vst3:ro
+  - --env=CORINZIA_TEXT_FONT=/app/share/corinzia/DejaVuSerif.ttf
+modules:
+  - name: corinzia
+    buildsystem: simple
+    build-commands:
+      # The runtime has PipeWire and xkbcommon, so the AppImage's stand-ins
+      # (usr/lib/no-pipewire, usr/lib/xkb) are left out.
+      - install -Dm755 usr/bin/corinzia /app/bin/corinzia
+      - mkdir -p /app/share && cp -r usr/share/corinzia /app/share/
+      - install -Dm644 usr/share/applications/io.github.githuhl.corinzia.desktop /app/share/applications/io.github.githuhl.corinzia.desktop
+      - sed -i 's/^Icon=.*/Icon=io.github.githuhl.corinzia/' /app/share/applications/io.github.githuhl.corinzia.desktop
+      - install -Dm644 usr/share/metainfo/io.github.githuhl.corinzia.metainfo.xml /app/share/metainfo/io.github.githuhl.corinzia.metainfo.xml
+      - install -Dm644 usr/share/icons/hicolor/scalable/apps/corinzia.svg /app/share/icons/hicolor/scalable/apps/io.github.githuhl.corinzia.svg
+    sources:
+      - type: dir
+        path: appdir

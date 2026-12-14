@@ -1,4 +1,4 @@
-# Builds the Linux AppImage and the Windows zip with Nix, and the macOS app
+# Builds the Linux AppImage, a Flatpak bundle made from it, the Windows zip with Nix, and the macOS app
 # with Cargo on a macOS runner, and publishes them as a GitHub release.
 #
 # A push to main publishes release v<version> (the workspace version in
@@ -68,6 +68,38 @@ jobs:
           path: |
             Corinzia-*.AppImage
             Corinzia-*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage-for-flatpak
+          path: Corinzia-*.AppImage
+          retention-days: 1
+
+  # The Flatpak bundle wraps the AppImage's binary in the freedesktop runtime.
+  # Install it with: flatpak install --user Corinzia-<tag>-x86_64.flatpak
+  flatpak:
+    needs: [decide, linux-windows]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage-for-flatpak
+      - name: Build the Flatpak bundle
+        run: |
+          set -eu
+          tag="${{ needs.decide.outputs.tag }}"
+          chmod +x Corinzia-*.AppImage
+          ./Corinzia-*.AppImage --appimage-extract >/dev/null
+          mv squashfs-root packaging/flatpak/appdir
+          flatpak-builder --user --disable-rofiles-fuse --force-clean --repo=repo build packaging/flatpak/io.github.githuhl.corinzia.yml
+          flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo repo "Corinzia-${tag}-x86_64.flatpak" io.github.githuhl.corinzia
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corinzia-flatpak
+          path: Corinzia-*.flatpak
 
   # macOS is built with the Rust toolchain directly (no Nix): Apple silicon,
   # macOS 11 and later, as an unsigned Corinzia.app in a zip.
@@ -113,12 +145,13 @@ jobs:
           path: Corinzia-*-macos-arm64.zip
 
   publish:
-    needs: [decide, linux-windows, macos]
+    needs: [decide, linux-windows, macos, flatpak]
     if: needs.decide.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: corinzia-*
           merge-multiple: true
       - name: Checksums
         run: sha256sum Corinzia-* > SHA256SUMS
