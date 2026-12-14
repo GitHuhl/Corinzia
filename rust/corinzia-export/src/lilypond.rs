@@ -980,12 +980,19 @@ impl Writer<'_> {
                     let _ = writeln!(ly, "      \\new Voice = {} {{ {style}\\{} }}", quote(&voice_name(qi, vi)), voice_name(qi, vi));
                 }
                 ly.push_str("    >>\n");
-                // Lyrics under the staff, verse by verse.
+                // Lyrics under the staff, verse by verse: each below the
+                // one before (every `alignBelowContext` of the staff itself
+                // would go straight under it, the later verses above).
+                let mut above = names[qi].clone();
+                let mut n = 0;
                 for v in &q.voices {
                     let verses: std::collections::BTreeSet<u8> = v.events.iter().flat_map(|e| e.lyrics.iter().map(|l| l.verse)).collect();
                     for verse in verses {
                         if let Some(l) = self.lyrics(v, verse) {
-                            let _ = writeln!(ly, "    \\new Lyrics \\with {{ alignBelowContext = {} }} \\lyricmode {{ {l}}}", quote(&names[qi]));
+                            n += 1;
+                            let name = format!("{}-lyrics{n}", names[qi]);
+                            let _ = writeln!(ly, "    \\new Lyrics = {} \\with {{ alignBelowContext = {} }} \\lyricmode {{ {l}}}", quote(&name), quote(&above));
+                            above = name;
                         }
                     }
                 }
