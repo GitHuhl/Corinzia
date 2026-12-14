@@ -1,4 +1,4 @@
-//! Live output on Windows through WASAPI (via cpal): the device's default
+//! Live output on Windows (WASAPI) and macOS (CoreAudio), through cpal: the device's default
 //! output, 32-bit float stereo, the realtime callback rendering the engine.
 //! The stream lives on its own thread; dropping [`Output`] stops it.
 
@@ -36,7 +36,7 @@ pub fn start(engine: Engine, sample_rate: u32, max_frames: u32, device: &str) ->
     let (quit_tx, quit_rx) = mpsc::channel::<()>();
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
     let thread = std::thread::Builder::new()
-        .name("corinzia-wasapi".into())
+        .name("corinzia-audio-out".into())
         .spawn(move || match open(engine, sample_rate, max_frames, &device) {
             Ok(stream) => {
                 let _ = ready_tx.send(Ok(()));

@@ -84,7 +84,7 @@ impl Playback {
                 Ok(o) => output = Some(o),
                 Err(e) => {
                     eprintln!("corinzia: no audio output: {e}");
-                    problem = Some(if cfg!(windows) { "No audio output (no audio device)" } else { "No audio output (PipeWire unavailable)" }.into());
+                    problem = Some(if cfg!(any(windows, target_os = "macos")) { "No audio output (no audio device)" } else { "No audio output (PipeWire unavailable)" }.into());
                 }
             }
             #[cfg(not(feature = "audio-out"))]

@@ -105,7 +105,8 @@ impl Drop for Module {
 }
 
 /// The shared library inside a bundle (`Contents/<arch>-linux/<name>.so`,
-/// `Contents/<arch>-win/<name>.vst3`), or the path itself for a
+/// `Contents/<arch>-win/<name>.vst3`, `Contents/MacOS/<name>` on macOS, for
+/// `.clap` bundles too), or the path itself for a
 /// single-file module.
 pub fn module_binary(bundle: &Path) -> PathBuf {
     if !bundle.is_dir() {
@@ -120,6 +121,8 @@ pub fn module_binary(bundle: &Path) -> PathBuf {
             _ => "x86_64-win",
         };
         contents.join(arch).join(format!("{stem}.vst3"))
+    } else if cfg!(target_os = "macos") {
+        contents.join("MacOS").join(stem)
     } else {
         contents.join(format!("{}-linux", std::env::consts::ARCH)).join(format!("{stem}.so"))
     }
@@ -654,7 +657,9 @@ impl Instance {
         let ctrl = self.controller.as_ref().ok_or_else(none)?;
         #[cfg(windows)]
         let platform = kPlatformTypeHWND;
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        let platform = kPlatformTypeNSView;
+        #[cfg(not(any(windows, target_os = "macos")))]
         let platform = kPlatformTypeX11EmbedWindowID;
         unsafe {
             let view = ComPtr::<IPlugView>::from_raw(ctrl.createView(c"editor".as_ptr())).ok_or_else(none)?;
@@ -672,6 +677,7 @@ impl Instance {
             let parent = match window.handle() {
                 gui::Handle::X11(id) => id as usize as *mut c_void,
                 gui::Handle::Win32(hwnd) => hwnd,
+                gui::Handle::Cocoa(view) => view,
             };
             if !ok(view.attached(parent, platform)) {
                 view.setFrame(std::ptr::null_mut());
@@ -1198,7 +1204,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let bin = module_binary(&dir);
         assert!(bin.starts_with(dir.join("Contents")));
-        assert!(bin.to_string_lossy().ends_with(if cfg!(windows) { "Plug.vst3" } else { "Plug.so" }));
+        assert!(bin.to_string_lossy().ends_with(if cfg!(windows) { "Plug.vst3" } else if cfg!(target_os = "macos") { "MacOS/Plug" } else { "Plug.so" }));
         std::fs::remove_dir_all(dir.parent().unwrap()).ok();
     }
 

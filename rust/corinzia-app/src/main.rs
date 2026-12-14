@@ -53,8 +53,12 @@ static LIVE_AUDIO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// package wrapper). The engraver measures text with the fonts that draw
 /// it; the returned bytes are for the window.
 fn load_text_fonts() -> Vec<Vec<u8>> {
-    // Else fonts/DejaVuSerif.ttf next to the executable (the Windows zip).
-    let beside = || std::env::current_exe().ok()?.parent().map(|d| d.join("fonts").join("DejaVuSerif.ttf")).filter(|p| p.is_file());
+    // Else fonts/DejaVuSerif.ttf next to the executable (the Windows zip),
+    // or in the app bundle's Resources (macOS: Contents/MacOS/corinzia).
+    let beside = || {
+        let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+        [dir.join("fonts"), dir.join("../Resources/fonts")].into_iter().map(|d| d.join("DejaVuSerif.ttf")).find(|p| p.is_file())
+    };
     let Some(path) = std::env::var("CORINZIA_TEXT_FONT").ok().or_else(|| beside().map(|p| p.to_string_lossy().into_owned())) else { return vec![] };
     let bold = std::fs::read(path.replace(".ttf", "-Bold.ttf").replace(".otf", "-Bold.otf")).ok();
     let Ok(regular) = std::fs::read(&path) else { return vec![] };

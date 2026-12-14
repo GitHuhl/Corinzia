@@ -1,5 +1,5 @@
 {
-  description = "Corinzia - music notation editor and CLAP DAW for Linux";
+  description = "Corinzia - music notation editor and CLAP DAW for macOS, Windows and Linux";
 
   # Pinned to the NixOS stable channel. The channel tarball is used instead of
   # github:NixOS/nixpkgs so the flake also resolves behind proxies that block

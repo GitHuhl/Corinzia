@@ -4,7 +4,7 @@ Corinzia is written in Rust. The score is engraved by its own engraver
 (Bravura/SMuFL, and Neanes/SBMuFL for Byzantine chant) and drawn on the GPU
 with iced; playback hosts CLAP and VST3 instruments in a lock-free realtime
 engine, rendering instruments in parallel on every core, that outputs
-through PipeWire (WASAPI on Windows).
+through PipeWire (WASAPI on Windows, CoreAudio on macOS).
 
 The design is described in [ARCHITECTURE.md](ARCHITECTURE.md); how
 Corinzia compares with DAWproject, in [DAW-PARITY.md](DAW-PARITY.md).
@@ -30,6 +30,13 @@ nix build                                     # sandboxed build running every te
 nix build .#appimage                          # the portable AppImage (x86-64)
 nix build .#windows                           # the Windows zip (cross-compiled)
 nix build .#release                           # both: result/ holds the AppImage and the zip
+```
+
+macOS is not built with Nix: the release workflow builds it on a macOS
+runner with Cargo (`cargo build --release -p corinzia-app --features
+portable`) and packs `Corinzia.app`.
+
+```sh
 
 nix develop                                   # pinned nixos-26.05 toolchain
 cd rust && cargo test --workspace             # all crates

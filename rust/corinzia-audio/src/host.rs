@@ -173,7 +173,7 @@ impl Library {
             return Ok(Arc::new(Library { kind: LibraryKind::Vst3(module), path: path.to_path_buf() }));
         }
         unsafe {
-            let lib = libloading::Library::new(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let lib = libloading::Library::new(crate::vst3::module_binary(path)).map_err(|e| format!("{}: {e}", path.display()))?;
             let sym: libloading::Symbol<*const clap_plugin_entry> = lib.get(b"clap_entry\0").map_err(|_| format!("{}: not a CLAP plugin (no clap_entry)", path.display()))?;
             let entry = *sym;
             Self::init(Some(lib), entry, path)
@@ -456,7 +456,9 @@ unsafe impl Sync for Plugin {}
 
 #[cfg(target_os = "linux")]
 const CLAP_API: &CStr = CLAP_WINDOW_API_X11;
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+const CLAP_API: &CStr = CLAP_WINDOW_API_COCOA;
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 const CLAP_API: &CStr = CLAP_WINDOW_API_WIN32;
 
 fn clap_window(h: gui::Handle) -> clap_window {
@@ -465,6 +467,7 @@ fn clap_window(h: gui::Handle) -> clap_window {
         specific: match h {
             gui::Handle::X11(id) => clap_window_handle { x11: id as clap_xwnd },
             gui::Handle::Win32(hwnd) => clap_window_handle { win32: hwnd },
+            gui::Handle::Cocoa(view) => clap_window_handle { cocoa: view },
         },
     }
 }
@@ -1041,7 +1044,8 @@ impl Drop for Plugin {
 /// * VST3: `VST3_PATH`, then on Linux ~/.vst3, /usr/lib/vst3,
 ///   /usr/local/lib/vst3 and the NixOS profiles; on Windows
 ///   %LOCALAPPDATA%\Programs\Common\VST3 and %COMMONPROGRAMFILES%\VST3
-///   (Steinberg's).
+///   (Steinberg's); on macOS ~/Library/Audio/Plug-Ins/{CLAP,VST3} and
+///   /Library/Audio/Plug-Ins/{CLAP,VST3}.
 pub fn search_paths() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
     for (var, dir) in [("CLAP_PATH", "clap"), ("VST3_PATH", "vst3")] {
@@ -1054,6 +1058,14 @@ pub fn search_paths() -> Vec<PathBuf> {
             if let Ok(common) = std::env::var("COMMONPROGRAMFILES") {
                 v.push(PathBuf::from(common).join(&folder));
             }
+            continue;
+        }
+        if cfg!(target_os = "macos") {
+            let folder = dir.to_uppercase();
+            if let Ok(home) = std::env::var("HOME") {
+                v.push(PathBuf::from(home).join("Library/Audio/Plug-Ins").join(&folder));
+            }
+            v.push(PathBuf::from("/Library/Audio/Plug-Ins").join(&folder));
             continue;
         }
         if let Ok(home) = std::env::var("HOME") {
@@ -1081,7 +1093,8 @@ pub fn find_bundles(paths: &[PathBuf]) -> Vec<PathBuf> {
         for e in rd.flatten() {
             let p = e.path();
             let ext = p.extension().map(|x| x.to_ascii_lowercase());
-            let clap = ext.as_deref() == Some("clap".as_ref()) && p.is_file();
+            // On macOS a `.clap` is a bundle (a directory).
+            let clap = ext.as_deref() == Some("clap".as_ref()) && (p.is_file() || cfg!(target_os = "macos"));
             if clap || ext.as_deref() == Some("vst3".as_ref()) {
                 out.push(p);
             } else if p.is_dir() && depth < 4 {

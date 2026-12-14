@@ -568,7 +568,8 @@ rehearsal marks.
     are given to the processor as `IParameterChanges` in the next block.
 * **`gui`** holds the editors' windows and the run loop their GUIs need:
   * editors are embedded in a window the host owns: X11 through `x11rb` on
-    Linux (XWayland under Wayland), Win32 on Windows. Plugins that only
+    Linux (XWayland under Wayland), Win32 on Windows, an NSWindow's content
+    view (`objc2-app-kit`) on macOS. Plugins that only
     float open their own (CLAP). Closing the window closes the editor;
     resizing follows the plugin's constraints, and plugins may resize it;
   * the run loop carries the timers and file descriptors plugins register
@@ -605,7 +606,9 @@ rehearsal marks.
 * **`backend`** is the live output, on its own thread, whose realtime
   callback runs `Engine::process` (32-bit float, stereo):
   * on Linux, a PipeWire playback stream;
-  * on Windows, the default WASAPI device through `cpal`.
+  * on Windows, the default WASAPI device through `cpal`;
+  * on macOS, the default CoreAudio device through `cpal` (the `coreaudio`
+    feature).
 
 Not yet: buses and plugin delay compensation (tracks mix straight to the
 output), automation, VST3 state in the project.
@@ -781,7 +784,16 @@ distributions:
 * The interface and score fonts (DejaVu) ship in `fonts/` next to the
   executable.
 
-`.github/workflows/release.yml` builds both on GitHub and publishes them:
+The macOS app (Apple silicon, macOS 11+) is built without Nix, by the
+release workflow's `macos` job on a macOS runner (macos-latest, Apple silicon): `cargo build --release
+--features portable`, then `Corinzia.app` (`packaging/macos/Info.plist`,
+DejaVu in `Contents/Resources/fonts`), ad-hoc signed, zipped. Audio is
+CoreAudio, MIDI in CoreMIDI (midir), plugins come from
+`~/Library/Audio/Plug-Ins` and `/Library/Audio/Plug-Ins` (`.clap` and
+`.vst3` bundles, binary in `Contents/MacOS`), editors embed in an NSView.
+Pull requests build it too, as a check.
+
+`.github/workflows/release.yml` builds all three on GitHub and publishes them:
   * a push to `main` creates release `v<version>` (the workspace version)
     if it doesn't exist yet, so bumping the version makes a new release;
   * a pushed `v*` tag is published as well.

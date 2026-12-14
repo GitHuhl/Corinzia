@@ -2,7 +2,8 @@
 //!
 //! * [`Window`] is a plain top-level window the host owns. A plugin's editor
 //!   is embedded into it (CLAP `set_parent`, VST3 `IPlugView::attached`):
-//!   an X11 window on Linux (XWayland under Wayland), an HWND on Windows.
+//!   an X11 window on Linux (XWayland under Wayland), an HWND on Windows,
+//!   an NSView on macOS.
 //! * The run loop carries the timers and file descriptors plugins register
 //!   (CLAP `timer-support` and `posix-fd-support`, VST3 `Linux::IRunLoop`).
 //!   On Linux, plugin GUIs have no event loop of their own: the host drives
@@ -225,6 +226,8 @@ thread_local! {
 pub enum Handle {
     X11(u32),
     Win32(*mut std::ffi::c_void),
+    /// The window's content view (an `NSView`).
+    Cocoa(*mut std::ffi::c_void),
 }
 
 /// What happened to a window since the last look.
@@ -574,7 +577,100 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+mod platform {
+    //! Cocoa: an NSWindow whose content view the editor is added to. winit
+    //! runs the application's event loop, so there is nothing to pump; the
+    //! window is looked at for being closed or resized.
+    use super::{Events, Handle};
+    use objc2::rc::Retained;
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSBackingStoreType, NSWindow, NSWindowStyleMask};
+    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+    use std::cell::Cell;
+
+    fn main_thread() -> Result<MainThreadMarker, String> {
+        MainThreadMarker::new().ok_or_else(|| "plugin editors open on the main thread only".into())
+    }
+
+    pub fn prepare() -> Result<(), String> {
+        main_thread().map(|_| ())
+    }
+
+    pub fn pump_events() {}
+
+    fn mask(resizable: bool) -> NSWindowStyleMask {
+        let m = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable;
+        if resizable {
+            m | NSWindowStyleMask::Resizable
+        } else {
+            m
+        }
+    }
+
+    pub struct Window {
+        window: Retained<NSWindow>,
+        shown: Cell<bool>,
+        closed: Cell<bool>,
+        last: Cell<(u32, u32)>,
+    }
+
+    impl Window {
+        pub fn new(title: &str, width: u32, height: u32, resizable: bool) -> Result<Window, String> {
+            let mtm = main_thread()?;
+            let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width as f64, height as f64));
+            let window = unsafe { NSWindow::initWithContentRect_styleMask_backing_defer(mtm.alloc(), rect, mask(resizable), NSBackingStoreType::Buffered, false) };
+            // The host owns it: closing only hides it until it is dropped.
+            unsafe { window.setReleasedWhenClosed(false) };
+            window.setTitle(&NSString::from_str(title));
+            window.center();
+            Ok(Window { window, shown: Cell::new(false), closed: Cell::new(false), last: Cell::new((width, height)) })
+        }
+        pub fn handle(&self) -> Handle {
+            let view = self.window.contentView().map(|v| Retained::as_ptr(&v) as *mut std::ffi::c_void).unwrap_or(std::ptr::null_mut());
+            Handle::Cocoa(view)
+        }
+        pub fn show(&self) {
+            self.window.makeKeyAndOrderFront(None);
+            self.shown.set(true);
+        }
+        pub fn raise(&self) {
+            self.show();
+        }
+        pub fn set_size(&self, width: u32, height: u32) {
+            self.last.set((width, height));
+            self.window.setContentSize(NSSize::new(width as f64, height as f64));
+        }
+        pub fn set_resizable(&self, resizable: bool, width: u32, height: u32) {
+            self.window.setStyleMask(mask(resizable));
+            self.set_size(width, height);
+        }
+        pub fn events(&self) -> Events {
+            let mut e = Events::default();
+            if self.shown.get() && !self.closed.get() && !self.window.isVisible() && !self.window.isMiniaturized() {
+                self.closed.set(true);
+                e.close = true;
+            }
+            if let Some(view) = self.window.contentView() {
+                let f = view.frame();
+                let size = (f.size.width.round() as u32, f.size.height.round() as u32);
+                if size != self.last.get() && size.0 > 0 && size.1 > 0 {
+                    self.last.set(size);
+                    e.resized = Some(size);
+                }
+            }
+            e
+        }
+    }
+
+    impl Drop for Window {
+        fn drop(&mut self) {
+            self.window.close();
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 mod platform {
     use super::{Events, Handle};
     pub fn prepare() -> Result<(), String> {
