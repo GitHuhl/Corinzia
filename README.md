@@ -324,6 +324,14 @@ It runs on most 64-bit distributions from 2020 on (Ubuntu 20.04, Debian 11,
 Fedora 32 and later), with PipeWire for sound. It finds the CLAP and VST3
 plugins you already have installed.
 
+Or install the Flatpak bundle, `Corinzia-…-x86_64.flatpak`, which pulls in
+the freedesktop runtime from Flathub:
+
+```bash
+flatpak install --user Corinzia-*-x86_64.flatpak
+flatpak run io.github.githuhl.corinzia
+```
+
 **Windows:** download `Corinzia-…-x86_64-windows.zip`, unzip it and run
 `corinzia.exe`. Sound goes through WASAPI, and it finds your CLAP and VST3
 plugins in their usual folders.
