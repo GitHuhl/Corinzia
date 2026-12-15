@@ -911,6 +911,44 @@ mod tests {
         assert!(!playing.iter().any(|v| v.key == 57), "the oldest ending note gave way");
         assert!(db(&render(s, 0.3)) > -80.0);
     }
+
+    /// Prints what whole string sections cost through the synth, player for
+    /// player (run by hand, in release): the share of one core a second of
+    /// sound takes.
+    #[test]
+    #[ignore]
+    fn cost_of_string_sections() {
+        // (violins I, violins II, violas, cellos, basses), notes per part.
+        for (label, sizes, notes) in [
+            ("chamber 6/5/4/3/2, one note each", [6u8, 5, 4, 3, 2], 1usize),
+            ("full 16/14/12/10/8, one note each", [16, 14, 12, 10, 8], 1),
+            ("full 16/14/12/10/8, divisi a 2", [16, 14, 12, 10, 8], 2),
+            ("full 16/14/12/10/8, divisi a 3", [16, 14, 12, 10, 8], 3),
+        ] {
+            let s = synth();
+            let programs = [40u8, 40, 41, 42, 43];
+            let mut asked = 0;
+            for (ch, (&n, &prog)) in sizes.iter().zip(programs.iter()).enumerate() {
+                let c = ch as i16;
+                s.control(ch, 0, (patches::SECTION_BANK >> 7) as u8);
+                s.control(ch, 32, (patches::SECTION_BANK & 0x7f) as u8);
+                s.program(ch, prog);
+                s.control(ch, PLAYERS_CC, n);
+                for k in 0..notes {
+                    let key = 48 + 7 * (4 - c) + 4 * k as i16;
+                    s.note_on((ch as i32) * 8 + k as i32, 0, c, key, 0.7);
+                    asked += n as usize;
+                }
+            }
+            render(s, 0.2);
+            let seated: usize = s.voices.iter().filter(|v| v.active).map(|v| v.players()).sum();
+            let seconds = 4.0;
+            let t = std::time::Instant::now();
+            let x = render(s, seconds);
+            let took = t.elapsed().as_secs_f64() / seconds as f64;
+            println!("{label}: {seated} of {asked} players seated, {:.1}% of a core ({:.2} ms a player-second; {:.1} dB)", took * 100.0, took * 1000.0 / seated.max(1) as f64, db(&x));
+        }
+    }
 }
 
 #[cfg(test)]
