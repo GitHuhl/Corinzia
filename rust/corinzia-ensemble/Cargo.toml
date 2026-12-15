@@ -17,4 +17,4 @@ clap-sys = "0.5"
 # Mathieu Grenet, GPL-3.0-or-later; see src/piano.rs), pinned to a commit
 # like GatorBass (the flake holds its source's hash: update both together).
 piano-core = { git = "https://github.com/mgth/unsampled-piano", rev = "9f0470960f23afb1af475680f965743bbfe542be" }
-gatorbass-dsp = { git = "https://github.com/GitHuhl/gatorbass", rev = "56d1ee758f25aa60952a56ba2c13349887dc636a" }
+gatorbass-dsp = { git = "https://github.com/GitHuhl/gatorbass", rev = "6ad5d012c0b167f9a6e6d8a8733c5f66f5f582c6" }
