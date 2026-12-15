@@ -270,6 +270,27 @@ pub struct Lane {
     /// An ossia staff: small, over the staff below it, shown only over
     /// the bars it has notes in, not played.
     pub ossia: bool,
+    /// Where this staff's section divides (a main staff's divisi, sorted,
+    /// not overlapping); empty on a division's own staff.
+    pub divisi: Vec<DivisiSpan>,
+    /// 0 for a player's own staff; k (2 or more) for the staff of the
+    /// k-th division of the main staff above it (the same player): it
+    /// shows only in the systems of the divisi it is written in.
+    pub division: u8,
+}
+
+/// A section divided over `[from, to)` (from and to at bar starts): into
+/// `parts` divisions, the first on the main staff, each other on its
+/// division staff, or all on the main staff as voices (`one_staff`, the
+/// divisions' music written up and down). "div." where it starts, "unis."
+/// where it ends.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DivisiSpan {
+    pub id: Id,
+    pub from: Frac,
+    pub to: Frac,
+    pub parts: u8,
+    pub one_staff: bool,
 }
 impl Lane {
     pub fn instrument_at(&self, at: Frac) -> Option<Id> {

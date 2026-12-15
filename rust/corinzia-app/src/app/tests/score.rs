@@ -1457,3 +1457,57 @@ fn the_festival_ending_has_no_collision_between_timpani_and_violins() {
         }
     }
 }
+
+/// A divisi over bar 2 of the first staff: a division staff (the music
+/// copied in) in the systems of that bar alone, "div." and "unis." on the
+/// main staff, saved and loaded; on one staff instead, no staff added to
+/// the page; undone again with "unis.".
+#[test]
+fn divisi_staves_come_and_go() {
+    let mut a = app(View::Page);
+    let lanes = a.editor.movement().unwrap().lanes.len();
+    let per_system = |a: &App| {
+        let mut n: std::collections::BTreeMap<(usize, u32), usize> = Default::default();
+        for (pi, p) in a.score.pages.iter().enumerate() {
+            for s in &p.staves {
+                *n.entry((pi, s.system)).or_default() += 1;
+            }
+        }
+        n.into_values().collect::<Vec<_>>()
+    };
+    a.sync();
+    let before = per_system(&a);
+    a.editor.select_bars(2, 2, 0..=0).unwrap();
+    a.editor.divide(2, false).unwrap();
+    a.sync();
+    let m = a.editor.movement().unwrap();
+    assert_eq!(m.lanes.len(), lanes + 1);
+    assert_eq!((m.lanes[1].division, m.lanes[0].divisi.len()), (2, 1));
+    let after = per_system(&a);
+    assert_eq!(after[0], before[0] + 1, "the division staff in the first system");
+    if before.len() > 1 {
+        assert_eq!(after[1..], before[1..], "and nowhere else");
+    }
+    let texts: Vec<String> = a.score.pages[0].items.iter().filter_map(|i| match i { Item::Text { text, .. } => Some(text.clone()), _ => None }).collect();
+    assert!(texts.iter().any(|t| t == "div.") && texts.iter().any(|t| t == "unis."));
+    // Saved and loaded.
+    let dir = std::env::temp_dir().join(format!("corinzia-divisi-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("d.project");
+    corinzia_model::store::save(&a.editor.project, &path).unwrap();
+    let back = corinzia_model::store::load(&path).unwrap();
+    assert_eq!(back.movements[0].lanes[1].division, 2);
+    assert_eq!(back.movements[0].lanes[0].divisi, a.editor.movement().unwrap().lanes[0].divisi);
+    let _ = std::fs::remove_dir_all(&dir);
+    // On one staff: written as voices, the staff not shown.
+    a.editor.select_bars(2, 2, 0..=0).unwrap();
+    a.editor.divide(2, true).unwrap();
+    a.sync();
+    assert_eq!(per_system(&a), before);
+    // United again.
+    a.editor.select_bars(2, 2, 0..=0).unwrap();
+    a.editor.unite().unwrap();
+    a.sync();
+    assert_eq!(a.editor.movement().unwrap().lanes.len(), lanes);
+    assert!(a.editor.movement().unwrap().lanes[0].divisi.is_empty());
+}

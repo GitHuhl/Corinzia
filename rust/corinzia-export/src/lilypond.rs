@@ -922,7 +922,8 @@ impl Writer<'_> {
 
         // The staves (audio tracks are left out), named for cross-staff notes.
         let staves: Vec<usize> = (0..s.parts.len()).filter(|&i| !s.parts[i].audio).collect();
-        let names: Vec<String> = (0..s.parts.len()).map(|i| format!("staff{i}")).collect();
+        // (A division's staff named for it, which the import reads.)
+        let names: Vec<String> = (0..s.parts.len()).map(|i| if s.parts[i].division >= 2 { format!("staff{i}-div{}", s.parts[i].division) } else { format!("staff{i}") }).collect();
         let voice_name = |pi: usize, vi: usize| format!("p{}v{}", letters(pi), letters(vi));
         for &pi in &staves {
             let p = &s.parts[pi];
@@ -969,6 +970,10 @@ impl Writer<'_> {
                 }
                 if q.scale > 0.0 && q.scale < 0.99 {
                     let _ = write!(with, "\\magnifyStaff #{:.3} ", q.scale);
+                }
+                // A division's staff only where it has notes.
+                if q.division >= 2 {
+                    with.push_str("\\RemoveAllEmptyStaves ");
                 }
                 let _ = writeln!(ly, "    \\new Staff = {} \\with {{ {with}}} <<", quote(&names[qi]));
                 let _ = writeln!(ly, "      \\new Voice {{ {} }}", self.structure(q, Some(qi) == first));

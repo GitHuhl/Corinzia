@@ -194,10 +194,20 @@ pub(super) fn system(score: &Score, opt: &Options, ms: &[Measure], notes: &[Note
     let courtesy = ms.get(b).filter(|n| n.key.is_some() || n.show_time).cloned();
     // From the second system on, staves with nothing to play may go; an
     // ossia shows only in systems it has notes in.
-    let ossia = score.parts.iter().any(|p| p.ossia);
+    // A division's staff only in systems where its section is divided.
+    let ossia = score.parts.iter().any(|p| p.ossia || p.division != 0);
     if (opt.hide_empty && a > 0) || ossia {
         let mut shown = if opt.hide_empty && a > 0 { staves_shown(score, &sm, &sn) } else { (0..score.parts.len()).collect() };
         shown.retain(|&p| !score.parts[p].ossia || sn.iter().any(|n| n.part == p && !n.rest));
+        let (from, to) = (sm[0].start, ms.get(b).map_or(score.length, |m| m.start));
+        shown.retain(|&p| score.parts[p].division == 0 || score.parts[p].divisi.iter().any(|&(x, y)| x < to && y > from));
+        // (A division staff kept where the empty staves went.)
+        for (p, part) in score.parts.iter().enumerate() {
+            if part.division != 0 && !shown.contains(&p) && part.divisi.iter().any(|&(x, y)| x < to && y > from) {
+                shown.push(p);
+            }
+        }
+        shown.sort_unstable();
         if shown.len() < score.parts.len() && !shown.is_empty() {
             let mut sub = score.clone();
             sub.parts = shown.iter().map(|&p| score.parts[p].clone()).collect();

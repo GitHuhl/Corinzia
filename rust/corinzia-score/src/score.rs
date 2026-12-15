@@ -34,6 +34,10 @@ pub mod ids {
     pub fn lyric(event: u64, verse: u8) -> u64 {
         LYRIC | (verse as u64) << 52 | event
     }
+    /// A divisi's "div." (`end` false) or "unis." text, by the divisi's id.
+    pub fn divisi(id: u64, end: bool) -> u64 {
+        1 << 59 | (end as u64) << 58 | id
+    }
     /// A time signature, by its meter's index.
     pub fn meter(index: usize) -> u64 {
         METER | index as u64
@@ -329,6 +333,12 @@ pub struct Part {
     /// An ossia: a small staff over the next one, shown only over the bars
     /// it has notes in.
     pub ossia: bool,
+    /// 0 for a player's own staff; k (2 or more) for the staff of a
+    /// divided section's k-th division, under the main staff.
+    pub division: u8,
+    /// A division's staff: the passages it shows in (systems without one
+    /// leave it out).
+    pub divisi: Vec<(Frac, Frac)>,
 }
 
 /// A line over `[from, to)` of a staff.

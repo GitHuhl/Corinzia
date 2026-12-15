@@ -188,6 +188,15 @@ impl App {
                 self.sync();
                 Value::Null
             }
+            // divisi <2..8> [one] · divisi off (the selected bars, or the caret's)
+            "divisi" => {
+                match arg(0) {
+                    "off" | "unis" => self.editor.unite()?,
+                    n => self.editor.divide(n.parse().map_err(|_| "divisi <2..8> [one] | divisi off")?, arg(1) == "one")?,
+                }
+                self.sync();
+                Value::Null
+            }
             "keypad" => match arg(0) {
                 "on" | "off" if (arg(0) == "on") != self.prefs.keypad => self.run_action(Action::Keypad),
                 "on" | "off" => Value::Null,

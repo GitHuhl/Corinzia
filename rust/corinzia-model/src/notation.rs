@@ -198,7 +198,7 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
                             .collect(),
                     })
                     .collect(),
-                brace: !lane.ossia && m.lanes.get(li + 1).is_some_and(|next| next.player == lane.player && !next.ossia),
+                brace: !lane.ossia && lane.division == 0 && m.lanes.get(li + 1).is_some_and(|next| next.player == lane.player && !next.ossia && next.division == 0),
                 head_shapes: lane
                     .changes
                     .iter()
@@ -245,9 +245,13 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
                 audio: false,
                 scale: if lane.ossia { lane.size.min(0.75) } else { lane.size },
                 ossia: lane.ossia,
+                division: lane.division,
+                divisi: vec![],
             }
         })
-        .collect();
+        .collect::<Vec<sc::Part>>();
+    let mut parts = parts;
+    divisi(m, &mut parts);
     let mut s = sc::Score {
         annotations: m.annotations.iter().map(|a| sc::Annotation { id: a.id, page: a.page, x: a.x as f32, y: a.y as f32, width: a.width as f32, size: a.size as f32, text: a.text.clone() }).collect(),
         frames: m
@@ -302,6 +306,62 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
     };
     bar_styles(&mut s);
     s
+}
+
+/// Divided sections: "div." and "unis." on the main staff; each division
+/// staff shown in the passages written on it, or (one staff) its music
+/// written on the main staff as a voice of its own and the staff left out.
+fn divisi(m: &Movement, parts: &mut [sc::Part]) {
+    for (li, lane) in m.lanes.iter().enumerate() {
+        if lane.divisi.is_empty() || lane.division != 0 {
+            continue;
+        }
+        // The division staves under it: (division, staff).
+        let staves: Vec<(u8, usize)> = (li + 1..m.lanes.len()).map_while(|k| (m.lanes[k].division >= 2 && m.lanes[k].player == lane.player).then_some((m.lanes[k].division, k))).collect();
+        for d in &lane.divisi {
+            parts[li].texts.push(sc::Text { id: sc::ids::divisi(d.id, false), at: d.from, text: "div.".into(), technique: true });
+            if d.to < m.length {
+                parts[li].texts.push(sc::Text { id: sc::ids::divisi(d.id, true), at: d.to, text: "unis.".into(), technique: true });
+            }
+            let inside = |t: corinzia_score::Frac| t >= d.from && t < d.to;
+            for &(k, si) in staves.iter().filter(|(k, _)| *k <= d.parts) {
+                if !d.one_staff {
+                    parts[si].divisi.push((d.from, d.to));
+                    continue;
+                }
+                // Written on the main staff, the division's voice down.
+                let mut moved: Vec<sc::Voice> = Vec::new();
+                for v in parts[si].voices.iter_mut() {
+                    let (keep, take): (Vec<sc::Event>, Vec<sc::Event>) = std::mem::take(&mut v.events).into_iter().partition(|e| !inside(e.start));
+                    v.events = keep;
+                    let tuplets: Vec<sc::Tuplet> = v.tuplets.iter().filter(|t| inside(t.start)).cloned().collect();
+                    v.tuplets.retain(|t| !inside(t.start));
+                    if take.iter().any(|e| !e.pitches.is_empty()) {
+                        moved.push(sc::Voice { index: k, events: take, tuplets });
+                    }
+                }
+                for v in moved {
+                    match parts[li].voices.iter_mut().find(|x| x.index == v.index) {
+                        Some(x) => {
+                            x.events.retain(|e| !inside(e.start));
+                            x.events.extend(v.events);
+                            x.events.sort_by_key(|e| e.start);
+                            x.tuplets.extend(v.tuplets);
+                        }
+                        None => parts[li].voices.push(v),
+                    }
+                }
+                // (Its rests there go with it.)
+                for v in parts[si].voices.iter_mut() {
+                    v.events.retain(|e| !inside(e.start));
+                }
+            }
+        }
+        for &(k, si) in &staves {
+            parts[si].name = format!("{k}.");
+            parts[si].abbr = format!("{k}.");
+        }
+    }
 }
 
 /// Bars written as repeat signs or slashes: their music (still played) is
