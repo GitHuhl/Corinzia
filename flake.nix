@@ -52,7 +52,7 @@
       chimeraHashes = {
         "chimera-0.2.2" = "sha256-6Lb+g2rurFMoBrOZw42rvjfOjCWHSgwHmRgHZwUv1I4=";
         "piano-core-0.2.1" = "sha256-M2JJ9C9huh/Z8VCjfJUocDu4HWvi9Jj7mi4yAn9/1aI=";
-        "gatorbass-dsp-0.1.0" = "sha256-T7aGuP71fHzar1M0jVqeuwihZujzYCJWVEIFndv4XgI=";
+        "gatorbass-dsp-0.1.0" = "sha256-XBFAVj3xXCTlumhZOd0S30Q5Vv0cXbnh4SbbcijTMDs=";
       };
 
       corinzia = pkgs: pkgs.rustPlatform.buildRustPackage {
