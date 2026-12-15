@@ -64,7 +64,7 @@ pub fn project() -> Project {
             texts: if k == 0 { vec![TextItem { id: 50, at: Frac::ZERO, text: "dolce".into(), kind: TextKind::Expression, shown: Shown::Both }] } else { vec![] },
             chords: vec![],
             lines: vec![],
-            voices: vec![Voice { id: 60 + k as u64, index: 1, events: Arc::new(events), tuplets: vec![] }], size: 1.0, ossia: false });
+            voices: vec![Voice { id: 60 + k as u64, index: 1, events: Arc::new(events), tuplets: vec![] }], size: 1.0, ossia: false, division: 0, divisi: vec![] });
     }
     p.movements.push(Movement {
         id: 2,

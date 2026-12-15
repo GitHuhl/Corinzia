@@ -494,7 +494,7 @@ impl Editor {
                 texts: vec![],
                 chords: vec![],
                 lines: vec![],
-                voices: vec![Voice { id: id(), index: 1, events: Arc::new(Vec::new()), tuplets: vec![] }], size: 1.0, ossia: false })
+                voices: vec![Voice { id: id(), index: 1, events: Arc::new(Vec::new()), tuplets: vec![] }], size: 1.0, ossia: false, division: 0, divisi: vec![] })
             .collect();
         let new = Movement {
             id: id(),

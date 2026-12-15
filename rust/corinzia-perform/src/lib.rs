@@ -916,7 +916,7 @@ pub fn audio_staves(project: &Project, m: &Movement) -> Vec<corinzia_score::scor
                 transposition: (0, 0),
                 audio: true,
                 scale: 1.0,
-                ossia: false,
+                ossia: false, division: 0, divisi: vec![],
             })
         })
         .collect()

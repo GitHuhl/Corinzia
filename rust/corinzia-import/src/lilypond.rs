@@ -29,7 +29,7 @@
 //! Scheme, layout and paper settings are passed over.
 
 use super::*;
-use corinzia_model::{Interval, SymbolKind};
+use corinzia_model::{DivisiSpan, Interval, SymbolKind};
 use std::collections::HashMap;
 
 /// Reads a LilyPond file's text.
@@ -361,6 +361,8 @@ struct StaffRead {
     lines: Vec<(Frac, Frac, LineKind)>,
     open_lines: Vec<(Frac, LineKind)>,
     size: f32,
+    /// A divided section's k-th division staff (named "…-div<k>"); 0 for none.
+    division: u8,
     voices: Vec<VoiceRead>,
     globals: Vec<(Frac, Global)>,
 }
@@ -756,12 +758,15 @@ impl Reader {
     }
 
     fn new_staff(&mut self, part: Option<usize>, name: Option<String>, with: &BTreeMap<String, String>) -> usize {
+        // A division's staff: the same player's as the staff before.
+        let division = name.as_deref().and_then(|n| n.rsplit_once("-div")).and_then(|(_, k)| k.parse::<u8>().ok()).filter(|k| (2..=8).contains(k)).filter(|_| !self.staves.is_empty()).unwrap_or(0);
         let part = match part {
             Some(p) => p,
+            None if division != 0 => self.staves.last().map_or(0, |s| s.part),
             None => self.new_part(with),
         };
         let size = with.get("magnifyStaff").and_then(|s| s.trim_start_matches('#').parse::<f32>().ok()).unwrap_or(1.0);
-        self.staves.push(StaffRead { part, name, size, ..Default::default() });
+        self.staves.push(StaffRead { part, name, size, division, ..Default::default() });
         let s = self.staves.len() - 1;
         if !self.chords.is_empty() {
             self.staves[s].chords = self.chords.remove(0);
@@ -2186,7 +2191,7 @@ impl Reader {
             let mut sizes = Vec::new();
             for st in staves.iter_mut().filter(|s| s.part == pi) {
                 music.push(staff_music(st, &mut p));
-                sizes.push(st.size);
+                sizes.push((st.size, st.division));
             }
             if music.is_empty() {
                 continue;
@@ -2208,10 +2213,12 @@ impl Reader {
             let info = PartInfo { name, abbr: part.abbr.clone(), instruments: vec![] };
             let before = movement.lanes.len();
             add_part(r, pi, Some(&info), &mut movement, &mut p);
-            for (lane, size) in movement.lanes[before..].iter_mut().zip(sizes) {
+            for (lane, (size, division)) in movement.lanes[before..].iter_mut().zip(sizes) {
                 lane.size = size;
+                lane.division = division;
             }
         }
+        divisi_from_texts(&mut movement, &mut p);
         movement.slurs.extend(std::mem::take(&mut self.slurs));
         movement.cross.extend(std::mem::take(&mut self.cross));
         finish_movement(&mut movement, pickup);
@@ -2644,5 +2651,47 @@ mod tests {
         let chords: Vec<&str> = lane.chords.iter().map(|c| c.text.as_str()).collect();
         assert_eq!(chords, ["Cm7", "G7/B"]);
         assert_eq!(chord_symbol(6, -1, ":7.9-/d", Lang::Dutch), "B♭7♭9/D");
+    }
+}
+
+/// A main staff's "div." and "unis." (with division staves under it): its
+/// divisi, on the division staves where they have notes, else on the main
+/// staff as voices.
+fn divisi_from_texts(m: &mut Movement, p: &mut Project) {
+    for li in 0..m.lanes.len() {
+        if m.lanes[li].division != 0 {
+            continue;
+        }
+        let player = m.lanes[li].player;
+        let under: Vec<usize> = (li + 1..m.lanes.len()).take_while(|&k| m.lanes[k].division >= 2 && m.lanes[k].player == player).collect();
+        if under.is_empty() {
+            continue;
+        }
+        let mut marks: Vec<(Frac, bool)> = m.lanes[li]
+            .texts
+            .iter()
+            .filter(|t| t.kind == TextKind::Technique && matches!(t.text.as_str(), "div." | "unis."))
+            .map(|t| (t.at, t.text == "unis."))
+            .collect();
+        marks.sort();
+        m.lanes[li].texts.retain(|t| !(t.kind == TextKind::Technique && matches!(t.text.as_str(), "div." | "unis.")));
+        let mut open: Option<Frac> = None;
+        let mut spans = Vec::new();
+        for (at, unis) in marks.into_iter().chain(std::iter::once((m.length, true))) {
+            match (open, unis) {
+                (None, false) => open = Some(at),
+                (Some(from), true) if from < at => {
+                    spans.push((from, at));
+                    open = None;
+                }
+                _ => {}
+            }
+        }
+        let parts = 1 + under.iter().map(|&k| m.lanes[k].division - 1).max().unwrap_or(1);
+        for (from, to) in spans {
+            let one_staff = !under.iter().any(|&k| m.lanes[k].voices.iter().any(|v| v.events.iter().any(|e| !e.is_rest() && e.start >= from && e.start < to)));
+            let id = p.allocate_id();
+            m.lanes[li].divisi.push(DivisiSpan { id, from, to, parts, one_staff });
+        }
     }
 }

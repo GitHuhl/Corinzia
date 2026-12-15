@@ -218,3 +218,52 @@ fn the_corpus_comes_back() {
         round_trip(&format!("corpus-{}", name.replace(' ', "-")), &s);
     }
 }
+
+/// A divided section: "div." over bars 2–3 on a division staff, then over
+/// bar 5 written on one staff as voices; a division staff with nothing
+/// of its own (one-staff only) in a second section.
+#[test]
+fn divisi_comes_back() {
+    use corinzia_model::DivisiSpan;
+    let ly_in = r#"\score { <<
+        \new Staff \with { instrumentName = "Violins" } { c''4 d'' e'' f'' | g''1 | a''1 | g''2 e''2 | c''1 | c''1 }
+        \new Staff \with { instrumentName = "Violas" } { c'1 | d'1 | e'1 | f'1 | e'1 | c'1 }
+    >> }"#;
+    let mut p = lilypond_str(ly_in).expect("imports");
+    let m = &mut p.movements[0];
+    let bar = |n: i64| Frac::new(n, 1);
+    // Violins: bars 2-3 on a staff of their own, bar 5 as voices.
+    let mut div = m.lanes[0].clone();
+    div.division = 2;
+    let v1 = &m.lanes[0].voices[0];
+    let mut events: Vec<_> = (*v1.events).clone();
+    for (i, e) in events.iter_mut().enumerate() {
+        e.id = 9000 + i as u64;
+        for (k, h) in e.heads.iter_mut().enumerate() {
+            h.id = 9500 + 10 * i as u64 + k as u64;
+            h.pitch.octave -= 1;
+        }
+        if !(e.start >= bar(1) && e.start < bar(3) || e.start >= bar(4) && e.start < bar(5)) {
+            e.heads.clear();
+        }
+    }
+    div.voices = vec![corinzia_model::Voice { id: 8999, index: 1, events: std::sync::Arc::new(events), tuplets: vec![] }];
+    div.texts.clear();
+    m.lanes[0].divisi = vec![
+        DivisiSpan { id: 8001, from: bar(1), to: bar(3), parts: 2, one_staff: false },
+        DivisiSpan { id: 8002, from: bar(4), to: bar(5), parts: 2, one_staff: true },
+    ];
+    m.lanes.insert(1, div);
+    let s = corinzia_model::notation::score(&p, &p.movements[0]);
+    assert_eq!(s.parts.len(), 3);
+    assert_eq!((s.parts[1].division, s.parts[1].divisi.clone()), (2, vec![(bar(1), bar(3))]));
+    assert!(s.parts[0].voices.len() == 2, "bar 5 written on the main staff as two voices");
+    let texts: Vec<_> = s.parts[0].texts.iter().map(|t| (t.at, t.text.clone())).collect();
+    assert!(texts.contains(&(bar(1), "div.".into())) && texts.contains(&(bar(3), "unis.".into())) && texts.contains(&(bar(5), "unis.".into())));
+    round_trip("divisi", &s);
+    // Read back, the same divisi.
+    let back = lilypond_str(&ly(&s, &Options::default())).unwrap();
+    let lanes = &back.movements[0].lanes;
+    assert_eq!(lanes[1].division, 2);
+    assert_eq!(lanes[0].divisi.iter().map(|d| (d.from, d.to, d.parts, d.one_staff)).collect::<Vec<_>>(), vec![(bar(1), bar(3), 2, false), (bar(4), bar(5), 2, true)]);
+}

@@ -37,7 +37,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Player / instrument model (one player, several instruments) | yes | partly | `Player` with instruments | yes | |
 | Staff types: grand staff, one-line, tablature, percussion | yes | yes | yes | yes | One-line staves for percussion are not offered (percussion uses five lines) |
 | Ossia staves | yes | partly | Structure → Ossia above | yes | Small, over the bars written in it only, not played; a selected passage is copied in |
-| Divisi (a staff splitting and joining) | yes (varies) | partly | — | no | Only by separate staves |
+| Divisi (a staff splitting and joining) | yes (varies) | partly | `divisi <2..8> [one]`, `divisi off` | partly | A section divides over chosen bars into 2–8: each division on a staff of its own under the main one, shown only in the systems it is divided in, or all on the main staff as voices; "div." and "unis." written; saved, and through LilyPond export and import. Not yet: a menu entry, divisi moving with inserted or deleted bars, MusicXML import |
 | Brackets, braces, sub-brackets, barlines through groups | yes | yes | family brackets, braces | partly | No sub-brackets; barline grouping not chosen by hand |
 | Staff names full/short, editable | yes | yes | yes | yes | |
 | Range warnings | yes | yes | — | no | |
@@ -154,7 +154,7 @@ accidentals, common and cut time and the full set of clefs are now in.) The prio
 | Part-only and score-only items | yes | yes | "parts:" / "score:" text | partly | Text only |
 | Part layout independent of the score | yes | yes | yes | yes | |
 | Multi-bar rests, cues in parts | yes | yes | yes | yes | |
-| Condensing (a 2, divisi staves in the score) | yes (varies) | no | Layout → Condense | partly | Pairs of one instrument; no automatic divisi |
+| Condensing (a 2, divisi staves in the score) | yes (varies) | no | Layout → Condense | partly | Pairs of one instrument; a divisi can be written on one staff, but condensing doesn't choose that itself |
 | Export every part at once | yes | yes | Parts (PDF) | yes | |
 
 ## House style
