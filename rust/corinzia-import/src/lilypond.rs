@@ -2558,6 +2558,48 @@ fn chord_symbol(step: i8, alter: i8, rest: &str, lang: Lang) -> String {
     corinzia_edit::parse_chord(&out).unwrap_or(out)
 }
 
+/// A main staff's "div." and "unis." (with division staves under it): its
+/// divisi, on the division staves where they have notes, else on the main
+/// staff as voices.
+fn divisi_from_texts(m: &mut Movement, p: &mut Project) {
+    for li in 0..m.lanes.len() {
+        if m.lanes[li].division != 0 {
+            continue;
+        }
+        let player = m.lanes[li].player;
+        let under: Vec<usize> = (li + 1..m.lanes.len()).take_while(|&k| m.lanes[k].division >= 2 && m.lanes[k].player == player).collect();
+        if under.is_empty() {
+            continue;
+        }
+        let mut marks: Vec<(Frac, bool)> = m.lanes[li]
+            .texts
+            .iter()
+            .filter(|t| t.kind == TextKind::Technique && matches!(t.text.as_str(), "div." | "unis."))
+            .map(|t| (t.at, t.text == "unis."))
+            .collect();
+        marks.sort();
+        m.lanes[li].texts.retain(|t| !(t.kind == TextKind::Technique && matches!(t.text.as_str(), "div." | "unis.")));
+        let mut open: Option<Frac> = None;
+        let mut spans = Vec::new();
+        for (at, unis) in marks.into_iter().chain(std::iter::once((m.length, true))) {
+            match (open, unis) {
+                (None, false) => open = Some(at),
+                (Some(from), true) if from < at => {
+                    spans.push((from, at));
+                    open = None;
+                }
+                _ => {}
+            }
+        }
+        let parts = 1 + under.iter().map(|&k| m.lanes[k].division - 1).max().unwrap_or(1);
+        for (from, to) in spans {
+            let one_staff = !under.iter().any(|&k| m.lanes[k].voices.iter().any(|v| v.events.iter().any(|e| !e.is_rest() && e.start >= from && e.start < to)));
+            let id = p.allocate_id();
+            m.lanes[li].divisi.push(DivisiSpan { id, from, to, parts, one_staff });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2654,44 +2696,3 @@ mod tests {
     }
 }
 
-/// A main staff's "div." and "unis." (with division staves under it): its
-/// divisi, on the division staves where they have notes, else on the main
-/// staff as voices.
-fn divisi_from_texts(m: &mut Movement, p: &mut Project) {
-    for li in 0..m.lanes.len() {
-        if m.lanes[li].division != 0 {
-            continue;
-        }
-        let player = m.lanes[li].player;
-        let under: Vec<usize> = (li + 1..m.lanes.len()).take_while(|&k| m.lanes[k].division >= 2 && m.lanes[k].player == player).collect();
-        if under.is_empty() {
-            continue;
-        }
-        let mut marks: Vec<(Frac, bool)> = m.lanes[li]
-            .texts
-            .iter()
-            .filter(|t| t.kind == TextKind::Technique && matches!(t.text.as_str(), "div." | "unis."))
-            .map(|t| (t.at, t.text == "unis."))
-            .collect();
-        marks.sort();
-        m.lanes[li].texts.retain(|t| !(t.kind == TextKind::Technique && matches!(t.text.as_str(), "div." | "unis.")));
-        let mut open: Option<Frac> = None;
-        let mut spans = Vec::new();
-        for (at, unis) in marks.into_iter().chain(std::iter::once((m.length, true))) {
-            match (open, unis) {
-                (None, false) => open = Some(at),
-                (Some(from), true) if from < at => {
-                    spans.push((from, at));
-                    open = None;
-                }
-                _ => {}
-            }
-        }
-        let parts = 1 + under.iter().map(|&k| m.lanes[k].division - 1).max().unwrap_or(1);
-        for (from, to) in spans {
-            let one_staff = !under.iter().any(|&k| m.lanes[k].voices.iter().any(|v| v.events.iter().any(|e| !e.is_rest() && e.start >= from && e.start < to)));
-            let id = p.allocate_id();
-            m.lanes[li].divisi.push(DivisiSpan { id, from, to, parts, one_staff });
-        }
-    }
-}
