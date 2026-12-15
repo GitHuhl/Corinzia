@@ -278,6 +278,12 @@ fn mm_per_space(page: &PageSpec) -> f32 {
     if page.space_pt > 0.0 { page.space_pt * 25.4 / 72.0 } else { 1.5875 }
 }
 
+/// LilyPond's `indent` before a first system, in staff spaces at `page`'s
+/// staff size. Panorama uses it too, so its names sit as on page 1.
+pub fn first_system_indent(page: &PageSpec) -> f32 {
+    INDENT_MM / mm_per_space(page)
+}
+
 /// The movement on pages: each page a display list in page coordinates.
 /// `f` over `items` on every core, in order (in turn while the engraving
 /// debugger traces, so that its lines stay in order). Systems are engraved
@@ -304,7 +310,7 @@ fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
 
 pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<DisplayList> {
     // LilyPond's `indent` (15 mm) before the first system.
-    let opt = &Options { indent: INDENT_MM / mm_per_space(page), ..opt.clone() };
+    let opt = &Options { indent: first_system_indent(page), ..opt.clone() };
     let (ms, notes) = prepared(score, opt);
     if ms.is_empty() {
         return vec![];

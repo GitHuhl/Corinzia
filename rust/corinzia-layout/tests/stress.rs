@@ -246,3 +246,31 @@ fn notes_keep_clear_of_special_barlines() {
     eprintln!("least room beside a barline: {:.2} ({})", least.0, least.1);
     assert!(least.0 >= 0.55, "music {:.2} spaces from a barline: {}", least.0, least.1);
 }
+
+/// Panorama names its staves as page 1 does: each name in the same place
+/// relative to its staff's start (centred in the first system's indent).
+#[test]
+fn panorama_names_sit_as_on_the_first_page() {
+    let s = common::scores::stress_score();
+    let spec = PageSpec::default();
+    let opt = Options { indent: corinzia_layout::first_system_indent(&spec), ..Options::default() };
+    let line = corinzia_layout::layout_line(&s, &opt);
+    let page = &layout_pages(&s, &Options::default(), &spec)[0];
+    let names = |l: &DisplayList| -> Vec<(String, f32, u8)> {
+        let left = l.staves.iter().filter(|g| g.system == 0).map(|g| g.left).fold(f32::INFINITY, f32::min);
+        l.items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Text { text, at, anchor, .. } if s.parts.iter().any(|p| &p.name == text) && at.x < left => Some((text.clone(), at.x - left, *anchor)),
+                _ => None,
+            })
+            .collect()
+    };
+    let (a, b) = (names(&line), names(page));
+    assert!(!a.is_empty());
+    assert_eq!(a.len(), b.len(), "{a:?} vs {b:?}");
+    for (x, y) in a.iter().zip(&b) {
+        assert_eq!((&x.0, x.2), (&y.0, y.2));
+        assert!((x.1 - y.1).abs() < 1e-3, "{a:?} vs {b:?}");
+    }
+}

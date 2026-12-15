@@ -83,6 +83,9 @@ pub(crate) fn engrave(job: &Job) -> Engraved {
             }
             View::Page => layout_pages(&score, &opt, &spec),
             View::Panorama => {
+                // Names as on the first page: centred in the first system's
+                // indent where they fit.
+                let opt = corinzia_layout::Options { indent: corinzia_layout::first_system_indent(&spec), ..opt.clone() };
                 let l = layout_line(&score, &opt);
                 // A panorama strip: as tall and wide as everything on it
                 // (marks high above or far below the staves included), with
