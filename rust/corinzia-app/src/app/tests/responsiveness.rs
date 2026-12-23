@@ -114,3 +114,44 @@ fn systems_engraved_on_every_core_match_those_engraved_in_turn() {
     let (serial, _) = corinzia_layout::trace::capture(|| corinzia_layout::layout_pages(&s, &opt, &spec));
     assert_eq!(format!("{serial:?}"), format!("{:?}", corinzia_layout::layout_pages(&s, &opt, &spec)));
 }
+
+/// Repitches notes one at a time across the demo, the systems of earlier
+/// engravings reused: every engraving is exactly what engraving from
+/// nothing gives.
+fn reused_matches_full(demo: usize, edits: usize) {
+    let mut a = app(View::Page);
+    a.open_demo(demo);
+    let (opt, spec) = files::page_setup(&a.editor.project.layout, false);
+    let heads: Vec<u64> = a.editor.project.movements[0].lanes.iter().flat_map(|l| &l.voices).flat_map(|v| v.events.iter()).flat_map(|e| e.heads.iter().map(|h| h.id)).collect();
+    let score = |a: &App| corinzia_perform::score_as(&a.editor.project, &a.editor.project.movements[0], false);
+    let _ = corinzia_layout::layout_pages(&score(&a), &opt, &spec);
+    for k in 0..edits {
+        let id = heads[(k * 7919 + heads.len() / 3) % heads.len()];
+        let _ = a.update(Message::Canvas(ViewEvent::Click { hit: Some(id), at: None, shift: false }));
+        a.editor.transpose_selection(if k % 2 == 0 { 2 } else { -1 });
+        a.sync();
+        let s = score(&a);
+        let t = Instant::now();
+        let reused = corinzia_layout::layout_pages(&s, &opt, &spec);
+        let fast = t.elapsed().as_secs_f64() * 1e3;
+        corinzia_layout::set_reuse(false);
+        let t = Instant::now();
+        let full = corinzia_layout::layout_pages(&s, &opt, &spec);
+        let slow = t.elapsed().as_secs_f64() * 1e3;
+        corinzia_layout::set_reuse(true);
+        let _ = corinzia_layout::layout_pages(&s, &opt, &spec);
+        eprintln!("PROBE edit {k}: reused {fast:.0} ms, from nothing {slow:.0} ms");
+        assert!(format!("{reused:?}") == format!("{full:?}"), "edit {k}: reused systems differ from a full engraving");
+    }
+}
+
+#[test]
+fn reused_systems_match_a_full_engraving() {
+    reused_matches_full(0, 6);
+}
+
+#[test]
+#[ignore]
+fn probe_reused_systems_beethoven() {
+    reused_matches_full(5, 8);
+}

@@ -28,6 +28,8 @@ mod pages;
 mod page_breaking;
 mod spacer;
 mod outside;
+mod system_cache;
+pub use system_cache::set_reuse;
 pub mod symbols;
 
 use music::*;

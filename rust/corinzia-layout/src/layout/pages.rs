@@ -12,6 +12,8 @@ use super::page_breaking;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
+use super::system_cache;
 use crate::contour::Contour;
 
 /// The spacing spec between staff `p` and the next (LilyPond's
@@ -67,6 +69,7 @@ pub(super) struct Extra {
 /// An engraved system and the springs between its staves (LilyPond's
 /// staff-staff springs, with least lengths from the staves' skylines), so
 /// that the page can stretch or squeeze them with the systems.
+#[derive(Clone)]
 pub(super) struct Engraved {
     pub list: DisplayList,
     pub gaps: Vec<Spring>,
@@ -453,10 +456,26 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
         let bot_ref = list.staves.last().map(|st| st.top + 2.0).unwrap_or(top_ref);
         (boxes, top_ref, bot_ref)
     };
+    // Each system engraved once, when a breaking first needs it, unless
+    // an engraving before this one made it from the same music.
+    system_cache::begin();
+    let prints = system_cache::Prints::new(score, opt, &ms, &notes, line + opt.margin);
+    let engraved = |a: usize, b: usize, gaps: &[f32]| -> Arc<Engraved> {
+        let key = prints.system(a, b, gaps);
+        if let Some(e) = system_cache::get(key) {
+            return e;
+        }
+        if gaps.is_empty() {
+            crate::trace!("STAGE system {a} {b}");
+        }
+        let e = Arc::new(system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), gaps));
+        system_cache::put(key, e.clone());
+        e
+    };
     // Each system engraved once, when a breaking first needs it.
     let cache: RefCell<HashMap<(usize, usize), Rc<Sys>>> = RefCell::new(HashMap::new());
-    let finish = |a: usize, b: usize, e: Engraved| -> Rc<Sys> {
-        let Engraved { list, mut gaps } = e;
+    let finish = |a: usize, b: usize, e: Arc<Engraved>| -> Rc<Sys> {
+        let Engraved { list, mut gaps } = Arc::unwrap_or_clone(e);
         let (boxes, top_ref, bot_ref) = measure(&list);
         // (Staves that aren't one per spring, such as an ossia's
         // extra, keep the system's height as engraved.)
@@ -472,18 +491,28 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
         if let Some(s) = cache.borrow().get(&(a, b)) {
             return s.clone();
         }
-        crate::trace!("STAGE system {a} {b}");
-        finish(a, b, system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), &[]))
+        finish(a, b, engraved(a, b, &[]))
     };
     // The systems of a breaking not engraved yet, all at once.
     let prefetch = |systems: &[(usize, usize)]| {
-        let mut missing: Vec<(usize, usize)> = systems.iter().copied().filter(|k| !cache.borrow().contains_key(k)).collect();
+        let mut missing: Vec<(usize, usize)> = Vec::new();
+        for &(a, b) in systems {
+            if cache.borrow().contains_key(&(a, b)) {
+                continue;
+            }
+            match system_cache::get(prints.system(a, b, &[])) {
+                Some(e) => {
+                    finish(a, b, e);
+                }
+                None => missing.push((a, b)),
+            }
+        }
         missing.sort_unstable();
         missing.dedup();
         if missing.len() < 2 || crate::trace::on() {
             return;
         }
-        let done = par_map(&missing, |&(a, b)| system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), &[]));
+        let done = par_map(&missing, |&(a, b)| engraved(a, b, &[]));
         for (&(a, b), e) in missing.iter().zip(done) {
             finish(a, b, e);
         }
@@ -787,7 +816,7 @@ pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<Displa
         .zip(par_map(&respace, |(k, want)| {
             let (a, b) = built[*k].1.bars;
             crate::trace!("STAGE respace {a} {b}");
-            system(score, opt, &ms, &notes, a, b, Some(line + opt.margin), want).list
+            engraved(a, b, want).list.clone()
         }))
         .map(|(k, list)| {
             let (boxes, top_ref, bot_ref) = measure(&list);
