@@ -315,3 +315,55 @@ fn outriggers_a_hall_pair_arrays_and_spots_join_the_tree() {
     let back = corinzia_model::store::load(&path).unwrap();
     assert_eq!(back.room.unwrap().extra, a.editor.project.room.as_ref().unwrap().extra);
 }
+
+/// What the room costs at its busiest: the orchestral demo (its string
+/// sections spread over their desks), every microphone the room can have
+/// (32), blocks of 256 as a sound card asks; against the same with the
+/// room off. Prints the time a second of audio takes, and the slowest block
+/// against its deadline.
+/// `cargo test --release -p corinzia-app room_at_full_load -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn room_at_full_load() {
+    use corinzia_audio::{engine, pool::PluginPool, snapshot};
+    let a = App::new(crate::demo::demo(0).unwrap().0, None, View::Page, String::new());
+    let mut p = a.editor.project.clone();
+    let mut room = p.room.clone().expect("a room");
+    let (cx, cy) = room.tree;
+    while 3 + room.extra.len() < corinzia_audio::room::MAX_MICS {
+        let k = room.extra.len();
+        let id = p.allocate_id();
+        p.buses.push(corinzia_model::Bus { id, name: format!("Mic {k}"), inserts: vec![], gain_db: -20.0, pan: 0.0, mute: false, solo: false, output: None });
+        room.extra.push(corinzia_model::Mic { name: format!("Mic {k}"), x: (cx - 7.0 + (k % 10) as f64 * 1.5).clamp(0.5, room.width - 0.5), y: (cy + (k / 10) as f64 * 3.0).min(room.depth - 0.5), height: 4.0, aim: 0.0, pattern: 0.5, bus: id });
+    }
+    p.room = Some(room.clone());
+    let block = 256;
+    let seconds = 8.0;
+    let run = |p: &corinzia_model::Project| {
+        let mut pool = PluginPool::new(48_000.0, block as u32);
+        let (mut ui, mut eng) = engine::new(48_000.0, block as u32);
+        ui.swap(snapshot::build_from_pool(p, 48_000.0, 1, &[0], &mut pool));
+        ui.play();
+        let (mut l, mut r) = (vec![0.0f32; block], vec![0.0f32; block]);
+        let mut worst = 0.0f64;
+        let t = std::time::Instant::now();
+        for _ in 0..(48_000.0 * seconds) as usize / block {
+            let b = std::time::Instant::now();
+            eng.process(&mut l, &mut r);
+            worst = worst.max(b.elapsed().as_secs_f64());
+        }
+        (t.elapsed().as_secs_f64() * 1000.0 / seconds, worst * 1000.0)
+    };
+    let s = snapshot::build_from_pool(&p, 48_000.0, 1, &[0], &mut PluginPool::new(48_000.0, block as u32));
+    let spread: usize = s.nodes.iter().filter_map(|n| n.room.as_ref()).map(|r| r.spread.len()).sum();
+    let paths: usize = s.nodes.iter().filter_map(|n| n.room.as_ref()).map(|r| r.taps.len() + r.spread.iter().map(|t| t.len()).sum::<usize>()).sum();
+    let (with, worst) = run(&p);
+    let mut dry = p.clone();
+    dry.room.as_mut().unwrap().on = false;
+    let (without, worst_dry) = run(&dry);
+    let deadline = block as f64 / 48.0;
+    println!("{} tracks, {} microphones, {spread} desk sources, {paths} paths", p.tracks.len(), corinzia_audio::room::all(&room).len());
+    println!("room on:  {with:.0} ms a second, slowest block {worst:.2} ms of {deadline:.2}");
+    println!("room off: {without:.0} ms a second, slowest block {worst_dry:.2} ms");
+    println!("the room: {:.0} ms a second", with - without);
+}

@@ -1,10 +1,14 @@
 //! The virtual room: players placed on a floor plan, heard through a
 //! three-microphone tree (left, centre, right omnis over the conductor).
 //!
-//! Each player is a point source. Its sound reaches each microphone along
-//! the direct path and, mirrored in the walls, floor and ceiling up to two
-//! reflections deep (image sources, [`ORDER`]), as reflections: each path arrives after its
-//! travel time, quieter with distance (1/r) and by the wall's absorption.
+//! Each player is a point source, except a built-in string section, whose
+//! direct sound comes from each of its desks ([`place_section`]). Its sound
+//! reaches each microphone along the direct path and, mirrored in the
+//! walls, floor and ceiling up to two reflections deep (image sources,
+//! [`ORDER`]), as reflections: each path arrives after its travel time,
+//! quieter with distance (1/r) and by the wall's absorption. The
+//! reflections are heard at half the rate ([`Early`]): most of the paths,
+//! at half the cost.
 //! Each microphone is a channel of its own in the mixer (a bus, panned
 //! left, centre and right by default): the ensemble is heard out of them,
 //! so the stereo image comes from the arrival times and levels at the
@@ -38,6 +42,8 @@ pub struct Tap {
     pub delay: u32,
     pub mic: u8,
     pub gain: f32,
+    /// The direct path (no reflection).
+    pub direct: bool,
 }
 
 /// A player in the room: its paths, the air's softening of its highs over
@@ -51,6 +57,9 @@ pub struct Placement {
     /// When its sound first reaches the tree (samples): the reverberation
     /// it feeds starts from there.
     pub direct: u32,
+    /// A section spread over its desks: each source's direct paths (see
+    /// [`place_section`]); empty for a player heard from one point.
+    pub spread: Vec<Vec<Tap>>,
 }
 
 /// The room's reverberation: its decay (seconds to −60 dB), brightness
@@ -216,14 +225,78 @@ fn place_among(room: &Room, mics: &[Mic], source: (f64, f64, f64), near: Near, s
             if g.abs() < 5e-4 {
                 continue;
             }
-            taps.push(Tap { delay, mic: m as u8, gain: g });
+            taps.push(Tap { delay, mic: m as u8, gain: g, direct: bounces == 0 });
         }
     }
     // Direct sound at the reference distance is 1; the reverberation
     // matches the direct sound at the critical distance.
     let reverb_send = (REFERENCE / critical_distance(room)).min(2.0) as f32 * 0.5;
     let direct = taps.iter().map(|t| t.delay).min().unwrap_or(0);
-    Placement { taps, air: 0.0, reverb_send, direct }
+    Placement { taps, air: 0.0, reverb_send, direct, spread: vec![] }
+}
+
+/// Room between desks side by side, and between rows (m).
+const DESK_WIDTH: f64 = 1.1;
+const ROW_DEPTH: f64 = 1.2;
+
+/// Where the desks of a section of `players` sitting at `seat` are: in
+/// rows facing the podium (before the tree), two players a desk, the
+/// front row nearest it, the whole centred on the seat.
+pub fn desks(room: &Room, seat: (f64, f64), players: usize) -> Vec<(f64, f64)> {
+    let n = players.div_ceil(2).max(1);
+    let cols = ((n as f64 * 2.0).sqrt().ceil() as usize).clamp(1, 4).min(n);
+    let rows = n.div_ceil(cols);
+    // Towards the podium (forward), and across.
+    let (px, py) = (room.tree.0, room.tree.1 - 1.0);
+    let (dx, dy) = (px - seat.0, py - seat.1);
+    let len = (dx * dx + dy * dy).sqrt();
+    let (fx, fy) = if len > 1e-6 { (dx / len, dy / len) } else { (0.0, -1.0) };
+    let (ax, ay) = (-fy, fx);
+    (0..n)
+        .map(|d| {
+            let (row, col) = (d / cols, d % cols);
+            let in_row = if row + 1 == rows { n - row * cols } else { cols };
+            let across = (col as f64 - (in_row as f64 - 1.0) / 2.0) * DESK_WIDTH;
+            let back = (row as f64 - (rows as f64 - 1.0) / 2.0) * ROW_DEPTH;
+            let (x, y) = (seat.0 + ax * across - fx * back, seat.1 + ay * across - fy * back);
+            (x.clamp(0.3, room.width - 0.3), y.clamp(0.3, room.depth - 0.3))
+        })
+        .collect()
+}
+
+/// Where each of a section's sources is (the middle of its desks: see
+/// `corinzia_ensemble::voice::source_of`), as many as it uses.
+pub fn sources(room: &Room, seat: (f64, f64), players: usize) -> Vec<(f64, f64)> {
+    let d = desks(room, seat, players);
+    let k = d.len().min(corinzia_ensemble::SOURCES);
+    (0..k)
+        .map(|s| {
+            let mine: Vec<&(f64, f64)> = d.iter().skip(s).step_by(corinzia_ensemble::SOURCES).collect();
+            let c = mine.len() as f64;
+            (mine.iter().map(|p| p.0).sum::<f64>() / c, mine.iter().map(|p| p.1).sum::<f64>() / c)
+        })
+        .collect()
+}
+
+/// A section of `players` at `seat`: as [`place`], and each of its
+/// sources' direct paths to every microphone (its reflections and
+/// reverberation are its whole sound's, from the seat: the early sound
+/// and the tail are where a section's breadth matters least, and so cost
+/// one set of paths, not one a desk).
+pub fn place_section(room: &Room, seat: (f64, f64), players: usize, sample_rate: f64) -> Placement {
+    let mut p = place(room, seat, sample_rate);
+    if players < 2 {
+        return p;
+    }
+    let mics = all(room);
+    p.spread = sources(room, seat, players)
+        .into_iter()
+        .map(|at| {
+            let q = place_among(room, &mics, (at.0, at.1, PLAYER_HEIGHT), Near::HALL, sample_rate);
+            q.taps.into_iter().filter(|t| t.direct).collect()
+        })
+        .collect();
+    p
 }
 
 /// The drum room as a room (its floor, height and walls; no tree).
@@ -257,16 +330,24 @@ pub fn space(room: &Room, sample_rate: f64) -> Space {
     }
 }
 
-/// A player's state in the engine: its delay line and the air filter's.
+/// A player's state in the engine: its delay line and the air filter's;
+/// a section's, also one for each of its sources and one for the rest of
+/// its sound (heard from its seat).
 pub struct Voice {
     line: Vec<f32>,
     at: usize,
     lp: f32,
+    /// Its sound at the reflections' rate (see [`Early`]).
+    low: Vec<f32>,
+    low_at: usize,
+    rest: Vec<f32>,
+    lines: Vec<Vec<f32>>,
+    lps: Vec<f32>,
 }
 
 impl Default for Voice {
     fn default() -> Self {
-        Voice { line: vec![0.0; LINE], at: 0, lp: 0.0 }
+        Voice { line: vec![0.0; LINE], at: 0, lp: 0.0, low: vec![0.0; LINE / EARLY_DIV], low_at: 0, rest: vec![], lines: vec![], lps: vec![] }
     }
 }
 
@@ -275,16 +356,35 @@ impl Voice {
     pub fn clear(&mut self) {
         self.line.fill(0.0);
         self.lp = 0.0;
+        self.low.fill(0.0);
+        self.rest.fill(0.0);
+        for l in self.lines.iter_mut() {
+            l.fill(0.0);
+        }
+        self.lps.fill(0.0);
     }
 
     /// Places the player's sound (its stereo output, summed to the point
-    /// source it is, times `gain`: 0 when muted) in the room: what each
-    /// microphone hears of it is added to `mics`; `reverb` gets its share
-    /// for the reverberation (from when the sound reaches the tree).
-    pub fn process(&mut self, p: &Placement, gain: f32, left: &[f32], right: &[f32], mics: &mut [Vec<f32>], reverb: &mut [f32]) {
+    /// source it is, times `gain`) in the room: what each microphone hears
+    /// of it is added to `mics`; `reverb` gets its share for the
+    /// reverberation (from when the sound reaches the tree). `sources`
+    /// (one a source of `p.spread`, else empty): a section's players by
+    /// where they sit, part of the stereo output, their direct sound heard
+    /// from there instead of from the seat.
+    #[allow(clippy::too_many_arguments)]
+    /// `low`: each microphone's reflections at the lower rate, `early`'s
+    /// block (see [`Early`]; its own, or a thread's to add to it).
+    pub fn process(&mut self, p: &Placement, gain: f32, left: &[f32], right: &[f32], sources: &[&[f32]], mics: &mut [Vec<f32>], low: &mut [Vec<f32>], early: &Early, reverb: &mut [f32]) {
         let mask = LINE - 1;
         let n = left.len().min(LINE);
         let start = self.at;
+        let spread = !p.spread.is_empty() && sources.len() >= p.spread.len();
+        if spread && self.lines.len() < p.spread.len() {
+            // (Made the first time a section is placed, as the main line.)
+            self.rest.resize(LINE, 0.0);
+            self.lines.resize_with(p.spread.len(), || vec![0.0; LINE]);
+            self.lps.resize(p.spread.len(), 0.0);
+        }
         // The block into the line (through the air), then each path over
         // the whole block: tap by tap, a straight run the compiler can
         // vectorise (split where the ring wraps).
@@ -293,23 +393,196 @@ impl Voice {
             self.lp = x + p.air * (self.lp - x);
             self.line[(start + f) & mask] = self.lp;
         }
-        let read = |line: &[f32], delay: u32, out: &mut [f32], g: f32| {
-            let from = (start + LINE - delay as usize) & mask;
-            let first = (LINE - from).min(n);
+        if spread {
+            // Each source through the air too; the rest is what the
+            // sources leave of the whole (the filter is linear).
+            for f in 0..n {
+                self.rest[(start + f) & mask] = self.line[(start + f) & mask];
+            }
+            for (k, src) in sources.iter().take(p.spread.len()).enumerate() {
+                let (line, lp) = (&mut self.lines[k], &mut self.lps[k]);
+                for f in 0..n {
+                    let x = src.get(f).copied().unwrap_or(0.0) * gain;
+                    *lp = x + p.air * (*lp - x);
+                    line[(start + f) & mask] = *lp;
+                    self.rest[(start + f) & mask] -= *lp;
+                }
+            }
+        }
+        // Its sound at the reflections' rate: at each of the block's
+        // instants (see `Early`), through the band limit.
+        let (low_mask, low_start) = (LINE / EARLY_DIV - 1, self.low_at);
+        for (j, &f) in early.instants().iter().enumerate() {
+            // (The filter's span as a straight run, unless it wraps.)
+            let at = (start + f) & mask;
+            let y = if at + 1 >= EARLY_TAPS {
+                let w = &self.line[at + 1 - EARLY_TAPS..=at];
+                early.h_rev.iter().zip(w).map(|(h, x)| h * x).sum::<f32>()
+            } else {
+                early.h.iter().enumerate().map(|(k, h)| h * self.line[(at + LINE - k) & mask]).sum::<f32>()
+            };
+            self.low[(low_start + j) & low_mask] = y;
+        }
+        let nl = early.count;
+        self.low_at = (low_start + nl) & low_mask;
+        fn read(line: &[f32], start: usize, n: usize, delay: u32, out: &mut [f32], g: f32) {
+            let len = line.len();
+            let from = (start + len - delay as usize) & (len - 1);
+            let first = (len - from).min(n);
             for (o, x) in out[..first].iter_mut().zip(&line[from..from + first]) {
                 *o += x * g;
             }
             for (o, x) in out[first..n].iter_mut().zip(&line[..n - first]) {
                 *o += x * g;
             }
-        };
+        }
         for t in &p.taps {
-            if let Some(m) = mics.get_mut(t.mic as usize) {
-                read(&self.line, t.delay, m, t.gain);
+            if t.direct {
+                if let Some(m) = mics.get_mut(t.mic as usize) {
+                    let line = if spread { &self.rest } else { &self.line };
+                    read(line, start, n, t.delay, m, t.gain);
+                }
+            } else {
+                let d = early.delay(t.delay);
+                if let Some(m) = low.get_mut(t.mic as usize) {
+                    read(&self.low, low_start, nl, d, m, t.gain);
+                }
             }
         }
-        read(&self.line, p.direct, reverb, p.reverb_send);
+        if spread {
+            for (taps, line) in p.spread.iter().zip(&self.lines) {
+                for t in taps {
+                    if let Some(m) = mics.get_mut(t.mic as usize) {
+                        read(line, start, n, t.delay, m, t.gain);
+                    }
+                }
+            }
+        }
+        read(&self.line, start, n, p.direct, reverb, p.reverb_send);
         self.at = (start + n) & mask;
+    }
+}
+
+/// The reflections are heard at a lower rate than the direct sound, by
+/// this much: what walls reflect loses its highest octave to them and to
+/// the air (here: kept up to 0.45 of the lower rate, 10.8 kHz at 48 kHz),
+/// and they are most of a room's paths, so this halves the room's cost.
+pub const EARLY_DIV: usize = 2;
+/// The band limit's length (samples at the full rate).
+const EARLY_TAPS: usize = 16 * EARLY_DIV;
+
+/// The reflections of a room's players, as each microphone hears them, at
+/// the lower rate ([`EARLY_DIV`]): every player's reflections are added
+/// in, then each microphone's back up to the full rate, once a block.
+/// The lower rate's samples fall on every `EARLY_DIV`th sample of the
+/// whole playback, alike for every player.
+/// The players' reflections are added to buffers of their own, one a
+/// microphone (see [`Early::accumulators`]; a thread's each, when they are
+/// placed side by side).
+pub struct Early {
+    /// The band limit (a windowed sinc, its sum 1), and backwards.
+    h: Vec<f32>,
+    h_rev: Vec<f32>,
+    /// Each microphone's latest samples at the lower rate (for going back up).
+    hist: Vec<Vec<f32>>,
+    hist_at: usize,
+    /// Samples played so far (the lower rate's place), and this block's
+    /// instants (offsets in it) and their count.
+    clock: u64,
+    at: Vec<usize>,
+    pub count: usize,
+}
+
+impl Early {
+    pub fn new(max_frames: usize) -> Early {
+        let c = (EARLY_TAPS - 1) as f64 / 2.0;
+        let fc = 0.45 / EARLY_DIV as f64;
+        let mut h: Vec<f32> = (0..EARLY_TAPS)
+            .map(|k| {
+                let x = k as f64 - c;
+                let sinc = if x.abs() < 1e-9 { 2.0 * fc } else { (2.0 * std::f64::consts::PI * fc * x).sin() / (std::f64::consts::PI * x) };
+                let w = 0.42 - 0.5 * (2.0 * std::f64::consts::PI * k as f64 / (EARLY_TAPS - 1) as f64).cos() + 0.08 * (4.0 * std::f64::consts::PI * k as f64 / (EARLY_TAPS - 1) as f64).cos();
+                (sinc * w) as f32
+            })
+            .collect();
+        let sum: f32 = h.iter().sum();
+        h.iter_mut().for_each(|v| *v /= sum);
+        let m = max_frames / EARLY_DIV + 2;
+        let h_rev = h.iter().rev().copied().collect();
+        Early { h, h_rev, hist: (0..MAX_MICS).map(|_| vec![0.0; (EARLY_TAPS / EARLY_DIV).next_power_of_two()]).collect(), hist_at: 0, clock: 0, at: Vec::with_capacity(m), count: 0 }
+    }
+
+    /// The block's instants (offsets) at the lower rate.
+    pub fn instants(&self) -> &[usize] {
+        &self.at
+    }
+
+    /// A path of `delay` samples (full rate) at the lower rate: less the
+    /// band limit's latency, going down and back up.
+    pub fn delay(&self, delay: u32) -> u32 {
+        ((delay as usize).saturating_sub(EARLY_TAPS - 1) / EARLY_DIV) as u32
+    }
+
+    /// A new block of `frames`: its instants.
+    pub fn begin(&mut self, frames: usize) {
+        self.at.clear();
+        let d = EARLY_DIV as u64;
+        for f in 0..frames {
+            if (self.clock + f as u64) % d == d - 1 {
+                self.at.push(f);
+            }
+        }
+        self.count = self.at.len();
+    }
+
+    /// The block's stretch of each of `low` silent.
+    pub fn silence(&self, low: &mut [Vec<f32>]) {
+        for m in low.iter_mut() {
+            m[..self.count].fill(0.0);
+        }
+    }
+
+    /// Each of the first `n` microphones' reflections (`low`) back at the
+    /// full rate, added to `mics` (`frames` each); the clock on.
+    pub fn finish(&mut self, low: &[Vec<f32>], mics: &mut [Vec<f32>], n: usize, frames: usize) {
+        let len = self.hist[0].len();
+        let per = EARLY_TAPS / EARLY_DIV;
+        let gain = EARLY_DIV as f32;
+        let d = EARLY_DIV as u64;
+        for (k, out) in mics.iter_mut().enumerate().take(n) {
+            let (hist, low) = (&mut self.hist[k], &low[k]);
+            let mut at = self.hist_at;
+            let mut j = 0;
+            for (f, o) in out.iter_mut().enumerate().take(frames) {
+                let g = self.clock + f as u64;
+                if g % d == d - 1 {
+                    hist[at & (len - 1)] = low[j];
+                    at += 1;
+                    j += 1;
+                }
+                // The newest instant at or before this sample, and how far.
+                let r = ((g + 1) % d) as usize;
+                let mut y = 0.0;
+                for i in 0..per {
+                    y += self.h[r + i * EARLY_DIV] * hist[(at + len - 1 - i) & (len - 1)];
+                }
+                *o += y * gain;
+            }
+        }
+        self.hist_at += self.count;
+        self.clock += frames as u64;
+    }
+
+    /// Buffers for a thread's share of the reflections (as [`Early::mics`]).
+    pub fn accumulators(max_frames: usize) -> Vec<Vec<f32>> {
+        (0..MAX_MICS).map(|_| vec![0.0; max_frames / EARLY_DIV + 2]).collect()
+    }
+
+    /// Silent again.
+    pub fn clear(&mut self) {
+        for h in self.hist.iter_mut() {
+            h.fill(0.0);
+        }
     }
 }
 
@@ -456,6 +729,110 @@ mod tests {
     }
 
     #[test]
+    fn a_section_sits_at_desks_facing_the_podium_and_is_heard_from_each() {
+        let room = hall();
+        let (tx, ty) = room.tree;
+        // First violins, to the conductor's left.
+        let seat = (tx - 5.0, ty - 4.0);
+        let d = desks(&room, seat, 16);
+        assert_eq!(d.len(), 8);
+        // Centred on the seat; the front row nearer the podium than the back.
+        let (cx, cy) = (d.iter().map(|p| p.0).sum::<f64>() / 8.0, d.iter().map(|p| p.1).sum::<f64>() / 8.0);
+        assert!((cx - seat.0).abs() < 1e-9 && (cy - seat.1).abs() < 1e-9);
+        let to = |p: &(f64, f64)| ((p.0 - tx).powi(2) + (p.1 - (ty - 1.0)).powi(2)).sqrt();
+        assert!(to(&d[0]) + 1.0 < to(&d[7]), "{} {}", to(&d[0]), to(&d[7]));
+        // About 4.4 m across and 2.4 m deep: a section's breadth.
+        let span = d.iter().map(|a| d.iter().map(|b| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt()).fold(0.0, f64::max)).fold(0.0, f64::max);
+        assert!((3.0..6.0).contains(&span), "{span}");
+        // Past eight desks, sources share them (the middle of theirs).
+        assert_eq!(sources(&room, seat, 32).len(), corinzia_ensemble::SOURCES);
+        assert_eq!(sources(&room, seat, 5).len(), 3);
+        // Each source its own direct path to every microphone, at its own time;
+        // a soloist none.
+        let p = place_section(&room, seat, 16, 48_000.0);
+        assert_eq!(p.spread.len(), 8);
+        assert!(p.spread.iter().all(|t| t.len() == 3 && t.iter().all(|t| t.direct)));
+        let left = |k: usize| p.spread[k][0].delay as i64 - p.spread[k][2].delay as i64;
+        assert!((0..8).map(left).max().unwrap() - (0..8).map(left).min().unwrap() > 48, "the desks are apart in time");
+        assert!(place_section(&room, seat, 1, 48_000.0).spread.is_empty());
+    }
+
+    /// A section heard from its desks: when they all play the same, the
+    /// tree hears the whole section's direct sound from each desk (the
+    /// rest, from its seat, silent).
+    #[test]
+    fn a_spread_section_takes_its_direct_sound_from_its_desks() {
+        let room = hall();
+        let (tx, ty) = room.tree;
+        let p = place_section(&room, (tx - 5.0, ty - 4.0), 4, 48_000.0);
+        let n = 4096;
+        let mut x = vec![0.0f32; n];
+        x[0] = 1.0;
+        let half: Vec<f32> = x.iter().map(|v| v * 0.5).collect();
+        let srcs: Vec<&[f32]> = vec![&half, &half];
+        let mut mics = vec![vec![0.0f32; n]; 3];
+        let mut rv = vec![0.0f32; n];
+        let p = Placement { air: 0.0, ..p };
+        let mut early = Early::new(n);
+        early.begin(n);
+        let mut low = Early::accumulators(n);
+        Voice::default().process(&p, 1.0, &x, &x, &srcs, &mut mics, &mut low, &early, &mut rv);
+        // Each desk's direct arrival at the left microphone, half as loud.
+        for t in p.spread.iter().map(|s| s[0]) {
+            assert!((mics[0][t.delay as usize] - 0.5 * t.gain).abs() < 0.05 * t.gain, "{} {}", mics[0][t.delay as usize], t.gain);
+        }
+        // Nothing at the seat's own direct arrival (unless a desk's lands
+        // there; the reflections are added later, in `Early::finish`).
+        let seat = p.taps.iter().find(|t| t.mic == 0 && t.direct).unwrap();
+        if p.spread.iter().all(|s| s[0].delay.abs_diff(seat.delay) > 1) {
+            assert!(mics[0][seat.delay as usize].abs() < 1e-6);
+        }
+    }
+
+    /// The reflections at the lower rate: a path of a given delay comes
+    /// back up at that delay (within a sample), as loud, for every phase
+    /// of the playback's clock; highs above the band limit gone.
+    #[test]
+    fn reflections_at_the_lower_rate_arrive_on_time_and_as_loud() {
+        let room = hall();
+        let (tx, ty) = room.tree;
+        let base = place(&room, (tx - 3.0, ty - 5.0), 48_000.0);
+        let r = *base.taps.iter().find(|t| t.mic == 1 && !t.direct).unwrap();
+        let p = Placement { taps: vec![Tap { gain: 1.0, ..r }], air: 0.0, reverb_send: 0.0, spread: vec![], ..base };
+        for skew in 0..EARLY_DIV {
+            let n = 4096;
+            let mut early = Early::new(n);
+            // Some playback before (the clock's phase).
+            let mut low = Early::accumulators(n);
+            early.begin(skew);
+            early.finish(&low, &mut vec![vec![0.0; n]; 3], 3, skew);
+            // A smooth pulse (within the band).
+            let x: Vec<f32> = (0..n).map(|f| (-((f as f32 - 64.0) / 6.0).powi(2)).exp()).collect();
+            let mut mics = vec![vec![0.0f32; n]; 3];
+            let mut rv = vec![0.0f32; n];
+            early.begin(n);
+            early.silence(&mut low);
+            Voice::default().process(&p, 1.0, &x, &x, &[], &mut mics, &mut low, &early, &mut rv);
+            early.finish(&low, &mut mics, 3, n);
+            let y = &mics[1];
+            let peak = (0..n).max_by(|a, b| y[*a].total_cmp(&y[*b])).unwrap();
+            assert!((peak as i64 - 64 - r.delay as i64).abs() <= 1, "skew {skew}: at {peak}, {} expected", 64 + r.delay);
+            assert!((y[peak] - 1.0).abs() < 0.05, "skew {skew}: {}", y[peak]);
+        }
+        // A tone past the band limit: gone.
+        let n = 8192;
+        let mut early = Early::new(n);
+        let x: Vec<f32> = (0..n).map(|f| (f as f32 * 0.48 * std::f32::consts::TAU).sin()).collect();
+        let mut mics = vec![vec![0.0f32; n]; 3];
+        let mut low = Early::accumulators(n);
+        early.begin(n);
+        Voice::default().process(&p, 1.0, &x, &x, &[], &mut mics, &mut low, &early, &mut vec![0.0; n]);
+        early.finish(&low, &mut mics, 3, n);
+        let tail = &mics[1][n / 2..];
+        assert!(tail.iter().map(|v| v * v).sum::<f32>() / (tail.len() as f32) < 1e-4);
+    }
+
+    #[test]
     fn a_player_on_the_left_is_heard_on_the_left_and_sooner_there() {
         let room = hall();
         let (cx, cy) = room.tree;
@@ -596,6 +973,62 @@ mod tests {
 #[cfg(test)]
 mod bench {
     use super::*;
+
+    /// The room at its busiest: a full orchestra (five string sections
+    /// spread over their desks, 16 14 12 10 8, and 30 players more), every
+    /// microphone of the room in use (32), a second of audio in 256-sample
+    /// blocks, the reverberation included.
+    /// `cargo test --release -p corinzia-audio full_orchestra -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn full_orchestra_every_microphone() {
+        let sr = 48_000.0;
+        let mut room = Room::of_kind(2);
+        let (cx, cy) = room.tree;
+        room.extra = (0..MAX_MICS - 3).map(|k| Mic { name: "M".into(), x: 2.0 + (k % 10) as f64 * 1.5, y: cy + (k / 10) as f64 * 3.0, height: 4.0, aim: 0.0, pattern: 0.5, bus: 0 }).collect();
+        let mics_n = all(&room).len();
+        let mut players: Vec<(Placement, usize)> = Vec::new();
+        for (k, n) in [16usize, 14, 12, 10, 8].into_iter().enumerate() {
+            let a = (-60.0 + 30.0 * k as f64).to_radians();
+            players.push((place_section(&room, (cx + 7.0 * a.sin(), cy - 1.0 - 7.0 * a.cos()), n, sr), n));
+        }
+        for k in 0..30 {
+            players.push((place(&room, (cx - 7.0 + (k % 10) as f64 * 1.5, cy - 10.0 - (k / 10) as f64 * 1.5), sr), 1));
+        }
+        let block = 256;
+        let (l, r) = (vec![0.1f32; block], vec![0.1f32; block]);
+        let src = vec![0.02f32; block];
+        let srcs: Vec<&[f32]> = (0..corinzia_ensemble::SOURCES).map(|_| &src[..]).collect();
+        let mut mics: Vec<Vec<f32>> = (0..mics_n).map(|_| vec![0.0; block]).collect();
+        let mut rin = vec![0.0f32; block];
+        let mut voices: Vec<Voice> = players.iter().map(|_| Voice::default()).collect();
+        let mut rv = Reverb::default();
+        rv.set(space(&room, sr), sr);
+        let mut early = Early::new(block);
+        let mut low = Early::accumulators(block);
+        let mix = reverb_mix(&all(&room));
+        let taps: usize = players.iter().map(|(p, _)| p.taps.len() + p.spread.iter().map(|s| s.len()).sum::<usize>()).sum();
+        let mut run = |spread: bool| {
+            let t = std::time::Instant::now();
+            for _ in 0..(sr as usize / block) {
+                for m in mics.iter_mut() {
+                    m.fill(0.0);
+                }
+                rin.fill(0.0);
+                early.begin(block);
+                early.silence(&mut low);
+                for ((p, _), v) in players.iter().zip(voices.iter_mut()) {
+                    v.process(p, 1.0, &l, &r, if spread { &srcs } else { &[] }, &mut mics, &mut low, &early, &mut rin);
+                }
+                early.finish(&low, &mut mics, mics_n, block);
+                rv.process(&rin, &mix, &mut mics);
+            }
+            t.elapsed().as_secs_f64() * 1000.0
+        };
+        let point = run(false);
+        let spread = run(true);
+        println!("{} players, {mics_n} mics, {taps} paths: {point:.1} ms a second as points, {spread:.1} ms with the sections spread ({:.1}% of a core)", players.iter().map(|p| p.1).sum::<usize>(), spread / 10.0);
+    }
     /// `cargo test --release -p corinzia-audio bench -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -613,7 +1046,11 @@ mod bench {
             let mut v = Voice::default();
             let t = std::time::Instant::now();
             for _ in 0..10 {
-                v.process(&p, 1.0, &l, &r, &mut mics, &mut rin);
+                let mut early = Early::new(n);
+            let mut low = Early::accumulators(n);
+            early.begin(n);
+            v.process(&p, 1.0, &l, &r, &[], &mut mics, &mut low, &early, &mut rin);
+            early.finish(&low, &mut mics, 3 + extra, n);
             }
             let us = t.elapsed().as_secs_f64() * 1e6 / 10.0;
             println!("{} mics, {} taps: {us:.0} µs per player per second of audio ({:.3}% of a core)", 3 + extra, p.taps.len(), us / 1e4);

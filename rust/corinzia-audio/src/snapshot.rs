@@ -683,7 +683,9 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
         let seats = r.seats_in(project);
         for node in nodes.iter_mut() {
             if let Some((_, at)) = seats.iter().find(|(t, _)| *t == node.track) {
-                node.room = Some(crate::room::place(r, *at, sample_rate));
+                // A built-in section: heard from its desks.
+                let players = if node.plugin.is_some() { node.players.unwrap_or(1) as usize } else { 1 };
+                node.room = Some(crate::room::place_section(r, *at, players, sample_rate));
             }
         }
     }

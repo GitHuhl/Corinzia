@@ -54,6 +54,13 @@ pub const PLAYERS_CC: u8 = 86;
 /// before it by a player that knows the score; 0: the sound's own.
 pub const SLIDE_CC: u8 = 88;
 
+/// How many sources a section is heard from in the room: its second
+/// output port ("Sources"), one mono channel each, carries what each desk
+/// plays (see [`voice::source_of`]). Only a section's players spread:
+/// everything else is heard from the main output alone, which carries
+/// everything (the sources' sound included).
+pub const SOURCES: usize = 8;
+
 /// A slide's time (seconds) as [`SLIDE_CC`]'s value: 1 ms to about 245 ms
 /// by sixteenths of an octave (1 and up; 0 is "the sound's own").
 pub fn slide_value(seconds: f64) -> u8 {
@@ -159,6 +166,8 @@ struct Synth {
     clock: u64,
     trims: &'static [f32; patches::COUNT],
     scratch: Vec<f32>,
+    /// Each source's stretch of a block, for one voice.
+    desks: Vec<f32>,
 }
 
 impl Synth {
@@ -173,6 +182,7 @@ impl Synth {
         self.pianos = piano::PianoPool::new(self.sample_rate);
         self.pianos.prepare(piano::PIANOS);
         self.scratch = vec![0.0; 1024];
+        self.desks = vec![0.0; SOURCES * 1024];
     }
 
     fn note_on(&mut self, note_id: i32, port: i16, channel: i16, key: i16, velocity: f64) {
@@ -414,10 +424,16 @@ impl Synth {
     }
 
     /// Renders frames into the output buffers (mono, both sides).
-    fn render(&mut self, left: &mut [f32], right: &mut [f32], out: *const clap_output_events, time: u32) {
+    /// The next `left.len()` samples; `sources` (empty: not wanted) gets
+    /// each source's share of the sections' players.
+    fn render(&mut self, left: &mut [f32], right: &mut [f32], sources: &mut [&mut [f32]], out: *const clap_output_events, time: u32) {
         let n = left.len();
         if self.scratch.len() < n {
             self.scratch.resize(n, 0.0);
+        }
+        let spread = sources.len() == SOURCES;
+        if spread && self.desks.len() < SOURCES * n {
+            self.desks.resize(SOURCES * n, 0.0);
         }
         let trims = self.trims;
         self.render_basses(left, trims);
@@ -444,12 +460,24 @@ impl Synth {
                         v.active = sounding || !v.releasing;
                         v.active
                     }
+                    None if spread => {
+                        let desks = &mut self.desks[..SOURCES * n];
+                        desks.fill(0.0);
+                        v.render_spread(buf, desks, c.bend, trims, &mut self.pool)
+                    }
                     None => v.render_with(buf, c.bend, trims, &mut self.pool),
                 },
             };
             let g = self.gain * c.expression * c.volume;
             for (l, x) in left.iter_mut().zip(buf.iter()) {
                 *l += x * g;
+            }
+            if spread && v.players() > 1 {
+                for (k, src) in sources.iter_mut().enumerate() {
+                    for (o, x) in src.iter_mut().zip(&self.desks[k * n..(k + 1) * n]) {
+                        *o += x * g;
+                    }
+                }
             }
             if !alive && !out.is_null() {
                 // Tell the host the voice is gone.
@@ -507,6 +535,7 @@ unsafe extern "C" fn activate(p: *const clap_plugin, sr: f64, _min: u32, max: u3
     s.new_voices();
     // The largest block, so the audio thread never allocates.
     s.scratch = vec![0.0; (max as usize).max(1024)];
+    s.desks = vec![0.0; SOURCES * (max as usize).max(1024)];
     true
 }
 unsafe extern "C" fn deactivate(_p: *const clap_plugin) {}
@@ -544,6 +573,16 @@ unsafe extern "C" fn process(p: *const clap_plugin, process: *const clap_process
     let right = std::slice::from_raw_parts_mut(*chans.add(1), frames);
     left.fill(0.0);
     right.fill(0.0);
+    // The sources, when the host asks for them (its second port).
+    let srcs = if pr.audio_outputs_count >= 2 && (*pr.audio_outputs.add(1)).channel_count as usize == SOURCES { (*pr.audio_outputs.add(1)).data32 } else { std::ptr::null_mut() };
+    // SAFETY: the host's buffers, `frames` long, none the same as another.
+    let sources = |from: usize, to: usize| -> [&mut [f32]; SOURCES] { std::array::from_fn(|k| if srcs.is_null() { &mut [][..] } else { std::slice::from_raw_parts_mut((*srcs.add(k)).add(from), to - from) }) };
+    if !srcs.is_null() {
+        for src in sources(0, frames) {
+            src.fill(0.0);
+        }
+    }
+    let want = if srcs.is_null() { 0 } else { SOURCES };
     let events = pr.in_events;
     let count = if events.is_null() { 0 } else { (*events).size.map(|f| f(events)).unwrap_or(0) };
     // Sample-accurate: render up to each event, apply it, continue.
@@ -555,13 +594,13 @@ unsafe extern "C" fn process(p: *const clap_plugin, process: *const clap_process
         }
         let t = ((*h).time as usize).min(frames);
         if t > at {
-            s.render(&mut left[at..t], &mut right[at..t], pr.out_events, t as u32);
+            s.render(&mut left[at..t], &mut right[at..t], &mut sources(at, t)[..want], pr.out_events, t as u32);
             at = t;
         }
         s.event(h);
     }
     if at < frames {
-        s.render(&mut left[at..], &mut right[at..], pr.out_events, frames as u32 - 1);
+        s.render(&mut left[at..], &mut right[at..], &mut sources(at, frames)[..want], pr.out_events, frames as u32 - 1);
     }
     if s.voices.iter().any(|v| v.active) {
         CLAP_PROCESS_CONTINUE
@@ -575,14 +614,24 @@ unsafe extern "C" fn audio_ports_count(_p: *const clap_plugin, is_input: bool) -
     if is_input {
         0
     } else {
-        1
+        2
     }
 }
 unsafe extern "C" fn audio_ports_get(_p: *const clap_plugin, index: u32, is_input: bool, info: *mut clap_audio_port_info) -> bool {
-    if is_input || index != 0 {
+    if is_input || index > 1 {
         return false;
     }
     let i = &mut *info;
+    if index == 1 {
+        // A section's players by where they sit (see `SOURCES`).
+        i.id = 1;
+        write_name(&mut i.name, "Sources");
+        i.flags = 0;
+        i.channel_count = SOURCES as u32;
+        i.port_type = std::ptr::null();
+        i.in_place_pair = CLAP_INVALID_ID;
+        return true;
+    }
     i.id = 0;
     write_name(&mut i.name, "Output");
     i.flags = CLAP_AUDIO_PORT_IS_MAIN;
@@ -758,6 +807,7 @@ unsafe extern "C" fn factory_create(_f: *const clap_plugin_factory, host: *const
             patches::trims()
         },
         scratch: Vec::new(),
+        desks: Vec::new(),
     }));
     (*synth).new_voices();
     (*synth).plugin.plugin_data = synth as *mut c_void;
@@ -822,7 +872,7 @@ mod tests {
         let n = (s.sample_rate as f32 * seconds) as usize;
         let (mut l, mut r) = (vec![0.0f32; n], vec![0.0f32; n]);
         for (lc, rc) in l.chunks_mut(64).zip(r.chunks_mut(64)) {
-            s.render(lc, rc, ptr::null(), 0);
+            s.render(lc, rc, &mut [], ptr::null(), 0);
         }
         l
     }
@@ -866,6 +916,34 @@ mod tests {
         let tail = render(s, 2.0);
         assert!(db(&tail[tail.len() - 4800..]) < db(&x) - 40.0, "damped when the pedal lifts");
         assert!(s.voices.iter().all(|v| !v.active), "the note has ended");
+    }
+
+    /// A section's players come out of the sources by desk, adding up to
+    /// the whole; a soloist leaves them silent (heard from one point).
+    #[test]
+    fn a_section_is_heard_from_its_desks() {
+        for (players, used) in [(12u8, 6usize), (1, 0)] {
+            let s = synth();
+            violins(s, players > 1, players);
+            s.note_on(1, 0, 0, 67, 0.6);
+            let n = 9600;
+            let (mut l, mut r) = (vec![0.0f32; n], vec![0.0f32; n]);
+            let mut src = vec![vec![0.0f32; n]; SOURCES];
+            for c in 0..n / 64 {
+                let (a, b) = (c * 64, c * 64 + 64);
+                let mut parts: Vec<&mut [f32]> = src.iter_mut().map(|v| &mut v[a..b]).collect();
+                s.render(&mut l[a..b], &mut r[a..b], &mut parts, ptr::null(), 0);
+            }
+            let heard = src.iter().filter(|v| db(v) > -80.0).count();
+            assert_eq!(heard, used, "{players} players");
+            if used > 0 {
+                let sum: Vec<f32> = (0..n).map(|f| src.iter().map(|v| v[f]).sum()).collect();
+                let err: Vec<f32> = (0..n).map(|f| sum[f] - l[f]).collect();
+                assert!(db(&err) < db(&l) - 80.0, "the desks add up to the whole");
+                // Each desk its own: its players' own tuning and timing.
+                assert!(db(&(0..n).map(|f| src[0][f] - src[1][f]).collect::<Vec<_>>()) > db(&src[0]) - 10.0);
+            }
+        }
     }
 
     #[test]
@@ -972,7 +1050,7 @@ mod techniques {
         let n = (s.sample_rate as f32 * seconds) as usize;
         let (mut l, mut r) = (vec![0.0f32; n], vec![0.0f32; n]);
         for (lc, rc) in l.chunks_mut(64).zip(r.chunks_mut(64)) {
-            s.render(lc, rc, ptr::null(), 0);
+            s.render(lc, rc, &mut [], ptr::null(), 0);
         }
         l
     }
@@ -1117,7 +1195,7 @@ mod demo {
                     let n = (48000.0 * secs) as usize;
                     let (mut l, mut r) = (vec![0.0f32; n], vec![0.0f32; n]);
                     for (lc, rc) in l.chunks_mut(64).zip(r.chunks_mut(64)) {
-                        s.render(lc, rc, ptr::null(), 0);
+                        s.render(lc, rc, &mut [], ptr::null(), 0);
                     }
                     s.note_off(id, 0, k);
                     out.extend(l);
@@ -1134,7 +1212,7 @@ mod demo {
             let n = 48000;
             let (mut l, mut r) = (vec![0.0f32; n], vec![0.0f32; n]);
             for (lc, rc) in l.chunks_mut(64).zip(r.chunks_mut(64)) {
-                s.render(lc, rc, ptr::null(), 0);
+                s.render(lc, rc, &mut [], ptr::null(), 0);
             }
             all.extend(l);
         }

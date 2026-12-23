@@ -17,7 +17,10 @@ are recorded two ways at once:
   2.9 ms a metre), quieter with distance, its highs softened by the air;
   then the room's reverberation, which decays over the room's
   reverberation time. A spaced tree places the players mostly by when
-  each microphone hears them.
+  each microphone hears them. A string section is not one point: its
+  players sit at desks in rows facing the podium, and each desk's sound
+  reaches the microphones from where it sits (its reflections and the
+  reverberation from the section as a whole).
 * **Direct microphones:** each instrument's own channel is its close
   microphone, with its fader and pan as before. They start 10 dB under
   the tree, as spot microphones are usually set (a project opened for

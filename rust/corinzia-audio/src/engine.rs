@@ -237,6 +237,18 @@ struct NodeState {
     voice: Option<Box<crate::room::Voice>>,
     /// Rendered this block (its plugin is processing).
     ran: bool,
+    /// A section's sources (the built-in instrument's second port: one
+    /// stretch of the block each), and whether they were rendered.
+    src: Vec<f32>,
+    src_ptrs: [*mut f32; corinzia_ensemble::SOURCES],
+    spread: bool,
+}
+
+/// Whether a node's room placement hears it from its sources: a section
+/// spread over its desks, with no effects of its own (effects work on its
+/// whole sound, not on its sources).
+fn spreads(node: &crate::snapshot::Node) -> bool {
+    node.inserts.is_empty() && node.room.as_ref().is_some_and(|p| !p.spread.is_empty())
 }
 
 /// What a render thread needs to run effects: a scratch pair for their
@@ -244,6 +256,25 @@ struct NodeState {
 struct Scratch {
     tmp: [Vec<f32>; 2],
     fx_events: Box<InputEvents>,
+    /// What this thread's players give each room (the main one and the
+    /// drum room), added to the rooms' own after the block's jobs.
+    rooms: [RoomShare; 2],
+}
+
+/// A thread's share of a room's block: each microphone's direct sound, its
+/// reflections (at their lower rate), what feeds the reverberation, and
+/// whether any player of the thread was in it.
+struct RoomShare {
+    mics: Vec<Vec<f32>>,
+    low: Vec<Vec<f32>>,
+    input: Vec<f32>,
+    used: bool,
+}
+
+impl RoomShare {
+    fn new(max_frames: usize) -> RoomShare {
+        RoomShare { mics: (0..crate::room::MAX_MICS).map(|_| vec![0.0; max_frames]).collect(), low: crate::room::Early::accumulators(max_frames), input: vec![0.0; max_frames], used: false }
+    }
 }
 
 fn input_events() -> Box<InputEvents> {
@@ -270,6 +301,10 @@ struct NodeJobs {
     /// (clips sound only then).
     at: i64,
     playing: bool,
+    /// The rooms (main, drum) players are heard in this block, and their
+    /// reflections' clocks.
+    heard: [bool; 2],
+    early: [*const crate::room::Early; 2],
 }
 
 /// Renders one instrument and its inserts into the node's own buffers.
@@ -301,20 +336,56 @@ unsafe fn render_node(ctx: *const (), i: usize, worker: usize) {
         return;
     }
     ns.ptrs = [ns.left.as_mut_ptr(), ns.right.as_mut_ptr()];
-    let mut out = clap_audio_buffer { data32: ns.ptrs.as_mut_ptr(), data64: std::ptr::null_mut(), channel_count: 2, latency: 0, constant_mask: 0 };
+    ns.spread = spreads(node) && ns.src.len() >= corinzia_ensemble::SOURCES * frames;
+    let base = ns.src.as_mut_ptr();
+    ns.src_ptrs = std::array::from_fn(|k| base.add(k * frames));
+    let mut out = [
+        clap_audio_buffer { data32: ns.ptrs.as_mut_ptr(), data64: std::ptr::null_mut(), channel_count: 2, latency: 0, constant_mask: 0 },
+        clap_audio_buffer { data32: ns.src_ptrs.as_mut_ptr(), data64: std::ptr::null_mut(), channel_count: corinzia_ensemble::SOURCES as u32, latency: 0, constant_mask: 0 },
+    ];
     let p = clap_process {
         steady_time: j.steady,
         frames_count: frames as u32,
         transport: j.transport,
         audio_inputs: std::ptr::null(),
-        audio_outputs: &mut out,
+        audio_outputs: out.as_mut_ptr(),
         audio_inputs_count: 0,
-        audio_outputs_count: 1,
+        audio_outputs_count: if ns.spread { 2 } else { 1 },
         in_events: &ns.events.list,
         out_events: j.out_events,
     };
     plugin.rt_process(&p);
     run_inserts(node, ns, j, worker);
+    place_in_room(node, ns, j, worker);
+}
+
+/// In the room: the player is always heard at every microphone of the
+/// room, as loud as it plays. Its fader, mute and solo are its own direct
+/// microphone's only: as in a session, muting a spot never takes a player
+/// out of the tree. (Its delay line is made the first time it is placed.)
+/// A drum kit in the drum room is heard there instead. Into the thread's
+/// share of the room (so players are placed side by side).
+unsafe fn place_in_room(node: &crate::snapshot::Node, ns: &mut NodeState, j: &NodeJobs, worker: usize) {
+    let k = node.drum as usize;
+    let Some(p) = &node.room else { return };
+    if !j.heard[k] {
+        return;
+    }
+    let frames = j.frames;
+    let early = &*j.early[k];
+    let share = &mut (*j.scratch.add(worker)).rooms[k];
+    if !share.used {
+        share.used = true;
+        for m in share.mics.iter_mut() {
+            m[..frames].fill(0.0);
+        }
+        early.silence(&mut share.low);
+        share.input[..frames].fill(0.0);
+    }
+    let voice = ns.voice.get_or_insert_with(Default::default);
+    let src: [&[f32]; corinzia_ensemble::SOURCES] = std::array::from_fn(|s| &ns.src[s * frames..(s + 1) * frames]);
+    let src: &[&[f32]] = if ns.spread { &src } else { &[] };
+    voice.process(p, 1.0, &ns.left[..frames], &ns.right[..frames], src, &mut share.mics, &mut share.low, early, &mut share.input[..frames]);
 }
 
 /// The track's effects, in order, on its buffers.
@@ -485,6 +556,9 @@ unsafe impl Send for Engine {}
 /// reverberation, and the reverberation.
 struct RoomSim {
     mics: Vec<Vec<f32>>,
+    early: crate::room::Early,
+    /// Each microphone's reflections, at their lower rate.
+    low: Vec<Vec<f32>>,
     mix: Vec<[f32; 8]>,
     input: Vec<f32>,
     reverb: Box<crate::room::Reverb>,
@@ -492,7 +566,7 @@ struct RoomSim {
 
 impl RoomSim {
     fn new(max_frames: usize) -> RoomSim {
-        RoomSim { mics: (0..crate::room::MAX_MICS).map(|_| vec![0.0; max_frames]).collect(), mix: Vec::with_capacity(crate::room::MAX_MICS), input: vec![0.0; max_frames], reverb: Box::default() }
+        RoomSim { mics: (0..crate::room::MAX_MICS).map(|_| vec![0.0; max_frames]).collect(), early: crate::room::Early::new(max_frames), low: crate::room::Early::accumulators(max_frames), mix: Vec::with_capacity(crate::room::MAX_MICS), input: vec![0.0; max_frames], reverb: Box::default() }
     }
 
     fn silence(&mut self, frames: usize) {
@@ -500,6 +574,8 @@ impl RoomSim {
             m[..frames].fill(0.0);
         }
         self.input[..frames].fill(0.0);
+        self.early.begin(frames);
+        self.early.silence(&mut self.low);
     }
 
     /// Its reverberation, then each microphone into its bus (both sides:
@@ -510,6 +586,7 @@ impl RoomSim {
         self.mix.clear();
         self.mix.extend(mics.iter().map(|m| m.1));
         let n = mics.len().min(self.mics.len());
+        self.early.finish(&self.low, &mut self.mics, n, frames);
         self.reverb.process(&self.input[..frames], &self.mix[..n], &mut self.mics[..n]);
         for (k, &(bus, _)) in mics.iter().enumerate().take(n) {
             if let Some(bs) = buses.get_mut(bus as usize) {
@@ -517,6 +594,13 @@ impl RoomSim {
                 mix_into(&mut bs.right[..frames], &self.mics[k][..frames], from, to);
             }
         }
+    }
+}
+
+/// `x` added to `out`.
+fn add(out: &mut [f32], x: &[f32]) {
+    for (o, v) in out.iter_mut().zip(x) {
+        *o += v;
     }
 }
 
@@ -544,11 +628,11 @@ pub fn with_workers(sample_rate: f64, max_frames: u32, workers: Workers) -> (Eng
     let shared = Arc::new(Shared::default());
     let nodes = (0..MAX_NODES)
         .map(|_| {
-            NodeState { events: input_events(), left: vec![0.0; max_frames as usize], right: vec![0.0; max_frames as usize], ptrs: [std::ptr::null_mut(); 2], gain: 1.0, pan: 0.0, audible: true, direct: true, host: None, channel: 0, midi: false, applied: None, main_applied: None, sends: [0.0; MAX_SENDS], send_applied: [None; MAX_SENDS], voice: None, ran: false }
+            NodeState { events: input_events(), left: vec![0.0; max_frames as usize], right: vec![0.0; max_frames as usize], ptrs: [std::ptr::null_mut(); 2], gain: 1.0, pan: 0.0, audible: true, direct: true, host: None, channel: 0, midi: false, applied: None, main_applied: None, sends: [0.0; MAX_SENDS], send_applied: [None; MAX_SENDS], voice: None, ran: false, src: vec![0.0; corinzia_ensemble::SOURCES * max_frames as usize], src_ptrs: [std::ptr::null_mut(); corinzia_ensemble::SOURCES], spread: false }
         })
         .collect();
     let buses = (0..MAX_BUSES).map(|_| BusState { left: vec![0.0; max_frames as usize], right: vec![0.0; max_frames as usize], gain: 1.0, pan: 0.0, audible: true, applied: None }).collect();
-    let scratch = (0..workers.threads()).map(|_| Scratch { tmp: [vec![0.0; max_frames as usize], vec![0.0; max_frames as usize]], fx_events: input_events() }).collect();
+    let scratch = (0..workers.threads()).map(|_| Scratch { tmp: [vec![0.0; max_frames as usize], vec![0.0; max_frames as usize]], fx_events: input_events(), rooms: [RoomShare::new(max_frames as usize), RoomShare::new(max_frames as usize)] }).collect();
     let engine = Engine {
         commands: crx,
         retired: rtx,
@@ -1168,6 +1252,7 @@ impl Engine {
     fn clear_room(&mut self) {
         for r in self.rooms.iter_mut() {
             r.reverb.clear();
+            r.early.clear();
         }
         for n in self.nodes.iter_mut() {
             if let Some(v) = n.voice.as_mut() {
@@ -1200,26 +1285,31 @@ impl Engine {
             steady: self.steady,
             at,
             playing: self.playing,
+            heard: [snap.room.is_some(), snap.drum_room.is_some()],
+            early: [&self.rooms[0].early, &self.rooms[1].early],
         };
         unsafe { self.workers.run(count, render_node, &jobs as *const NodeJobs as *const ()) };
+        // The threads' shares of the rooms into the rooms.
+        for sc in self.scratch.iter_mut() {
+            for (share, room) in sc.rooms.iter_mut().zip(self.rooms.iter_mut()) {
+                if !std::mem::take(&mut share.used) {
+                    continue;
+                }
+                for (m, s) in room.mics.iter_mut().zip(&share.mics) {
+                    add(&mut m[..frames], &s[..frames]);
+                }
+                let low_n = room.early.count;
+                for (m, s) in room.low.iter_mut().zip(&share.low) {
+                    add(&mut m[..low_n], &s[..low_n]);
+                }
+                add(&mut room.input[..frames], &share.input[..frames]);
+            }
+        }
         // Then the mix, in order.
         for (i, node) in snap.nodes.iter().enumerate().take(count) {
             let ns = &mut self.nodes[i];
             if !ns.ran {
                 continue;
-            }
-            // In the room: the player is always heard at every microphone of
-            // the room, as loud as it plays. Its fader, mute and solo are its
-            // own direct microphone's only: as in a session, muting a spot
-            // never takes a player out of the tree. (Its delay line is made
-            // the first time it is placed.)
-            // (A drum kit in the drum room: heard there instead.)
-            let heard = if node.drum { snap.drum_room.is_some() } else { snap.room.is_some() };
-            if let (Some(p), true) = (&node.room, heard) {
-                let g = 1.0;
-                let voice = ns.voice.get_or_insert_with(Default::default);
-                let r = &mut self.rooms[node.drum as usize];
-                voice.process(p, g, &ns.left[..frames], &ns.right[..frames], &mut r.mics, &mut r.input[..frames]);
             }
             // Equal-power pan; silent when muted (or another track soloed).
             let (gl, gr) = pan_gains(ns.gain, ns.pan, ns.audible);
