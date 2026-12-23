@@ -741,16 +741,18 @@ pub enum LyricLanguage {
     English,
     Turkish,
     Finnish,
+    Spanish,
 }
 
 impl LyricLanguage {
-    pub const ALL: [LyricLanguage; 3] = [LyricLanguage::English, LyricLanguage::Turkish, LyricLanguage::Finnish];
-    /// Its code in project files: "en", "tr", "fi".
+    pub const ALL: [LyricLanguage; 4] = [LyricLanguage::English, LyricLanguage::Turkish, LyricLanguage::Finnish, LyricLanguage::Spanish];
+    /// Its code in project files: "en", "tr", "fi", "es".
     pub fn code(self) -> &'static str {
         match self {
             LyricLanguage::English => "en",
             LyricLanguage::Turkish => "tr",
             LyricLanguage::Finnish => "fi",
+            LyricLanguage::Spanish => "es",
         }
     }
     pub fn name(self) -> &'static str {
@@ -758,6 +760,7 @@ impl LyricLanguage {
             LyricLanguage::English => "English",
             LyricLanguage::Turkish => "Turkish",
             LyricLanguage::Finnish => "Finnish",
+            LyricLanguage::Spanish => "Spanish",
         }
     }
     /// From its code or its name, in English or in itself ("fi", "Finnish",
@@ -767,6 +770,7 @@ impl LyricLanguage {
             "en" | "english" => LyricLanguage::English,
             "tr" | "turkish" | "türkçe" | "turkce" => LyricLanguage::Turkish,
             "fi" | "finnish" | "suomi" => LyricLanguage::Finnish,
+            "es" | "spanish" | "español" | "espanol" => LyricLanguage::Spanish,
             _ => return None,
         })
     }

@@ -55,7 +55,7 @@ The API surface we depend on (pinned commit; `crates/chimera-cli/src/render.rs`
 - `chimera::init()`: parse the embedded tables up front (never on the audio thread).
 - `voice::human_voice::HumanVoice::new(rate, body, …)`, `set_source(&SourcePatch { f0, voiced, pressure, tension, .. })`, `schedule(&gestures)`, `render(&mut [f32])` (blocks of 128).
 - `phonetics::sing::{plan_song, SungNote { midi, beats, syl }, SongOptions { body, bpm, t0, vibrato, .. }}`: a phrase of notes, each with its syllable, planned into gestures. With `bpm: 60.0`, `beats` are seconds, so our performed timeline (tempo, rubato, fermatas) maps straight on.
-- `phonetics::syllables::{Syllable, lyrics_in, Lang}` and the language front ends (`english.rs` with the CMU dictionary, `turkish.rs`, `finnish.rs`, `korean.rs`, `japanese.rs`, `russian.rs`, `mandarin.rs`): lyrics to syllables (IPA onset, nucleus, coda). `Lang` (English, Turkish, Finnish) is how Latin script is read: each instrument's **Lyrics language** in Corinzia. `Syllable.melisma = Some(true)` carries the vowel on to further notes; the coda waits for the last.
+- `phonetics::syllables::{Syllable, lyrics_in, Lang}` and the language front ends (`english.rs` with the CMU dictionary, `turkish.rs`, `finnish.rs`, `spanish.rs`, `korean.rs`, `japanese.rs`, `russian.rs`, `mandarin.rs`): lyrics to syllables (IPA onset, nucleus, coda). `Lang` (English, Turkish, Finnish, Spanish) is how Latin script is read: each instrument's **Lyrics language** in Corinzia. `Syllable.melisma = Some(true)` carries the vowel on to further notes; the coda waits for the last.
 - Bodies: `male`, `female`, `child` (`BodyMix`).
 
 Anything else we start calling goes in this list.
@@ -111,7 +111,7 @@ can use them at once without waiting on upstream review:
 
 | Fork branch | What | Fork PR | Upstream PR | Upstream status |
 |---|---|---|---|---|
-| 2026-12-23 | `ea1e935` → `b2e681c` (#226; 85 commits) | Fork synced with upstream. Spanish front end (rule-based, with a dialect setting; trills and taps): not yet offered as a staff's lyrics language. Mandarin speech and many Mandarin consonant/vowel fixes; English curly-apostrophe and quote handling in lyrics. Fixes that reach us: a plan over 4000 gestures is scheduled whole (its tail was dropped before, so long phrases could go silent partway), and long words are no longer planned in quadratic time. `SongOptions.lang` dropped upstream (we never set it). Plugin fixes: not used by us. No API we use changed; Corinzia builds unchanged. |
+| 2026-12-23 | `ea1e935` → `b2e681c` (#226; 85 commits) | Fork synced with upstream. Spanish front end (rule-based, with a dialect setting; trills and taps): offered as a staff's lyrics language (default dialect). Mandarin speech and many Mandarin consonant/vowel fixes; English curly-apostrophe and quote handling in lyrics. Fixes that reach us: a plan over 4000 gestures is scheduled whole (its tail was dropped before, so long phrases could go silent partway), and long words are no longer planned in quadratic time. `SongOptions.lang` dropped upstream (we never set it). Plugin fixes: not used by us. No API we use changed; Corinzia builds unchanged. |
 | | (none yet) | | | |
 
 ## Keeping the fork current
