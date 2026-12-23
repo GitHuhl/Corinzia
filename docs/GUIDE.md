@@ -12,18 +12,23 @@ are recorded two ways at once:
 * **The tree:** three omni microphones over the podium, left, centre and
   right, on channels of their own in the mixer: **Tree L**, **Tree C**
   and **Tree R**. Each player reaches each microphone along its direct
-  path and, mirrored in the four walls and the floor, as first
-  reflections, after its true travel time (sound at 20 °C, 343.4 m/s:
+  path and, mirrored in the walls, floor and ceiling (off one surface
+  and off two), as early reflections, after its true travel time (sound at 20 °C, 343.4 m/s:
   2.9 ms a metre), quieter with distance, its highs softened by the air;
   then the room's reverberation, which decays over the room's
   reverberation time. A spaced tree places the players mostly by when
-  each microphone hears them.
+  each microphone hears them. A string section is not one point: its
+  players sit at desks in rows facing the podium, and each desk's sound
+  reaches the microphones from where it sits (its reflections and the
+  reverberation from the section as a whole). A section's own effects
+  shape its direct microphone only; the room hears it as it plays.
 * **Direct microphones:** each instrument's own channel is its close
   microphone, with its fader and pan as before. They start 10 dB under
   the tree, as spot microphones are usually set (a project opened for
   the first time with its room has all its instruments brought down by
-  10 dB, their balance kept). Mute or solo a track and the instrument
-  itself goes quiet (in the room too).
+  10 dB, their balance kept). Muting or soloing a track works on its
+  direct microphone only: as in a real session, the instrument is always
+  heard in the tree and every other room microphone.
 
 * **More microphones:** under **More microphones** in the Room tab, add
   sets beyond the tree, each microphone on a channel of its own: the

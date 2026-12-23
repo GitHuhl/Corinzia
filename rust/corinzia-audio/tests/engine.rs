@@ -1150,6 +1150,22 @@ fn a_room_is_heard_through_its_microphones() {
         let (a, b) = render_stereo(&q, 2 * beat);
         assert!(rms(&a).max(rms(&b)) > 0.001, "microphone {solo}");
     }
+    // Its own channel muted, or another track soloed: still in the room,
+    // just as loud (the tree always carries every player).
+    let (full, _) = render_stereo(&p, 2 * beat);
+    for how in 0..2 {
+        let mut q = p.clone();
+        if how == 0 {
+            q.tracks[0].mute = true;
+        } else {
+            let mut other = q.tracks[0].clone();
+            other.id = 777;
+            other.solo = true;
+            q.tracks.push(other);
+        }
+        let (a, _) = render_stereo(&q, 2 * beat);
+        assert!(rms(&a) > 0.9 * rms(&full), "way {how}: {} against {}", rms(&a), rms(&full));
+    }
     p.room = Some(room.clone());
     let (l, _) = render_stereo(&p, 4 * beat);
     // Nothing before the sound could reach the nearest microphone.
@@ -1180,6 +1196,34 @@ fn a_room_is_heard_through_its_microphones() {
     dry.room = None;
     let (d, _) = render_stereo(&dry, 4 * beat);
     assert!((rms(&l[..beat]) - rms(&d[..beat])).abs() < 1e-4 * rms(&d[..beat]).max(1e-3));
+}
+
+/// A string section in the room is heard from its desks, before its
+/// effects: they shape its direct microphone, never the tree.
+#[test]
+fn a_sections_effects_are_its_direct_microphones_only() {
+    let mut p = project();
+    p.tracks[0].program = None;
+    p.tracks[0].name = "Violins".into();
+    p.instruments[0].kind = corinzia_model::catalog::kind("violin");
+    p.instruments[0].players = Some(12);
+    p.instruments[0].clef = "treble".into();
+    let mut room = Room::of_kind(1);
+    for (k, (name, pan)) in [("Tree L", -1.0), ("Tree C", 0.0), ("Tree R", 1.0)].into_iter().enumerate() {
+        let id = 900 + k as Id;
+        p.buses.push(Bus { id, name: name.into(), inserts: vec![], gain_db: 0.0, pan, mute: false, solo: false, output: None });
+        room.mics[k] = id;
+    }
+    p.room = Some(room);
+    p.tracks[0].gain_db = -200.0;
+    let s = snapshot::build_from_pool(&p, SR, 1, &[0], &mut PluginPool::new(SR, 256));
+    assert_eq!(s.nodes[0].room.as_ref().unwrap().spread.len(), 6, "twelve players at six desks");
+    let (open, _) = render_stereo(&p, 48_000);
+    assert!(rms(&open) > 1e-4, "heard in the room");
+    effect(&mut p, 500, "org.corinzia.gain", &[-60.0, 0.0]);
+    p.tracks[0].inserts = vec![500];
+    let (through, _) = render_stereo(&p, 48_000);
+    assert!((rms(&through) / rms(&open) - 1.0).abs() < 0.01, "{} against {}", rms(&through), rms(&open));
 }
 
 /// A track whose own output solo silences shows no level on its meter

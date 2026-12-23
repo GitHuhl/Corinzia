@@ -190,6 +190,9 @@ pub trait Players {
     fn controls(&mut self, c: bowed::Controls);
     /// One sample: the players' sum.
     fn tick(&mut self, envelope: &[f32], vibrato: &[f32], gesture: &[f32]) -> f32;
+    /// One sample: each player's own (into `each`, as many as there are
+    /// values), and their sum.
+    fn tick_each(&mut self, envelope: &[f32], vibrato: &[f32], gesture: &[f32], each: &mut [f32]) -> f32;
 }
 
 /// `x`'s values, the rest `pad`.
@@ -227,6 +230,21 @@ impl<const N: usize> Players for bowed::Instrument<N> {
     fn tick(&mut self, envelope: &[f32], vibrato: &[f32], gesture: &[f32]) -> f32 {
         bowed::Instrument::tick(self, lanes::<N>(envelope, 0.0), lanes::<N>(vibrato, 1.0), lanes::<N>(gesture, 1.0)).sum()
     }
+    #[inline(always)]
+    fn tick_each(&mut self, envelope: &[f32], vibrato: &[f32], gesture: &[f32], each: &mut [f32]) -> f32 {
+        let y = bowed::Instrument::tick(self, lanes::<N>(envelope, 0.0), lanes::<N>(vibrato, 1.0), lanes::<N>(gesture, 1.0));
+        for (e, v) in each.iter_mut().zip(y.0) {
+            *e = v;
+        }
+        y.sum()
+    }
+}
+
+/// Where a section's player sits among the sources it is heard from in
+/// the room ([`crate::SOURCES`]): by desk (two players a desk), the
+/// desks past the sources' number sharing theirs again.
+pub fn source_of(player: usize) -> usize {
+    (player / 2) % crate::SOURCES
 }
 
 /// Physically modelled string players ([`crate::bowed`]), shared by the
@@ -998,7 +1016,10 @@ impl Voice {
         self.players() > 0 && self.ph_seats.holds(seat)
     }
 
-    fn render_physical(&mut self, out: &mut [f32], bend: f32, trims: &[f32], pool: &mut PlayerPool) {
+    /// `desks`: when not empty, each player's sound also added, by its
+    /// source ([`source_of`]), to its stretch of `out.len()` samples (as
+    /// loud as in `out`).
+    fn render_physical(&mut self, out: &mut [f32], desks: &mut [f32], bend: f32, trims: &[f32], pool: &mut PlayerPool) {
         let mut p = *self.p();
         p.attack *= self.attack_scale;
         let sr = self.sr;
@@ -1021,7 +1042,9 @@ impl Voice {
             }
             self.ph_slurred = [false; MAX_GROUPS];
         }
-        for o in out.iter_mut() {
+        let len = out.len();
+        let spread = n > 1 && desks.len() >= crate::SOURCES * len;
+        for (f, o) in out.iter_mut().enumerate() {
             if self.ctl == 0 {
                 self.ctl = CONTROL;
                 // An accent or an fp holds its attack level until the note has
@@ -1100,10 +1123,20 @@ impl Voice {
                 }
             }
             let mut x = 0.0;
+            let g = self.ph_gain * self.env;
             for (seat, range) in self.ph_seats.each() {
-                x += pool.seat(seat).tick(&e[range.clone()], &self.ph_vibf[range.clone()], &gesture[range]);
+                if spread {
+                    let mut each = [0.0f32; GROUP];
+                    let from = range.start;
+                    x += pool.seat(seat).tick_each(&e[range.clone()], &self.ph_vibf[range.clone()], &gesture[range.clone()], &mut each[..range.len()]);
+                    for (l, v) in each[..range.len()].iter().enumerate() {
+                        desks[source_of(from + l) * len + f] += v * g;
+                    }
+                } else {
+                    x += pool.seat(seat).tick(&e[range.clone()], &self.ph_vibf[range.clone()], &gesture[range]);
+                }
             }
-            *o += x * self.ph_gain * self.env;
+            *o += x * g;
         }
     }
 
@@ -1355,6 +1388,13 @@ impl Voice {
 
     /// As [`Voice::render`], its bowed strings played by players from the pool.
     pub fn render_with(&mut self, out: &mut [f32], bend: f32, trims: &[f32], pool: &mut PlayerPool) -> bool {
+        self.render_spread(out, &mut [], bend, trims, pool)
+    }
+
+    /// As [`Voice::render_with`], a section's players also each added to
+    /// their source's stretch of `desks` (see `render_physical`); returns
+    /// whether it is still sounding.
+    pub fn render_spread(&mut self, out: &mut [f32], desks: &mut [f32], bend: f32, trims: &[f32], pool: &mut PlayerPool) -> bool {
         if !self.active {
             return false;
         }
@@ -1364,7 +1404,7 @@ impl Voice {
             return true;
         }
         if self.physical && self.ph_seats.each().all(|(seat, _)| pool.has(seat)) {
-            self.render_physical(out, bend, trims, pool);
+            self.render_physical(out, desks, bend, trims, pool);
             if self.releasing && self.env < 1e-4 {
                 self.active = false;
             }
