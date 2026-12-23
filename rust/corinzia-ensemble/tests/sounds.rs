@@ -24,6 +24,10 @@ fn note(patch: usize, key: i16, vel: f32, secs: f32, hold: f32) -> Vec<f32> {
     if corinzia_ensemble::bass::play(patch, SR, key, vel, (hold * SR as f32) as usize, &mut out) {
         return out;
     }
+    // So does the drum kit (StruckKit).
+    if corinzia_ensemble::kit::play(patch, SR, key, vel, (hold * SR as f32) as usize, &mut out) {
+        return out;
+    }
     // So does the piano (unsampled-piano's engine).
     if corinzia_ensemble::piano::play(patch, SR, key, vel, (hold * SR as f32) as usize, &mut out) {
         return out;

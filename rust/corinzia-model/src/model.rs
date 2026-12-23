@@ -1837,11 +1837,12 @@ impl DrumRoom {
             let aim = if (kx - x).abs() + (ky - y).abs() < 1e-6 { 0.0 } else { (kx - x).atan2(-(ky - y)) };
             (Mic { name: name.into(), x, y, height: height.min(self.height - 0.2), aim, pattern, bus: 0 }, pan, db)
         };
-        // (The drummer sits behind the kit, at −y; the pans are the
+        // (The drummer sits behind the kit, at −y, its pieces where
+        // StruckKit has them; the pans are the
         // drummer's view: the hi-hat left, the floor tom right.)
         vec![
             at("Kick", 0.0, 0.45, 0.3, Mic::CARDIOID, 0.0, -14.0),
-            at("Snare", -0.25, 0.25, 0.9, Mic::CARDIOID, -0.1, -14.0),
+            at("Snare", -0.45, -0.3, 0.8, Mic::CARDIOID, -0.1, -14.0),
             at("Hi-hat", -0.5, 0.1, 1.0, Mic::CARDIOID, -0.5, -18.0),
             at("Rack tom", 0.15, 0.3, 1.0, Mic::CARDIOID, 0.2, -18.0),
             at("Floor tom", 0.55, 0.05, 0.7, Mic::CARDIOID, 0.6, -18.0),

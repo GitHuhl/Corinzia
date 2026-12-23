@@ -33,6 +33,7 @@ use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
 
 pub mod bass;
+pub mod kit;
 pub mod piano;
 pub mod dsp;
 pub mod effects;
@@ -163,6 +164,10 @@ struct Synth {
     basses: bass::BassPool,
     /// The pianos (unsampled-piano's engine), one per channel playing one.
     pianos: piano::PianoPool,
+    /// The drum kits (StruckKit), one per channel playing one.
+    kits: kit::KitPool,
+    /// The kits' side (their stereo mix's), for the main output.
+    side: Vec<f32>,
     clock: u64,
     trims: &'static [f32; patches::COUNT],
     scratch: Vec<f32>,
@@ -181,6 +186,8 @@ impl Synth {
         self.basses = bass::BassPool::new(self.sample_rate, bass::BASSES);
         self.pianos = piano::PianoPool::new(self.sample_rate);
         self.pianos.prepare(piano::PIANOS);
+        self.kits = kit::KitPool::new(self.sample_rate, kit::KITS);
+        self.side = vec![0.0; 1024];
         self.scratch = vec![0.0; 1024];
         self.desks = vec![0.0; SOURCES * 1024];
     }
@@ -204,12 +211,6 @@ impl Synth {
                 }
             }
         }
-        // A closed hi-hat stops an open one.
-        if c.patch == patches::KIT && matches!(key, 42 | 44) {
-            for v in self.voices.iter_mut().filter(|v| v.active && v.channel as usize == ch && v.key == 46) {
-                v.active = false;
-            }
-        }
         // A free voice, else the oldest releasing one, else the oldest.
         let i = (0..self.voices.len())
             .find(|&i| !self.voices[i].active)
@@ -231,6 +232,15 @@ impl Synth {
                     inst.note_on(key as i32, bass::velocity(velocity));
                 }
                 None => self.voices[i].active = false,
+            }
+            return;
+        }
+        // The drum kit: the hit on the channel's StruckKit (which chokes
+        // an open hi-hat itself).
+        if patches::PATCHES[c.patch].model == patches::Model::Kit {
+            let ch16 = ch as i16;
+            if let Some(kit) = self.kits.bind(ch16, c.patch, self.clock).and_then(|k| self.kits.of(k, ch16)) {
+                kit.note_on16(key.clamp(0, 127) as u8, kit::velocity(velocity));
             }
             return;
         }
@@ -342,9 +352,18 @@ impl Synth {
                     p.pedal(cc, value);
                 }
             }
+            // The hi-hat's pedal (0 open, 127 closed).
+            4 => {
+                if let Some(k) = self.kits.on(ch as i16) {
+                    k.cc(4, x);
+                }
+            }
             120 | 123 => {
                 if let Some(p) = self.pianos.on(ch as i16) {
                     p.all_notes_off();
+                }
+                if let Some(k) = self.kits.on(ch as i16) {
+                    k.cc(cc as i32, 1.0);
                 }
                 for b in self.basses.basses.iter_mut().filter(|b| b.channel as usize == ch) {
                     if cc == 120 {
@@ -437,6 +456,19 @@ impl Synth {
         }
         let trims = self.trims;
         self.render_basses(left, trims);
+        if self.side.len() < n {
+            self.side.resize(n, 0.0);
+        }
+        let side = &mut self.side[..n];
+        side.fill(0.0);
+        {
+            let (gain, channels) = (self.gain, &self.channels);
+            let srcs: &mut [&mut [f32]] = if spread { sources } else { &mut [] };
+            self.kits.render(left, side, srcs, |ch, patch| {
+                let c = channels[(ch & 15) as usize];
+                gain * c.expression * c.volume * trims[patch]
+            });
+        }
         let (gain, channels) = (self.gain, &self.channels);
         self.pianos.render(left, |ch, patch| {
             let c = channels[(ch & 15) as usize];
@@ -459,6 +491,11 @@ impl Synth {
                         let sounding = self.pianos.of(p, v.channel).is_some_and(|p| p.key_sounding(v.key));
                         v.active = sounding || !v.releasing;
                         v.active
+                    }
+                    // A hit is over at once: its drum rings on in the kit.
+                    None if patches::PATCHES[v.patch].model == patches::Model::Kit => {
+                        v.active = false;
+                        false
                     }
                     None if spread => {
                         let desks = &mut self.desks[..SOURCES * n];
@@ -497,6 +534,11 @@ impl Synth {
             }
         }
         right.copy_from_slice(left);
+        // The kits' stereo mix.
+        for ((l, r), s) in left.iter_mut().zip(right.iter_mut()).zip(&self.side[..n]) {
+            *l += s;
+            *r -= s;
+        }
     }
 
     /// Adds the electric basses (mono, as the other sounds) to `out`.
@@ -536,6 +578,8 @@ unsafe extern "C" fn activate(p: *const clap_plugin, sr: f64, _min: u32, max: u3
     // The largest block, so the audio thread never allocates.
     s.scratch = vec![0.0; (max as usize).max(1024)];
     s.desks = vec![0.0; SOURCES * (max as usize).max(1024)];
+    s.side = vec![0.0; (max as usize).max(1024)];
+    s.kits.reserve((max as usize).max(1024));
     true
 }
 unsafe extern "C" fn deactivate(_p: *const clap_plugin) {}
@@ -550,6 +594,7 @@ unsafe extern "C" fn reset(p: *const clap_plugin) {
     }
     s.basses.reset();
     s.pianos.reset();
+    s.kits.reset();
     for c in s.channels.iter_mut() {
         c.bend = 0.0;
         c.dynamic = None;
@@ -798,6 +843,8 @@ unsafe extern "C" fn factory_create(_f: *const clap_plugin_factory, host: *const
         pool: voice::PlayerPool::empty(),
         basses: bass::BassPool::empty(),
         pianos: piano::PianoPool::empty(),
+        kits: kit::KitPool::empty(),
+        side: Vec::new(),
         clock: 0,
         trims: {
             // Made here, on the main thread, never on the audio thread.

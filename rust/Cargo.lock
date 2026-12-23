@@ -898,6 +898,7 @@ dependencies = [
  "clap-sys",
  "gatorbass-dsp",
  "piano-core",
+ "struckkit-dsp",
 ]
 
 [[package]]
@@ -4038,6 +4039,11 @@ name = "strict-num"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
+
+[[package]]
+name = "struckkit-dsp"
+version = "0.1.0"
+source = "git+https://github.com/GitHuhl/StruckKit?rev=05128439f71de56670a770ed120c61d579d2a331#05128439f71de56670a770ed120c61d579d2a331"
 
 [[package]]
 name = "svg_fmt"

@@ -48,11 +48,12 @@
       # commit; see docs/CHIMERA.md). Its source's hash: update with the pin.
       # GatorBass, the electric bass, likewise (its own repository, pinned in
       # rust/corinzia-ensemble/Cargo.toml), and the piano (unsampled-piano's
-      # piano-core, pinned there too).
+      # piano-core, pinned there too), and the drum kit (StruckKit).
       chimeraHashes = {
         "chimera-0.2.2" = "sha256-6Lb+g2rurFMoBrOZw42rvjfOjCWHSgwHmRgHZwUv1I4=";
         "piano-core-0.2.1" = "sha256-M2JJ9C9huh/Z8VCjfJUocDu4HWvi9Jj7mi4yAn9/1aI=";
         "gatorbass-dsp-0.1.0" = "sha256-XBFAVj3xXCTlumhZOd0S30Q5Vv0cXbnh4SbbcijTMDs=";
+        "struckkit-dsp-0.1.0" = "sha256-IAWOU4C2U4NMhHwm7webo5+2uKpE4cpAlWMST6zYrOI=";
       };
 
       corinzia = pkgs: pkgs.rustPlatform.buildRustPackage {

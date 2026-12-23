@@ -353,21 +353,6 @@ impl Mode {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-struct KitSound {
-    f0: f32,
-    f1: f32,
-    sweep: f32,
-    tone: f32,
-    tone_mul: f32,
-    noise: f32,
-    noise_mul: f32,
-    metal: f32,
-    metal_mul: f32,
-    hp: f32,
-    lp: f32,
-}
-
 pub struct Voice {
     pub active: bool,
     pub releasing: bool,
@@ -467,7 +452,6 @@ pub struct Voice {
     // struck modes
     modes: [Mode; MAX_MODES],
     n_modes: usize,
-    kit: KitSound,
     ctl: usize,
     // physically modelled strings (see `PlayerPool`): this note's players
     // in the pool, which instrument, and each player's differences
@@ -625,7 +609,6 @@ impl Voice {
             loop_bright: 0.5,
             modes: [Mode::default(); MAX_MODES],
             n_modes: 0,
-            kit: KitSound::default(),
             ctl: 0,
             physical: false,
             ph_n: 0,
@@ -769,7 +752,6 @@ impl Voice {
             Model::Piano => self.start_piano(),
             Model::Mallet(i) => self.start_modes(MODES[i], p.ring),
             Model::Timpani => self.start_modes(&[(1.0, 1.0, 1.0), (1.504, 0.8, 0.8), (1.742, 0.6, 0.7), (2.0, 0.5, 0.6), (2.245, 0.3, 0.5)], p.ring),
-            Model::Kit => self.start_kit(),
             _ => {
                 if let Some(s) = crate::patches::spectrum(patch) {
                     self.tune_waveguide(s);
@@ -1239,140 +1221,6 @@ impl Voice {
         self.env = 1.0;
     }
 
-    fn start_kit(&mut self) {
-        let sr = self.sr;
-        let d = |s: f32| dsp::decay(s, sr);
-        let key = self.key;
-        let mut k = KitSound { lp: 12000.0, hp: 40.0, ..Default::default() };
-        match key {
-            35 | 36 => {
-                k.f0 = 150.0;
-                k.f1 = 48.0;
-                k.sweep = d(0.04);
-                k.tone = 1.0;
-                k.tone_mul = d(0.45);
-                k.noise = 0.15;
-                k.noise_mul = d(0.01);
-                k.lp = 3000.0;
-            }
-            37 => {
-                k.f0 = 520.0;
-                k.f1 = 480.0;
-                k.sweep = d(0.01);
-                k.tone = 0.4;
-                k.tone_mul = d(0.05);
-                k.noise = 0.5;
-                k.noise_mul = d(0.04);
-                k.hp = 1200.0;
-            }
-            38 | 40 => {
-                k.f0 = 240.0;
-                k.f1 = 185.0;
-                k.sweep = d(0.02);
-                k.tone = 0.5;
-                k.tone_mul = d(0.12);
-                k.noise = 0.8;
-                k.noise_mul = d(0.22);
-                k.hp = 1000.0;
-            }
-            39 => {
-                k.noise = 1.0;
-                k.noise_mul = d(0.15);
-                k.hp = 900.0;
-                k.lp = 4000.0;
-            }
-            41 | 43 | 45 | 47 | 48 | 50 => {
-                let f = 70.0 * 2f32.powf((key - 41) as f32 / 12.0 * 1.4);
-                k.f0 = f * 1.4;
-                k.f1 = f;
-                k.sweep = d(0.06);
-                k.tone = 0.9;
-                k.tone_mul = d(0.5);
-                k.noise = 0.12;
-                k.noise_mul = d(0.03);
-                k.lp = 2500.0;
-            }
-            42 | 44 => {
-                k.metal = 0.6;
-                k.metal_mul = d(if key == 42 { 0.07 } else { 0.1 });
-                k.noise = 0.5;
-                k.noise_mul = d(0.06);
-                k.hp = 7000.0;
-            }
-            46 => {
-                k.metal = 0.6;
-                k.metal_mul = d(0.6);
-                k.noise = 0.4;
-                k.noise_mul = d(0.5);
-                k.hp = 6500.0;
-            }
-            49 | 52 | 55 | 57 => {
-                k.metal = 0.7;
-                k.metal_mul = d(if key == 55 { 0.8 } else { 2.2 });
-                k.noise = 0.6;
-                k.noise_mul = d(1.6);
-                k.hp = 3500.0;
-            }
-            51 | 53 | 59 => {
-                k.metal = 0.8;
-                k.metal_mul = d(1.8);
-                k.noise = 0.15;
-                k.noise_mul = d(0.6);
-                k.hp = 2500.0;
-                k.f0 = 3200.0;
-                k.f1 = 3200.0;
-                k.sweep = 1.0;
-                k.tone = 0.08;
-                k.tone_mul = d(1.2);
-            }
-            54 => {
-                k.noise = 0.8;
-                k.noise_mul = d(0.25);
-                k.metal = 0.4;
-                k.metal_mul = d(0.25);
-                k.hp = 5500.0;
-            }
-            56 => {
-                k.f0 = 587.0;
-                k.f1 = 587.0;
-                k.sweep = 1.0;
-                k.tone = 0.8;
-                k.tone_mul = d(0.3);
-                k.metal = 0.3;
-                k.metal_mul = d(0.3);
-                k.hp = 400.0;
-            }
-            80 | 81 => {
-                // Triangle: high inharmonic partials, long.
-                k.f0 = 4100.0;
-                k.f1 = 4100.0;
-                k.sweep = 1.0;
-                k.tone = 0.35;
-                k.tone_mul = d(if key == 80 { 0.15 } else { 3.0 });
-                k.metal = 0.25;
-                k.metal_mul = d(if key == 80 { 0.15 } else { 2.0 });
-                k.hp = 3000.0;
-            }
-            _ => {
-                k.noise = 0.6;
-                k.noise_mul = d(0.08);
-                k.f0 = 400.0;
-                k.f1 = 300.0;
-                k.sweep = d(0.03);
-                k.tone = 0.3;
-                k.tone_mul = d(0.1);
-                k.hp = 300.0;
-            }
-        }
-        let v = 0.25 + 0.75 * self.vel;
-        k.tone *= v;
-        k.noise *= v;
-        k.metal *= v;
-        self.hp.set(k.hp, 0.7, sr);
-        self.lp.set(k.lp, 0.7, sr);
-        self.kit = k;
-        self.env = 1.0;
-    }
 
     /// The level the patch's calibration and the dynamic give.
     fn gain(&self, trims: &[f32]) -> f32 {
@@ -1399,8 +1247,8 @@ impl Voice {
             return false;
         }
         // The electric bass sounds through its instrument (`crate::bass`).
-        // So does the piano (`crate::piano`).
-        if matches!(self.model, Model::ElectricBass(_) | Model::Piano) {
+        // So do the piano (`crate::piano`) and the drum kit (`crate::kit`).
+        if matches!(self.model, Model::ElectricBass(_) | Model::Piano | Model::Kit) {
             return true;
         }
         if self.physical && self.ph_seats.each().all(|(seat, _)| pool.has(seat)) {
@@ -1422,7 +1270,6 @@ impl Voice {
         match self.model {
             Model::Pluck(_) => self.render_pluck(out, bend, trims),
             Model::Piano | Model::Mallet(_) | Model::Timpani => self.render_modes(out, trims),
-            Model::Kit => self.render_kit(out, trims),
             _ if crate::patches::spectrum(self.patch).is_some_and(|s| s.body.is_some()) => self.render_measured(out, bend, trims),
             Model::Reed(_) | Model::Flute | Model::Brass if crate::patches::spectrum(self.patch).is_some() => self.render_hybrid(out, bend, trims),
             Model::Bowed => {}
@@ -1999,39 +1846,6 @@ impl Voice {
         let _ = level;
     }
 
-    // ------------------------------------------------------------- drums --
-    fn render_kit(&mut self, out: &mut [f32], trims: &[f32]) {
-        let gain = self.gain(trims);
-        let sr = self.sr;
-        let k = &mut self.kit;
-        const METAL: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
-        for o in out.iter_mut() {
-            k.f0 = k.f1 + (k.f0 - k.f1) * k.sweep;
-            self.phases[0] = (self.phases[0] + k.f0 / sr).fract();
-            let tone = dsp::sine(self.phases[0]) * k.tone;
-            k.tone *= k.tone_mul;
-            let mut metal = 0.0;
-            if k.metal > 1e-6 {
-                for (i, f) in METAL.iter().enumerate().take(5) {
-                    self.phases[i + 1] = (self.phases[i + 1] + f * 7.3 / sr).fract();
-                    metal += if self.phases[i + 1] < 0.5 { 1.0 } else { -1.0 };
-                }
-                metal += if (self.phases[1] * 1.37).fract() < 0.5 { 1.0 } else { -1.0 };
-                metal *= k.metal / 6.0;
-                k.metal *= k.metal_mul;
-            }
-            let noise = self.rng.noise() * k.noise;
-            k.noise *= k.noise_mul;
-            let bright = self.hp.tick(noise + metal).high;
-            let x = self.lp.tick(tone + bright).low;
-            self.t += 1.0 / sr;
-            *o += x * gain * self.env;
-        }
-        if self.t > 0.02 && k.tone < 1e-5 && k.noise < 1e-5 && k.metal < 1e-5 {
-            self.releasing = true;
-            self.env = 0.0;
-        }
-    }
 }
 
 /// Renders a patch's mf note at its reference key and measures its
@@ -2066,6 +1880,11 @@ pub fn measure_at(patch: usize, sample_rate: f64, pool: Option<&mut PlayerPool>,
     if p.model == Model::Piano {
         let mut buf = vec![0.0f32; (0.1 * sr) as usize];
         crate::piano::render_note(sample_rate, key, d, &mut buf);
+        return weighted_rms(&buf, 0, sr);
+    }
+    if p.model == Model::Kit {
+        let mut buf = vec![0.0f32; (0.1 * sr) as usize];
+        crate::kit::render_note(sample_rate, key, d, &mut buf);
         return weighted_rms(&buf, 0, sr);
     }
     let mut v = Voice::new(sample_rate);

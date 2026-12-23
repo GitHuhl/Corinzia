@@ -310,11 +310,30 @@ pub fn drum_mics(d: &DrumRoom) -> Vec<Mic> {
 }
 
 /// A drum kit in its drum room, heard by the room's microphones (in
-/// order): one source at the kit's middle, close microphones and all.
+/// order): each of its sources' direct sound from where its pieces stand
+/// (see `corinzia_ensemble::kit::source_positions`: the kick, the snare,
+/// the toms, the hi-hat, the cymbals, each close to its own microphone),
+/// its reflections and reverberation from the kit's middle. (The drummer
+/// sits behind the kit, at -y, as in `DrumRoom::standard_mics`.)
 /// (No air: the room is small and the close microphones close.)
 pub fn place_kit(d: &DrumRoom, sample_rate: f64) -> Placement {
     let room = drum_space_room(d);
-    place_among(&room, &drum_mics(d), (d.kit.0, d.kit.1, DrumRoom::KIT_HEIGHT), Near::CLOSE, sample_rate)
+    let mics = drum_mics(d);
+    let mut p = place_among(&room, &mics, (d.kit.0, d.kit.1, DrumRoom::KIT_HEIGHT), Near::CLOSE, sample_rate);
+    p.spread = kit_sources(d)
+        .into_iter()
+        .map(|at| place_among(&room, &mics, at, Near::CLOSE, sample_rate).taps.into_iter().filter(|t| t.direct).collect())
+        .collect();
+    p
+}
+
+/// Where each of a kit's sources is in its drum room (x, y, height).
+pub fn kit_sources(d: &DrumRoom) -> Vec<(f64, f64, f64)> {
+    corinzia_ensemble::kit::source_positions()
+        .iter()
+        // (StruckKit's x is the drummer's right, its y away from them.)
+        .map(|q| ((d.kit.0 + q[0] as f64).clamp(0.1, d.width - 0.1), (d.kit.1 + q[1] as f64).clamp(0.1, d.depth - 0.1), (q[2] as f64).clamp(0.05, d.height - 0.1)))
+        .collect()
 }
 
 /// The room's reverberation at this sample rate.
@@ -707,6 +726,20 @@ mod tests {
         *p.taps.iter().find(|t| t.mic == m).unwrap()
     }
 
+
+    #[test]
+    fn a_kit_is_heard_from_each_of_its_drums() {
+        let d = DrumRoom { mics: DrumRoom::of_kind(1).standard_mics().into_iter().map(|(m, _, _)| m).collect(), ..DrumRoom::of_kind(1) };
+        let p = place_kit(&d, 48_000.0);
+        assert_eq!(p.spread.len(), corinzia_ensemble::SOURCES);
+        assert!(p.spread.iter().all(|t| t.len() == d.mics.len() && t.iter().all(|t| t.direct)));
+        // The kick (source 0) is loudest in the kick's microphone (0), the
+        // snare (1) in the snare's (1), the hi-hat (4) in the hi-hat's (2).
+        for (source, mic) in [(0, 0), (1, 1), (4, 2)] {
+            let g = |s: usize| p.spread[s].iter().find(|t| t.mic as usize == mic).map_or(0.0, |t| t.gain);
+            assert!((0..corinzia_ensemble::SOURCES).all(|s| s == source || g(s) <= g(source)), "source {source} in mic {mic}: {:?}", (0..8).map(g).collect::<Vec<_>>());
+        }
+    }
     #[test]
     fn the_early_sound_has_every_path_off_one_and_two_surfaces() {
         let room = hall();

@@ -636,6 +636,33 @@ output), automation, VST3 state in the project.
   fresh instrument as every other sound is) and the channel's volume and
   expression. Pitch bend and CC120/123 reach it.
 
+### Corinzia Ensemble's drum kit (`corinzia-ensemble`)
+
+* **The model**: StruckKit (`struckkit-dsp`, MIT), a git dependency pinned
+  to a commit in `rust/corinzia-ensemble/Cargo.toml` (its source hash in
+  `flake.nix`; optimised in debug builds too, being about 7x slower
+  without). Every change to the model is made in its own repository,
+  https://github.com/GitHuhl/StruckKit, and reaches Corinzia by moving the
+  pin (a move that changes its `tests/fingerprints/` changes the sound).
+  Heads as coupled membranes, shells, snare wires, cymbals as shells with
+  their modes built ahead, the hi-hat's air, the stick's contact, and
+  sympathetic ringing between the drums.
+* **Sounds** (`patches.rs`, `kit.rs`): the Drum kit (`Model::Kit`, bank
+  128), General MIDI keys; CC 4 is the hi-hat pedal.
+* **One kit per drummer** (`kit::KitPool`): two kits allocated with the
+  voices; a channel playing the kit binds one and its hits go to it (a
+  hit's voice ends at once; the drum rings on in the kit). Each block the
+  kit renders its stereo close-mic mix (the track's sound: its middle
+  with the other sounds, its side added to the stereo output) and eight
+  dry mono sources (kick, snare, rack toms, floor tom, hi-hat, crashes,
+  ride, percussion), which add up to the mix's middle. Calibrated like
+  every other sound (`patches::trims`).
+* **The Drum Room** (`corinzia-audio` `room::place_kit`): the sources go
+  out of the "Sources" port, and each one's direct sound reaches every
+  microphone from where its pieces stand (`kit::source_positions`,
+  StruckKit's `PIECE_INFO` around the kit's place); the reflections and
+  reverberation come from the kit's middle.
+
 ### Corinzia Ensemble's piano (`corinzia-ensemble`)
 
 * **The model**: unsampled-piano's engine (`piano-core`, by Mathieu Grenet,
