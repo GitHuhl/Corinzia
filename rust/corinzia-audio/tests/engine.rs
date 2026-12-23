@@ -1150,6 +1150,22 @@ fn a_room_is_heard_through_its_microphones() {
         let (a, b) = render_stereo(&q, 2 * beat);
         assert!(rms(&a).max(rms(&b)) > 0.001, "microphone {solo}");
     }
+    // Its own channel muted, or another track soloed: still in the room,
+    // just as loud (the tree always carries every player).
+    let (full, _) = render_stereo(&p, 2 * beat);
+    for how in 0..2 {
+        let mut q = p.clone();
+        if how == 0 {
+            q.tracks[0].mute = true;
+        } else {
+            let mut other = q.tracks[0].clone();
+            other.id = 777;
+            other.solo = true;
+            q.tracks.push(other);
+        }
+        let (a, _) = render_stereo(&q, 2 * beat);
+        assert!(rms(&a) > 0.9 * rms(&full), "way {how}: {} against {}", rms(&a), rms(&full));
+    }
     p.room = Some(room.clone());
     let (l, _) = render_stereo(&p, 4 * beat);
     // Nothing before the sound could reach the nearest microphone.

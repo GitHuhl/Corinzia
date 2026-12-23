@@ -2,8 +2,8 @@
 //! three-microphone tree (left, centre, right omnis over the conductor).
 //!
 //! Each player is a point source. Its sound reaches each microphone along
-//! the direct path and, mirrored in the four walls and the floor (first-
-//! order image sources), as reflections: each path arrives after its
+//! the direct path and, mirrored in the walls, floor and ceiling up to two
+//! reflections deep (image sources, [`ORDER`]), as reflections: each path arrives after its
 //! travel time, quieter with distance (1/r) and by the wall's absorption.
 //! Each microphone is a channel of its own in the mixer (a bus, panned
 //! left, centre and right by default): the ensemble is heard out of them,
@@ -159,30 +159,58 @@ fn air(dist: f64, sample_rate: f64) -> f32 {
     (-2.0 * std::f64::consts::PI * cutoff / sample_rate).exp() as f32
 }
 
+/// How many reflections the room's image sources go to: past them the
+/// shared reverberation takes over. Two gives the 25 paths of a shoebox
+/// (the direct one, six off one surface, eighteen off two), so the early
+/// sound thickens from the walls' geometry before the tail starts.
+pub const ORDER: u32 = 2;
+
+/// The image sources of `source` in `room`'s shoebox (floor, ceiling and
+/// four walls) up to [`ORDER`] reflections (Allen and Berkley): each
+/// position with how many reflections its path took, the direct one
+/// first.
+pub fn images(room: &Room, source: (f64, f64, f64)) -> Vec<(f64, f64, f64, u32)> {
+    // Along one axis of length `len`: (1 − 2p)·x + 2n·len took |n − p| + |n|.
+    let axis = |x: f64, len: f64| {
+        let mut v = Vec::with_capacity(6);
+        for n in -1i32..=1 {
+            for p in 0..=1i32 {
+                let b = ((n - p).abs() + n.abs()) as u32;
+                if b <= ORDER {
+                    v.push(((1 - 2 * p) as f64 * x + 2.0 * n as f64 * len, b));
+                }
+            }
+        }
+        v.sort_by_key(|&(_, b)| b);
+        v
+    };
+    let (xs, ys, zs) = (axis(source.0, room.width), axis(source.1, room.depth), axis(source.2, room.height));
+    let mut out = Vec::with_capacity(25);
+    for &(x, bx) in &xs {
+        for &(y, by) in &ys {
+            for &(z, bz) in &zs {
+                if bx + by + bz <= ORDER {
+                    out.push((x, y, z, bx + by + bz));
+                }
+            }
+        }
+    }
+    out.sort_by_key(|i| i.3);
+    out
+}
+
 /// A source at `source` (x, y, height) heard by `mics` in `room` (its
-/// floor, height, walls): the direct path and first-order images to each.
+/// floor, height, walls): the direct path and the image sources to each.
 fn place_among(room: &Room, mics: &[Mic], source: (f64, f64, f64), near: Near, sample_rate: f64) -> Placement {
     let r = reflection(room);
-    // The images of the source: itself, mirrored in the four walls (x = 0,
-    // x = width, y = 0, y = depth), in the floor and in the ceiling, with how many
-    // reflections each took.
-    let (sx, sy, sz) = source;
-    let images = [
-        (sx, sy, sz, 0),
-        (-sx, sy, sz, 1),
-        (2.0 * room.width - sx, sy, sz, 1),
-        (sx, -sy, sz, 1),
-        (sx, 2.0 * room.depth - sy, sz, 1),
-        (sx, sy, -sz, 1),
-        (sx, sy, 2.0 * room.height - sz, 1),
-    ];
+    let images = images(room, source);
     let mut taps = Vec::with_capacity(mics.len() * images.len());
     for (m, mic) in mics.iter().enumerate() {
         for &(ix, iy, iz, bounces) in &images {
             let dir = (ix - mic.x, iy - mic.y, iz - mic.height);
             let d = (dir.0.powi(2) + dir.1.powi(2) + dir.2.powi(2)).sqrt().max(near.closest);
             // Quieter with distance, by the walls, and off its axis.
-            let g = ((REFERENCE / d).min(near.loudest) * r.powi(bounces) * mic.response(dir)) as f32;
+            let g = ((REFERENCE / d).min(near.loudest) * r.powi(bounces as i32) * mic.response(dir)) as f32;
             let delay = ((d / SPEED * sample_rate).round() as u32).min(LINE as u32 - 1);
             // (Paths under −66 dB, in a pattern's null, cost a tap for nothing.)
             if g.abs() < 5e-4 {
@@ -401,6 +429,32 @@ mod tests {
         (e(0), e(2))
     }
 
+    /// The direct path to microphone `m` (its first tap).
+    fn first(p: &Placement, m: u8) -> Tap {
+        *p.taps.iter().find(|t| t.mic == m).unwrap()
+    }
+
+    #[test]
+    fn the_early_sound_has_every_path_off_one_and_two_surfaces() {
+        let room = hall();
+        let src = (room.width * 0.3, room.depth * 0.4, PLAYER_HEIGHT);
+        let im = images(&room, src);
+        let count = |b| im.iter().filter(|i| i.3 == b).count();
+        assert_eq!((im.len(), count(0), count(1), count(2)), (25, 1, 6, 18));
+        // Each image is as far from the source as its bounces put it: off
+        // the floor and the left wall, mirrored in both.
+        assert!(im.iter().any(|&(x, y, z, b)| b == 2 && (x + src.0).abs() < 1e-9 && (y - src.1).abs() < 1e-9 && (z + src.2).abs() < 1e-9));
+        // No image twice.
+        for (a, i) in im.iter().enumerate() {
+            assert!(im[a + 1..].iter().all(|j| (i.0 - j.0).abs() + (i.1 - j.1).abs() + (i.2 - j.2).abs() > 1e-9));
+        }
+        // Heard: second-order paths arrive later and quieter than the direct one.
+        let p = place(&room, (src.0, src.1), 48_000.0);
+        let d = first(&p, 1);
+        assert!(p.taps.iter().filter(|t| t.mic == 1).count() > 7);
+        assert!(p.taps.iter().filter(|t| t.mic == 1).all(|t| t.delay >= d.delay && t.gain <= d.gain));
+    }
+
     #[test]
     fn a_player_on_the_left_is_heard_on_the_left_and_sooner_there() {
         let room = hall();
@@ -409,7 +463,7 @@ mod tests {
         let (l, r) = energy(&p.taps);
         assert!(l > 1.3 * r, "{l} {r}");
         // The direct path to the left microphone comes before the right's.
-        let direct = |m: usize| p.taps[m * 7].delay;
+        let direct = |m: u8| p.taps.iter().find(|t| t.mic == m).unwrap().delay;
         assert!(direct(0) < direct(2));
         // In the middle: as loud on both sides.
         let (l, r) = energy(&place(&room, (cx, cy - 4.0), 48_000.0).taps);
@@ -441,16 +495,16 @@ mod tests {
         let (cx, cy) = room.tree;
         let near = place(&room, (cx, cy - 2.0), 48_000.0);
         let far = place(&room, (cx, cy - 14.0), 48_000.0);
-        assert!(far.taps[7].gain < near.taps[7].gain / 3.0, "the direct sound falls with distance");
-        assert!(far.taps[7].delay > near.taps[7].delay + 1000);
+        assert!(first(&far, 1).gain < first(&near, 1).gain / 3.0, "the direct sound falls with distance");
+        assert!(first(&far, 1).delay > first(&near, 1).delay + 1000);
         assert!(far.air > near.air, "the air takes more highs");
         // The direct sound against the (equal) reverberation send.
-        assert!(far.taps[7].gain / far.reverb_send < near.taps[7].gain / near.reverb_send);
+        assert!(first(&far, 1).gain / far.reverb_send < first(&near, 1).gain / near.reverb_send);
         // Sound takes 2.91 ms a metre (at 20 °C), along the true path from
         // the middle microphone (above the players) to each.
         let [_, (mx, my), _] = microphones(&room);
         let path = |y: f64| ((cx - mx).powi(2) + (y - my).powi(2) + (MIC_HEIGHT - PLAYER_HEIGHT).powi(2)).sqrt();
-        let ms = (far.taps[7].delay - near.taps[7].delay) as f64 / 48.0;
+        let ms = (first(&far, 1).delay - first(&near, 1).delay) as f64 / 48.0;
         let expected = (path(cy - 14.0) - path(cy - 2.0)) / SPEED * 1000.0;
         assert!((ms - expected).abs() < 0.05, "{ms} ms against {expected} ms");
     }

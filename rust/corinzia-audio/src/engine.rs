@@ -1208,14 +1208,15 @@ impl Engine {
             if !ns.ran {
                 continue;
             }
-            // In the room: the player is also heard at the tree's
-            // microphones, as loud as it plays (its fader is its own, direct
-            // microphone's); muted or soloed away, not at all. (Its delay
-            // line is made the first time it is placed.)
+            // In the room: the player is always heard at every microphone of
+            // the room, as loud as it plays. Its fader, mute and solo are its
+            // own direct microphone's only: as in a session, muting a spot
+            // never takes a player out of the tree. (Its delay line is made
+            // the first time it is placed.)
             // (A drum kit in the drum room: heard there instead.)
             let heard = if node.drum { snap.drum_room.is_some() } else { snap.room.is_some() };
             if let (Some(p), true) = (&node.room, heard) {
-                let g = if ns.audible { 1.0 } else { 0.0 };
+                let g = 1.0;
                 let voice = ns.voice.get_or_insert_with(Default::default);
                 let r = &mut self.rooms[node.drum as usize];
                 voice.process(p, g, &ns.left[..frames], &ns.right[..frames], &mut r.mics, &mut r.input[..frames]);
