@@ -46,13 +46,11 @@
 
       # CHIMERA, the singing voice: a git dependency (our fork, pinned to a
       # commit; see docs/CHIMERA.md). Its source's hash: update with the pin.
-      # GatorBass, the electric bass, likewise (its own repository, pinned in
-      # rust/corinzia-ensemble/Cargo.toml), and the piano (unsampled-piano's
-      # piano-core, pinned there too).
+      # The piano (unsampled-piano's piano-core, pinned in
+      # rust/corinzia-ensemble/Cargo.toml) likewise.
       chimeraHashes = {
         "chimera-0.2.2" = "sha256-6Lb+g2rurFMoBrOZw42rvjfOjCWHSgwHmRgHZwUv1I4=";
         "piano-core-0.2.1" = "sha256-M2JJ9C9huh/Z8VCjfJUocDu4HWvi9Jj7mi4yAn9/1aI=";
-        "gatorbass-dsp-0.1.0" = "sha256-XBFAVj3xXCTlumhZOd0S30Q5Vv0cXbnh4SbbcijTMDs=";
       };
 
       corinzia = pkgs: pkgs.rustPlatform.buildRustPackage {

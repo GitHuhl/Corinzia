@@ -615,11 +615,8 @@ output), automation, VST3 state in the project.
 
 ### Corinzia Ensemble's electric bass (`corinzia-ensemble`)
 
-* **The model**: GatorBass (`gatorbass-dsp`, MIT), a git dependency pinned
-  to a commit in `rust/corinzia-ensemble/Cargo.toml` (its source hash in
-  `flake.nix`). Every change to the model is made in its own repository,
-  https://github.com/GitHuhl/gatorbass, and reaches Corinzia by moving the
-  pin. Per string a dual-polarisation waveguide with dispersion and tension
+* **The model**: GatorBass (`gatorbass-dsp`, MIT), its own crate in the
+  workspace (`rust/gatorbass-dsp`), changed in place like any other. Per string a dual-polarisation waveguide with dispersion and tension
   modulation, exciters (finger, pick, slap, pop), magnetic pickups, playing
   noises, sympathetic open strings and an active tone stage.
 * **Sounds** (`patches.rs`, `bass.rs`): Electric bass (finger), (pick),

@@ -1,0 +1,4 @@
+# Expected fingerprints for tests/golden.rs (FNV-1a over the left channel's f32 bytes).
+# After an intended change to the sound, replace a line with the value the failing test prints.
+instrument/render/mono_line 288242fd909c9a76
+instrument/render/slap_octave 15c6ddbb480aa9dd

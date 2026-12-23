@@ -37,10 +37,9 @@ keep their own licences. Two of them write its compressed audio:
   David Bryant (BSD-3-Clause).
 
 The electric bass, **GatorBass** (`gatorbass-dsp`, a physically modelled
-bass: string waveguides, playing noises, pickups and tone stage), is a git
-dependency of `rust/corinzia-ensemble`, from
-https://github.com/GitHuhl/gatorbass, under the MIT licence (its `LICENSE`).
-Its model is maintained there, not in Corinzia.
+bass: string waveguides, playing noises, pickups and tone stage), lives in
+`rust/gatorbass-dsp`, moved in from https://github.com/GitHuhl/gatorbass,
+under the MIT licence (`rust/gatorbass-dsp/LICENSE`).
 
 The piano is **unsampled-piano**'s physical piano engine (`piano-core`:
 hammers, stiff strings in modal form, dampers, a soundboard and frame

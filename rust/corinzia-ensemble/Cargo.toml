@@ -10,11 +10,10 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 clap-sys = "0.5"
-# GatorBass, the electric bass (see src/bass.rs): its own repository, where
-# every change to the model is made; pinned to a commit (the flake holds
-# its source's hash: update both together).
+# GatorBass, the electric bass (see src/bass.rs): its own crate in this
+# workspace (rust/gatorbass-dsp, MIT).
 # The piano: unsampled-piano's physical piano engine (piano-core, by
 # Mathieu Grenet, GPL-3.0-or-later; see src/piano.rs), pinned to a commit
-# like GatorBass (the flake holds its source's hash: update both together).
+# (the flake holds its source's hash: update both together).
 piano-core = { git = "https://github.com/mgth/unsampled-piano", rev = "9f0470960f23afb1af475680f965743bbfe542be" }
-gatorbass-dsp = { git = "https://github.com/GitHuhl/gatorbass", rev = "6ad5d012c0b167f9a6e6d8a8733c5f66f5f582c6" }
+gatorbass-dsp = { path = "../gatorbass-dsp" }
