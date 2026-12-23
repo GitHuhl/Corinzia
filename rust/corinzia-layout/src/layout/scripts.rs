@@ -11,6 +11,9 @@ use super::*;
 /// Glissando's `bound-details` padding at each end.
 const GLISS_PADDING: f32 = 0.5;
 
+/// Script `horizon-padding` (`define-grobs.scm`).
+const SCRIPT_HORIZON_PADDING: f64 = 0.1;
+
 impl<'a> Engraver<'a> {
     pub(super) fn draw_marks(&mut self) {
         for i in 0..self.notes.len() {
@@ -193,12 +196,17 @@ impl<'a> Engraver<'a> {
                 }
                 let b = self.font.bbox(g);
                 let x = self.head_mid(&n) - (b.sw.0 + b.ne.0) / 2.0;
-                let (x0, x1) = (x + b.sw.0, x + b.ne.0);
+                // Side position (`side-position-interface.cc`
+                // `aligned_side`): `staff-padding` above the staff, then
+                // `padding` clear of the support's skylines (everything
+                // already in the staff, the scripts before included),
+                // measured with `horizon-padding` 0.1.
                 let top = self.top(n.part);
-                let objects = self.sky[n.part].objects_over(x0, x1).map(|r| r[1]).fold(f32::MAX, f32::min);
-                let bottom = (objects - padding).min(top - padding.max(0.25));
-                let y = bottom + b.sw.1;
-                let item = Item::glyph(g, x, y, n.id);
+                let item = Item::glyph(g, x, top - 0.25 + b.sw.1, n.id);
+                let me = crate::shape::item_pair(&item, self.font);
+                let support = self.sky[n.part].pair();
+                let rise = me.down.padded(SCRIPT_HORIZON_PADDING).distance(&support.up, 0.0) + padding as f64;
+                let item = if rise.is_finite() && rise > 0.0 { item.translated(0.0, -rise as f32) } else { item };
                 outside = match outside {
                     None if bit == art::FERMATA => Some(priority::FERMATA),
                     None => None,
