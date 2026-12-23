@@ -1198,6 +1198,34 @@ fn a_room_is_heard_through_its_microphones() {
     assert!((rms(&l[..beat]) - rms(&d[..beat])).abs() < 1e-4 * rms(&d[..beat]).max(1e-3));
 }
 
+/// A string section in the room is heard from its desks, before its
+/// effects: they shape its direct microphone, never the tree.
+#[test]
+fn a_sections_effects_are_its_direct_microphones_only() {
+    let mut p = project();
+    p.tracks[0].program = None;
+    p.tracks[0].name = "Violins".into();
+    p.instruments[0].kind = corinzia_model::catalog::kind("violin");
+    p.instruments[0].players = Some(12);
+    p.instruments[0].clef = "treble".into();
+    let mut room = Room::of_kind(1);
+    for (k, (name, pan)) in [("Tree L", -1.0), ("Tree C", 0.0), ("Tree R", 1.0)].into_iter().enumerate() {
+        let id = 900 + k as Id;
+        p.buses.push(Bus { id, name: name.into(), inserts: vec![], gain_db: 0.0, pan, mute: false, solo: false, output: None });
+        room.mics[k] = id;
+    }
+    p.room = Some(room);
+    p.tracks[0].gain_db = -200.0;
+    let s = snapshot::build_from_pool(&p, SR, 1, &[0], &mut PluginPool::new(SR, 256));
+    assert_eq!(s.nodes[0].room.as_ref().unwrap().spread.len(), 6, "twelve players at six desks");
+    let (open, _) = render_stereo(&p, 48_000);
+    assert!(rms(&open) > 1e-4, "heard in the room");
+    effect(&mut p, 500, "org.corinzia.gain", &[-60.0, 0.0]);
+    p.tracks[0].inserts = vec![500];
+    let (through, _) = render_stereo(&p, 48_000);
+    assert!((rms(&through) / rms(&open) - 1.0).abs() < 0.01, "{} against {}", rms(&through), rms(&open));
+}
+
 /// A track whose own output solo silences shows no level on its meter
 /// (here: a tree microphone soloed, the track heard only in the room).
 #[test]

@@ -245,10 +245,10 @@ struct NodeState {
 }
 
 /// Whether a node's room placement hears it from its sources: a section
-/// spread over its desks, with no effects of its own (effects work on its
-/// whole sound, not on its sources).
+/// spread over its desks. Its effects are its direct microphone's only:
+/// the room hears the section as it plays, before them.
 fn spreads(node: &crate::snapshot::Node) -> bool {
-    node.inserts.is_empty() && node.room.as_ref().is_some_and(|p| !p.spread.is_empty())
+    node.room.as_ref().is_some_and(|p| !p.spread.is_empty())
 }
 
 /// What a render thread needs to run effects: a scratch pair for their
@@ -355,8 +355,16 @@ unsafe fn render_node(ctx: *const (), i: usize, worker: usize) {
         out_events: j.out_events,
     };
     plugin.rt_process(&p);
-    run_inserts(node, ns, j, worker);
-    place_in_room(node, ns, j, worker);
+    // A section in the room is heard there before its effects (they shape
+    // its direct microphone); any other player after them (an effect may
+    // be part of its sound, as an amplifier is).
+    if ns.spread {
+        place_in_room(node, ns, j, worker);
+        run_inserts(node, ns, j, worker);
+    } else {
+        run_inserts(node, ns, j, worker);
+        place_in_room(node, ns, j, worker);
+    }
 }
 
 /// In the room: the player is always heard at every microphone of the

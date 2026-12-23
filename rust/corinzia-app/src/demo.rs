@@ -121,7 +121,7 @@ pub fn orchestra() -> Project {
             _ => 0.0,
         };
     }
-    // The master: gain, hall, limiter (built-in effects, their parameters
+    // The master: gain and limiter, no reverb (built-in effects, their parameters
     // as their state stores them: "CZF1" and each value).
     let effect = |p: &mut Project, name: &str, id: &str, params: &[f64]| {
         let node = p.allocate_id();

@@ -20,7 +20,8 @@ are recorded two ways at once:
   each microphone hears them. A string section is not one point: its
   players sit at desks in rows facing the podium, and each desk's sound
   reaches the microphones from where it sits (its reflections and the
-  reverberation from the section as a whole).
+  reverberation from the section as a whole). A section's own effects
+  shape its direct microphone only; the room hears it as it plays.
 * **Direct microphones:** each instrument's own channel is its close
   microphone, with its fader and pan as before. They start 10 dB under
   the tree, as spot microphones are usually set (a project opened for
