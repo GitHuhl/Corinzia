@@ -50,6 +50,11 @@ plays in real time on an ordinary four-core computer.
   soundboard, so chords bloom and the open strings ring in sympathy under
   the pedal. The pedal marks in your score press its sustain pedal. Many
   thanks to its author for releasing it as free software (GPL-3.0-or-later).
+* **A drum kit that is really a kit.** The drums are
+  [StruckKit](https://github.com/GitHuhl/StruckKit) by Eric Kampman (MIT):
+  heads, shells, snare wires, cymbals and the air between the hi-hat's
+  cymbals are all simulated, and one drum's hit sets the others ringing.
+  In the Drum Room each drum is heard from where it stands in the kit.
 * **Winds and brass, measured.** Each woodwind and brass sound is shaped by
   measurements of real players (how bright a trumpet gets as it swells to
   fortissimo, why a clarinet sounds hollow in its low register), with a
