@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-app"
-version = "0.3.59"
+version = "0.3.60"
 dependencies = [
  "corinzia-audio",
  "corinzia-byz",
@@ -833,7 +833,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-audio"
-version = "0.3.59"
+version = "0.3.60"
 dependencies = [
  "clap-sys",
  "corinzia-ensemble",
@@ -864,7 +864,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-byz"
-version = "0.3.59"
+version = "0.3.60"
 dependencies = [
  "corinzia-score",
  "serde",
@@ -872,7 +872,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-edit"
-version = "0.3.59"
+version = "0.3.60"
 dependencies = [
  "corinzia-model",
  "corinzia-score",
@@ -880,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-editor"
-version = "0.3.59"
+version = "0.3.60"
 dependencies = [
  "corinzia-byz",
  "corinzia-edit",
@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-ensemble"
-version = "0.3.59"
+version = "0.3.60"
 dependencies = [
  "clap-sys",
  "gatorbass-dsp",
@@ -903,14 +903,14 @@ dependencies = [
 
 [[package]]
 name = "corinzia-export"
-version = "0.3.59"
+version = "0.3.60"
 dependencies = [
  "corinzia-score",
 ]
 
 [[package]]
 name = "corinzia-import"
-version = "0.3.59"
+version = "0.3.60"
 dependencies = [
  "corinzia-edit",
  "corinzia-export",
@@ -924,7 +924,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-layout"
-version = "0.3.59"
+version = "0.3.60"
 dependencies = [
  "corinzia-byz",
  "corinzia-export",
@@ -942,7 +942,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-model"
-version = "0.3.59"
+version = "0.3.60"
 dependencies = [
  "corinzia-byz",
  "corinzia-score",
@@ -953,7 +953,7 @@ dependencies = [
 
 [[package]]
 name = "corinzia-perform"
-version = "0.3.59"
+version = "0.3.60"
 dependencies = [
  "corinzia-edit",
  "corinzia-export",
@@ -963,11 +963,11 @@ dependencies = [
 
 [[package]]
 name = "corinzia-score"
-version = "0.3.59"
+version = "0.3.60"
 
 [[package]]
 name = "corinzia-sing"
-version = "0.3.59"
+version = "0.3.60"
 dependencies = [
  "chimera",
  "corinzia-model",
