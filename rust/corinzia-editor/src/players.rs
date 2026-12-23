@@ -130,10 +130,10 @@ impl Editor {
     }
 
     /// The language the staff's instrument (at the selection or caret)
-    /// sings its lyrics in: "English", "Turkish", "Finnish" (or "en",
+    /// sings its lyrics in: "English", "Turkish", "Finnish", "Spanish" (or "en",
     /// "tr", "fi"). One undo step.
     pub fn set_lyrics_language(&mut self, text: &str) -> Result<(), String> {
-        let lang = corinzia_model::LyricLanguage::parse(text).ok_or("A language: English, Turkish or Finnish")?;
+        let lang = corinzia_model::LyricLanguage::parse(text).ok_or("A language: English, Turkish, Finnish or Spanish")?;
         let inst = self.instrument_here().ok_or("No instrument here")?;
         let name = self.project.instrument(inst).map(|i| i.name.clone()).unwrap_or_default();
         if self.project.instrument(inst).is_some_and(|i| i.lyrics == lang) {

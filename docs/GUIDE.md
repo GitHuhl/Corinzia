@@ -554,7 +554,7 @@ the output), automation playback and saving plugin settings.
   with a section size set that many (up to four); the notes of a chord are
   separate lines. Lyrics are sung in English unless the staff's
   **Lyrics language** (Score panel, or `language Finnish` in a script) is
-  Turkish or Finnish: then their letters are read by that language's
+  Turkish, Finnish or Spanish: then their letters are read by that language's
   rules. Russian, Japanese kana, Korean, Mandarin pinyin with tone
   numbers and Chinese characters are recognised in any of them. The voices are rendered in the background, phrases side
   by side on every core, as soon as a score is opened (the status bar says
