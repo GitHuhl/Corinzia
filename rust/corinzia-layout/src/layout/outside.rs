@@ -19,6 +19,7 @@ pub(super) const OUTSIDE_STAFF_PADDING: f32 = 0.46;
 /// `outside-staff-priority` of the grobs we place this way (`define-grobs.scm`).
 pub(super) mod priority {
     pub const TRILL: f32 = 50.0; // TrillSpanner
+    pub const FERMATA: f32 = 75.0; // Script fermata (`script.scm`)
     pub const BAR_NUMBER: f32 = 100.0; // BarNumber
     pub const DYNAMIC: f32 = 250.0; // DynamicLineSpanner
     pub const TEXT_SPANNER: f32 = 350.0; // TextSpanner

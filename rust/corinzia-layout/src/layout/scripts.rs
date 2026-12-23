@@ -5,6 +5,7 @@
 //! Nienhuys, Jan Nieuwenhuizen and the LilyPond authors, under the GNU
 //! General Public License, version 3 or later (see `THIRD-PARTY-NOTICES.md`).
 
+use super::outside::{priority, Outside};
 use super::*;
 
 /// Glissando's `bound-details` padding at each end.
@@ -173,7 +174,12 @@ impl<'a> Engraver<'a> {
             // LilyPond's script-priority order outwards (turn and mordent
             // 0, trill 150, fermata 175, bowings 180), each `padding` above
             // what is there (0.4 for the fermata, 0.2 for the rest) and
-            // staff-padding (0.25) above the staff.
+            // staff-padding (0.25) above the staff. The fermata has an
+            // `outside-staff-priority` (75, `script.scm`), so from it on
+            // the scripts are stacked outside the staff with the other
+            // marks, each later one just above the one before
+            // (`Script_column::order_grobs`: the previous priority + 0.1).
+            let mut outside: Option<f32> = None;
             for (bit, g, padding) in [
                 (art::MORDENT, Glyph::Mordent, 0.2),
                 (art::TURN, Glyph::Turn, 0.2),
@@ -192,7 +198,20 @@ impl<'a> Engraver<'a> {
                 let objects = self.sky[n.part].objects_over(x0, x1).map(|r| r[1]).fold(f32::MAX, f32::min);
                 let bottom = (objects - padding).min(top - padding.max(0.25));
                 let y = bottom + b.sw.1;
-                self.place(n.part, Item::glyph(g, x, y, n.id));
+                let item = Item::glyph(g, x, y, n.id);
+                outside = match outside {
+                    None if bit == art::FERMATA => Some(priority::FERMATA),
+                    None => None,
+                    Some(p) => Some(p + 0.1),
+                };
+                match outside {
+                    Some(p) => {
+                        let mut o = Outside::new(n.part, p, true, 0.0);
+                        o.items.push(item);
+                        self.outside(o);
+                    }
+                    None => self.place(n.part, item),
+                }
             }
         }
     }

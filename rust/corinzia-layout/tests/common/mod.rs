@@ -411,6 +411,8 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
                 let above = matches!(class, "RehearsalMark" | "TextMark" | "MetronomeMark" | "VoltaBracket" | "BarNumber" | "SegnoMark" | "CodaMark" | "TrillSpanner" | "Loose");
                 let below = staves.iter().filter(|st| st.top > y).min_by(|a, b| a.top.total_cmp(&b.top));
                 let first_of_system = below.is_some_and(|st| staves.iter().all(|o| o.system != st.system || o.top >= st.top));
+                // A script drawn above its staff (SMuFL `…Above`) belongs to the staff below it.
+                let above = above || (class == "Script" && name.ends_with("Above"));
                 let sys = base + if above && first_of_system { below.unwrap().system as usize } else { system_at(y) };
                 let staff = side.staff_of(sys, (bx[1] + bx[3]) / 2.0);
                 // One object per item: noteheads, stems, beams and the like.
