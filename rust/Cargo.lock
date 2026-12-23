@@ -574,8 +574,8 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "chimera"
-version = "0.2.2"
-source = "git+https://github.com/GitHuhl/chimera-vocal-synth?rev=ea1e935c3eda32424215d3104dd6d6cc9c187b93#ea1e935c3eda32424215d3104dd6d6cc9c187b93"
+version = "0.2.3"
+source = "git+https://github.com/GitHuhl/chimera-vocal-synth?rev=b2e681c3b48f18f7c9ed67e2bd08e8f8539f8160#b2e681c3b48f18f7c9ed67e2bd08e8f8539f8160"
 dependencies = [
  "libm",
  "serde",
