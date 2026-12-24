@@ -96,7 +96,13 @@ impl<'a> Engraver<'a> {
             let part = all[order[i]].part;
             // What is in the staff: padding 0, no horizontal padding
             // (`skyline_spacing`'s first entry).
-            let inside = (*self.sky[part].pair()).clone();
+            let mut inside = (*self.sky[part].pair()).clone();
+            // The staff's own skyline is its stencil's, the outer lines'
+            // thickness included (`staff-symbol.cc`).
+            let half = self.font.defaults.staff_line_thickness / 2.0;
+            for st in self.out.staves.iter().filter(|st| st.part == part) {
+                inside.merge(&SkyPair::from_box([st.left, st.top - half, st.right, st.top + 4.0 + half]));
+            }
             // Placed marks: skylines, padding, horizontal padding (both
             // sides alike: LilyPond keeps one list per direction, each
             // holding the staff and the marks on that side).

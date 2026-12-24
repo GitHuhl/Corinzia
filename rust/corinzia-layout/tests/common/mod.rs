@@ -782,6 +782,13 @@ fn report(name: &str, c: &Comparison, ly: &Side, us: &Side) -> String {
     for p in off {
         r += &format!("  {:<18} {:<44} dx {:+6.2} dy {:+6.2} dw {:+5.2} dh {:+5.2}  y ours {:+.2}..{:+.2} LilyPond {:+.2}..{:+.2}\n", p.class, p.what, p.dx, p.dy, p.dw, p.dh, p.our_y[0], p.our_y[1], p.ly_y[0], p.ly_y[1]);
     }
+    // Every pair of the classes named in CORINZIA_REPORT_CLASSES (comma-separated).
+    if let Ok(classes) = std::env::var("CORINZIA_REPORT_CLASSES") {
+        r += &format!("\nAll pairs of {classes}:\n");
+        for p in c.pairs.iter().filter(|p| classes.split(',').any(|k| k.trim() == p.class)) {
+            r += &format!("  {:<18} {:<44} dx {:+6.2} dy {:+6.2}  y ours {:+.2}..{:+.2} LilyPond {:+.2}..{:+.2}\n", p.class, p.what, p.dx, p.dy, p.our_y[0], p.our_y[1], p.ly_y[0], p.ly_y[1]);
+        }
+    }
     r += &format!("\nLilyPond draws, we do not ({}):\n", c.missing.len());
     for m in &c.missing {
         r += &format!("  {m}\n");
