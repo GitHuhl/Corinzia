@@ -5,7 +5,7 @@ BarNumber 0.18 0.05 1 20
 Beam 0.18 0.17 6 52
 Clef 0.15 0.08 4 4
 Dots 0.27 0.00 0 0
-DynamicText 0.22 0.28 0 11
+DynamicText 0.22 0.28 0 10
 Flag 0.06 0.07 12 23
 Hairpin 0.09 0.23 0 6
 InstrumentName 0.74 0.09 4 4
@@ -13,11 +13,11 @@ KeySignature 0.13 0.04 4 4
 MetronomeMark 0.03 0.02 0 0
 NoteHead 0.00 0.00 0 0
 Rest 0.08 0.01 4 4
-Script 0.00 0.06 0 0
+Script 0.00 0.03 0 0
 Slur 0.07 0.19 15 0
 Stem 0.02 0.08 0 0
 SystemStartBar 0.13 0.32 1 1
 SystemStartBracket 0.66 0.33 1 1
 TextScript 0.00 0.12 0 0
-Tie 0.60 0.16 167 1
+Tie 0.44 0.18 166 1
 TimeSignature 0.03 0.00 0 0
