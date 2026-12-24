@@ -1,5 +1,5 @@
 # corpus-rests-on-beats against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.
-BarLine 0.22 0.00 0 1
+BarLine 0.23 0.00 0 1
 Clef 0.06 0.03 0 0
 Flag 0.07 0.05 0 0
 InstrumentName 0.71 0.09 0 0

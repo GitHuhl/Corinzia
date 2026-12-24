@@ -23,7 +23,7 @@ NoteHead 0.00 0.00 0 0
 OttavaBracket 0.50 0.90 0 0
 RehearsalMark 0.45 1.05 0 0
 Rest 0.00 0.01 0 0
-Script 0.07 0.53 0 0
+Script 0.07 0.40 0 0
 SegnoMark 0.32 0.42 0 0
 Slur 0.43 0.79 0 0
 Stem 0.02 0.13 0 0
@@ -33,6 +33,6 @@ SystemStartBrace 0.28 0.39 0 0
 TextMark 1.30 0.82 0 0
 TextScript 0.00 0.17 0 0
 TimeSignature 0.02 0.00 0 0
-TrillSpanner 0.28 2.07 0 0
+TrillSpanner 0.28 0.75 0 0
 TupletNumber 0.32 0.45 0 0
 VoltaBracket 3.08 0.81 0 0
