@@ -23,10 +23,24 @@ impl<'a> Engraver<'a> {
                 head_of.insert(h.id, n.id);
             }
         }
+        // A script's support besides the stem (`script-engraver.cc`):
+        // its note's heads and their accidentals (drawn under the head's
+        // id), and the ties starting or ending there.
         let mut heads: std::collections::HashMap<u64, Vec<usize>> = Default::default();
+        let index: std::collections::HashMap<u64, usize> = self.notes.iter().enumerate().map(|(k, n)| (n.id, k)).collect();
         for (k, it) in self.out.items.iter().enumerate() {
-            if let (Item::Glyph { .. }, Some(&note)) = (it, head_of.get(&it.id())) {
-                heads.entry(note).or_default().push(k);
+            let Some(&note) = head_of.get(&it.id()) else { continue };
+            match it {
+                Item::Glyph { .. } => heads.entry(note).or_default().push(k),
+                Item::Crescent { .. } => {
+                    heads.entry(note).or_default().push(k);
+                    // The note the tie ends on: the voice's next.
+                    let a = &self.notes[index[&note]];
+                    if let Some(b) = self.notes.iter().find(|b| b.part == a.part && b.voice == a.voice && b.start == a.start + a.dur && !b.rest) {
+                        heads.entry(b.id).or_default().push(k);
+                    }
+                }
+                _ => {}
             }
         }
         for i in 0..self.notes.len() {
