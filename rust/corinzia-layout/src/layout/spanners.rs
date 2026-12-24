@@ -84,6 +84,7 @@ impl<'a> Engraver<'a> {
         slurs.sort_by_key(|a| a.to - a.from);
         // Drawn so far: (part, above, midline samples).
         let mut drawn: Vec<DrawnSlur> = Vec::new();
+        let mut curves = Vec::new();
         for sp in slurs {
             let si = if sp.from >= r0 { self.note_at(sp.part, sp.voice, sp.from) } else { None };
             let ei = if sp.to < r1 { self.note_at(sp.to_part, sp.to_voice, sp.to) } else { None };
@@ -183,6 +184,8 @@ impl<'a> Engraver<'a> {
             let ids: std::collections::HashSet<u64> = between.iter().map(|n| n.id).chain(heads.iter().copied()).collect();
             let accidentals = [Glyph::Sharp, Glyph::Flat, Glyph::Natural, Glyph::DoubleSharp, Glyph::DoubleFlat].map(|g| g.codepoint());
             let skip = [Glyph::NoteheadBlack, Glyph::NoteheadHalf, Glyph::NoteheadWhole, Glyph::NoteheadDoubleWhole, Glyph::NoteheadDoubleWholeSquare, Glyph::Dot, Glyph::Flag8thUp, Glyph::Flag8thDown, Glyph::Flag16thUp, Glyph::Flag16thDown, Glyph::Flag32ndUp, Glyph::Flag32ndDown, Glyph::Flag64thUp, Glyph::Flag64thDown].map(|g| g.codepoint());
+            let last_x = between.iter().map(|n| n.x).fold(f32::NEG_INFINITY, f32::max) + 0.5;
+            let around = [Glyph::AccentAbove, Glyph::AccentBelow].map(|g| g.codepoint());
             let mut extra: Vec<slur::Extra> = self
                 .out
                 .items
@@ -193,8 +196,21 @@ impl<'a> Engraver<'a> {
                     let (inside, penalty) = match it {
                         Item::Glyph { glyph, .. } if skip.contains(glyph) || heads.contains(&it.id()) => return None,
                         Item::Glyph { glyph, .. } if accidentals.contains(glyph) => (false, 3.0),
+                        // `avoid-slur` around: moved off the slur afterwards.
+                        Item::Glyph { glyph, .. } if around.contains(glyph) => return None,
                         Item::Glyph { .. } => (true, 50.0),
                         Item::Text { .. } => (false, 50.0),
+                        // Ties are encompassed too (`auxiliary_acknowledge_extra_object`).
+                        // (Only ties ending under the slur: LilyPond makes a tie at
+                        // its second note, and the slurs then running take it.)
+                        Item::Crescent { to, .. } if to.x > last_x => return None,
+                        Item::Crescent { from, c1, c2, to, d1, d2, .. } => {
+                            // A tie's extent is its curve's, not its control points'.
+                            let mid = |a: f32, b: f32, c: f32, d: f32| (a + 3.0 * b + 3.0 * c + d) / 8.0;
+                            let ys = [from.y, to.y, mid(from.y, c1.y, c2.y, to.y), mid(from.y, d1.y, d2.y, to.y)];
+                            let (y0, y1) = ys.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |a, &y| (a.0.min(y), a.1.max(y)));
+                            return Some(slur::Extra { x: (from.x.min(to.x), from.x.max(to.x)), y: (y0, y1), inside: true, penalty: 50.0 });
+                        }
                         _ => return None,
                     };
                     Some(slur::Extra { x: (r[0], r[2]), y: (r[1], r[3]), inside, penalty })
@@ -220,6 +236,7 @@ impl<'a> Engraver<'a> {
             let t = d.slur_midpoint_thickness / 2.0;
             let mid = |f: f32| bez.point(f);
             drawn.push((sp.part, above, (0..=12).map(|k| mid(k as f32 / 12.0)).collect()));
+            curves.push((sp.part, crate::slur::Bezier(bez.0), between.iter().map(|n| n.id).collect::<Vec<u64>>()));
             items.push(Item::Crescent {
                 from: pt(x0, y0),
                 c1: pt(p1.0, p1.1 + dir * t),
@@ -230,6 +247,7 @@ impl<'a> Engraver<'a> {
                 id: sp.id,
             });
         }
+        self.slurs_drawn.extend(curves);
         self.out.items.extend(items);
     }
 

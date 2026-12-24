@@ -330,6 +330,12 @@ struct Engraver<'a> {
     cols: Vec<SpCol>,
     /// Marks waiting to be placed outside the staff (see `outside.rs`).
     outside: Vec<outside::Outside>,
+    /// Slurs drawn: (staff, midline, the notes under them), for scripts that
+    /// avoid them (`avoid-slur` outside or around).
+    slurs_drawn: Vec<(usize, crate::slur::Bezier, Vec<u64>)>,
+    /// Scripts drawn before the slurs that must avoid them afterwards:
+    /// (item index, note, staff, up).
+    around_slur: Vec<(usize, u64, usize, bool)>,
 }
 
 /// A column of the spacing (LilyPond's paper column): a bar's opening
@@ -438,6 +444,8 @@ impl<'a> Engraver<'a> {
             orig: vec![],
             cols: vec![],
             outside: vec![],
+            slurs_drawn: vec![],
+            around_slur: vec![],
         }
     }
 
@@ -464,6 +472,7 @@ impl<'a> Engraver<'a> {
         self.draw_ties();
         self.draw_marks();
         self.draw_slurs();
+        self.avoid_slurs_after();
         self.draw_grace_slurs();
         self.draw_tabs();
         self.build_skylines();

@@ -14,7 +14,87 @@ const GLISS_PADDING: f32 = 0.5;
 /// Script `horizon-padding` (`define-grobs.scm`).
 const SCRIPT_HORIZON_PADDING: f64 = 0.1;
 
+
+/// `slur-padding` of Script (`define-grobs.scm`).
+const SLUR_PADDING: f32 = 0.2;
+
+/// How a script avoids a slur over its note (`avoid-slur`).
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum AvoidSlur {
+    Outside,
+    Around,
+}
+
+/// `Slur::outside_slur_callback` (`slur.cc`): how far (page y, down) a
+/// script with box `b` (page: x0, y0 top, x1, y1 bottom) on side `up`
+/// moves off the slur `curve` (its midline, page coordinates). Only when
+/// one of its sides is within the slur's span: `outside` when the slur at
+/// its near edge is beyond its inner side, `around` when the slur crosses
+/// its box widened by `slur-padding`; then to the slur's extreme over the
+/// script's width.
+pub(super) fn outside_slur_shift(curve: &crate::slur::Bezier, b: [f32; 4], up: bool, avoid: AvoidSlur) -> f32 {
+    const EPS: f32 = 1.0e-5;
+    let dir = if up { 1.0 } else { -1.0 };
+    // y up.
+    let c: Vec<(f32, f32)> = curve.0.iter().map(|p| (p.0, -p.1)).collect();
+    let z = crate::slur::Bezier([c[0], c[1], c[2], c[3]]);
+    let (x0, x1) = (b[0], b[2]);
+    let (w0, w1) = (c[0].0, c[3].0);
+    if x1 - x0 <= 0.0 || !((w0..=w1).contains(&x0) || (w0..=w1).contains(&x1)) {
+        return 0.0;
+    }
+    let (y0, y1) = (-b[3] - SLUR_PADDING, -b[1] + SLUR_PADDING);
+    let near = if up { y0 } else { y1 };
+    let lo = x0.max(w0 + EPS);
+    let hi = x1.min(w1 - EPS);
+    let shift = match avoid {
+        AvoidSlur::Outside => [lo, hi].iter().any(|&x| {
+            let y = z.y_at(x);
+            dir * (y - near) >= 0.0
+        }),
+        AvoidSlur::Around => {
+            // The curve meets the box: crosses one of its sides.
+            let n = 64;
+            let pts: Vec<(f32, f32)> = (0..=n).map(|k| z.point(k as f32 / n as f32)).collect();
+            pts.windows(2).any(|w| {
+                let ((ax, ay), (bx, by)) = (w[0], w[1]);
+                let inside = |x: f32, y: f32| (x0..=x1).contains(&x) && (y0..=y1).contains(&y);
+                inside(ax, ay) || inside(bx, by) || [x0, x1].iter().any(|&x| (ax - x) * (bx - x) <= 0.0 && ax != bx && {
+                    let y = ay + (by - ay) * (x - ax) / (bx - ax);
+                    (y0..=y1).contains(&y)
+                })
+            })
+        }
+    };
+    if !shift || lo > hi {
+        return 0.0;
+    }
+    // The curve's extreme over [lo, hi] (`Bezier::minmax`).
+    let n = 32;
+    let ext = (0..=n).map(|k| z.y_at(lo + (hi - lo) * k as f32 / n as f32)).fold(if up { f32::NEG_INFINITY } else { f32::INFINITY }, |a, y| if up { a.max(y) } else { a.min(y) });
+    let off = ext - near; // y up
+    -off
+}
+
 impl<'a> Engraver<'a> {
+    /// The slur over a note on staff `part`, if any.
+    fn slur_over(&self, part: usize, note: u64) -> Option<crate::slur::Bezier> {
+        self.slurs_drawn.iter().find(|(p, _, ids)| *p == part && ids.contains(&note)).map(|s| s.1.clone())
+    }
+
+    /// Scripts drawn before the slurs that go around them (accents).
+    pub(super) fn avoid_slurs_after(&mut self) {
+        for (k, note, part, up) in std::mem::take(&mut self.around_slur) {
+            let Some(curve) = self.slur_over(part, note) else { continue };
+            let b = self.out.items[k].bounds(self.font);
+            let dy = outside_slur_shift(&curve, b, up, AvoidSlur::Around);
+            if dy != 0.0 {
+                let it = std::mem::replace(&mut self.out.items[k], Item::line(0.0, 0.0, 0.0, 0.0, 0.0, 0));
+                self.out.items[k] = it.translated(0.0, dy);
+            }
+        }
+    }
+
     pub(super) fn draw_marks(&mut self) {
         // Each note's drawn heads, by the note (a script's support).
         let mut head_of: std::collections::HashMap<u64, u64> = Default::default();
@@ -143,6 +223,9 @@ impl<'a> Engraver<'a> {
                     }
                     let placed = Item::glyph(g, x, y, n.id);
                     support.merge(&crate::shape::item_pair(&placed, self.font));
+                    if bit == art::ACCENT {
+                        self.around_slur.push((self.out.items.len(), n.id, n.part, !below));
+                    }
                     self.push(placed);
                 }
                 if n.art & art::TREMOLO != 0 {
@@ -280,7 +363,18 @@ impl<'a> Engraver<'a> {
                 // reaches half a line's thickness past the outer line.
                 let staff = top - self.font.defaults.staff_line_thickness / 2.0;
                 rise = rise.max((bottom - (staff - padding.max(0.25))) as f64);
-                let item = if rise.is_finite() && rise > 0.0 { item.translated(0.0, -rise as f32) } else { item };
+                let mut item = if rise.is_finite() && rise > 0.0 { item.translated(0.0, -rise as f32) } else { item };
+                // `avoid-slur`: the trill outside, the rest around (the turn
+                // inside: not yet among a slur's encompassed objects here).
+                if bit != art::TURN {
+                    if let Some(curve) = self.slur_over(n.part, n.id) {
+                        let avoid = if bit == art::TRILL { AvoidSlur::Outside } else { AvoidSlur::Around };
+                        let dy = outside_slur_shift(&curve, item.bounds(self.font), true, avoid);
+                        if dy != 0.0 {
+                            item = item.translated(0.0, dy);
+                        }
+                    }
+                }
                 outside = match outside {
                     None if bit == art::FERMATA => Some(priority::FERMATA),
                     None => None,
