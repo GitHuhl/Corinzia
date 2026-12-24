@@ -5,7 +5,7 @@ BarNumber 0.18 0.05 1 20
 Beam 0.18 0.17 6 52
 Clef 0.15 0.08 4 4
 Dots 0.27 0.00 0 0
-DynamicText 0.22 0.28 0 10
+DynamicText 0.22 0.28 0 11
 Flag 0.06 0.07 12 23
 Hairpin 0.09 0.23 0 6
 InstrumentName 0.74 0.09 4 4
