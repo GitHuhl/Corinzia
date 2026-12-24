@@ -73,7 +73,7 @@ collision tests run in Bravura, as scores are engraved.
 | Part | Status | LilyPond source | Notes |
 |---|---|---|---|
 | Slur scoring (ends, slope, encompass, edges) and shape | Ported | `slur-scoring.cc`, `slur-configuration.cc`, `bezier-bow.cc`, `scm/layout-slur.scm` | |
-| Tie formatting, directions and shape | Ported | `tie-formatting-problem.cc`, `tie-configuration.cc`, `tie.cc` | |
+| Tie formatting, directions and shape | Partly ported | `tie-formatting-problem.cc`, `tie-configuration.cc`, `tie.cc` | Not yet: the ends' x from the chord outline at the tie's height (`get_attachment`, `set_chord_outline`: below or above the heads a tie reaches three quarters across them, `skyline-padding` 0.05, `note-head-gap` 0.2, `stem-gap` 0.35). Ours always start at the head's right edge and end at the next head's left edge, so ties outside the heads are much shorter than LilyPond's (Beethoven: up to 3.6 spaces), and scripts that LilyPond keeps clear of them sit a space nearer the note |
 | Grace-note slurs: an acciaccatura or appoggiatura slurred to its main note | Ported | `ly/grace-init.ly` (`\acciaccatura`, `\appoggiatura` add a slur), scored as any slur | PR 107 |
 
 ## Marks around the staff
