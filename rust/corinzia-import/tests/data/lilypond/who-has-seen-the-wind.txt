@@ -12,7 +12,7 @@ LyricText 0.02 0.44 0 0
 MetronomeMark 0.08 0.02 0 0
 NoteHead 0.00 0.00 0 0
 Rest 0.03 0.00 0 0
-Script 0.04 0.05 0 0
+Script 0.04 0.07 0 0
 Stem 0.02 0.03 0 0
 SystemStartBar 0.24 0.14 0 0
 SystemStartBrace 0.38 0.05 0 0

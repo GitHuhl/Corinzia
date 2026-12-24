@@ -205,7 +205,18 @@ impl<'a> Engraver<'a> {
                 let item = Item::glyph(g, x, top - 0.25 + b.sw.1, n.id);
                 let me = crate::shape::item_pair(&item, self.font);
                 let support = self.sky[n.part].pair();
-                let rise = me.down.padded(SCRIPT_HORIZON_PADDING).distance(&support.up, 0.0) + padding as f64;
+                let mut rise = me.down.padded(SCRIPT_HORIZON_PADDING).distance(&support.up, 0.0) + padding as f64;
+                // `add-stem-support`: the note's own stem pointing this way
+                // counts at its full height across the script's width
+                // (`skyp[dir].set_minimum_height (max_height)`).
+                let bottom = item.bounds(self.font)[3];
+                if n.has_stem() && n.stem_up {
+                    rise = rise.max((bottom - (self.notes[i].stem_end - padding)) as f64);
+                }
+                // The staff joins the support (`include_staff`): its extent
+                // reaches half a line's thickness past the outer line.
+                let staff = top - self.font.defaults.staff_line_thickness / 2.0;
+                rise = rise.max((bottom - (staff - padding.max(0.25))) as f64);
                 let item = if rise.is_finite() && rise > 0.0 { item.translated(0.0, -rise as f32) } else { item };
                 outside = match outside {
                     None if bit == art::FERMATA => Some(priority::FERMATA),
