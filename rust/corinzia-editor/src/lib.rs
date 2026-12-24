@@ -862,7 +862,7 @@ impl PopoverKind {
             PopoverKind::Composer => "J. S. Bach",
             PopoverKind::Instrument => "Piccolo, Clarinet in A, Flute…; empty removes",
             PopoverKind::Transpose => "up M2, down P5, -m3, octave; to Eb",
-            PopoverKind::LyricsLanguage => "English, Turkish or Finnish: how this staff's lyrics are sung",
+            PopoverKind::LyricsLanguage => "English, Turkish, Finnish or Spanish: how this staff's lyrics are sung",
             PopoverKind::Intervals => "3 5 (a triad), -8, m3, P5, M6: from the lowest note",
             PopoverKind::Filter => "top, bottom, voice 2, above C5, F#, staccato, tied, rests, dynamics mf, lyrics",
             PopoverKind::ChantLyric => "Syllable; space = next neume, - = the word goes on",

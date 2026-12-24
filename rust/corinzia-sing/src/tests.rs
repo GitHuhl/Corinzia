@@ -84,5 +84,7 @@ fn lyrics_are_read_in_their_language() {
     assert_eq!(read_as("jo", false, LyricLanguage::Finnish), ("j".into(), "o".into()));
     assert_eq!(read_as("jo", false, LyricLanguage::Turkish), ("ʒ".into(), "o".into()));
     assert_eq!(read_as("hy", true, LyricLanguage::Finnish).1, "y");
+    // Spanish: "j" is [x].
+    assert_eq!(read_as("jo", false, LyricLanguage::Spanish), ("x".into(), "o".into()));
     assert_ne!(read_as("vää", false, LyricLanguage::Finnish).1, read_as("vää", false, LyricLanguage::English).1);
 }

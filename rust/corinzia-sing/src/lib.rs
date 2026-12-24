@@ -12,6 +12,7 @@
 use chimera::anatomy::human::{BodyMix, HumanBody, BODY_CHILD, BODY_FEMALE, BODY_MALE};
 use chimera::phonetics::english::EnglishG2P;
 use chimera::phonetics::mandarin::MandarinLexicon;
+use chimera::phonetics::spanish::SpanishG2P;
 use chimera::phonetics::sing::{plan_song, SongOptions, SungNote};
 use chimera::phonetics::syllables::{lyrics_in, Lang};
 use chimera::phonetics::Syllable;
@@ -117,6 +118,11 @@ fn read(text: &str, lang: LyricLanguage) -> Vec<Syllable> {
         LyricLanguage::English => Lang::En,
         LyricLanguage::Turkish => Lang::Tr,
         LyricLanguage::Finnish => Lang::Fi,
+        LyricLanguage::Spanish => {
+            // Spanish reads its words through its own G2P (default dialect).
+            static ES: OnceLock<SpanishG2P> = OnceLock::new();
+            return lyrics_in(text, ES.get_or_init(SpanishG2P::new), zh, Lang::Es);
+        }
     };
     lyrics_in(text, g, zh, lang)
 }
