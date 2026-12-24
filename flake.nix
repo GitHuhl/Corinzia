@@ -53,7 +53,7 @@
         "chimera-0.2.3" = "sha256-i9UceLdLzKRp013yx/qw/VDT+HYnffZr0zu5rbS2oeQ=";
         "piano-core-0.2.1" = "sha256-M2JJ9C9huh/Z8VCjfJUocDu4HWvi9Jj7mi4yAn9/1aI=";
         "gatorbass-dsp-0.1.0" = "sha256-XBFAVj3xXCTlumhZOd0S30Q5Vv0cXbnh4SbbcijTMDs=";
-        "struckkit-dsp-0.1.0" = "sha256-IAWOU4C2U4NMhHwm7webo5+2uKpE4cpAlWMST6zYrOI=";
+        "struckkit-dsp-0.1.0" = "sha256-FgwMHVgL0ZUplMvgVvFgAcirNbG5GhWzL40YD3sMDlE=";
       };
 
       corinzia = pkgs: pkgs.rustPlatform.buildRustPackage {
