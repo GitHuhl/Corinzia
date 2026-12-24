@@ -10,13 +10,13 @@ Hairpin 0.01 0.05 0 0
 InstrumentName 0.83 0.09 0 0
 MetronomeMark 0.05 0.17 0 0
 NoteHead 0.00 0.00 1 1
-RehearsalMark 0.20 4.68 0 0
+RehearsalMark 0.20 4.70 0 0
 Rest 0.00 0.01 0 0
-Script 0.01 0.04 2 2
+Script 0.01 0.02 2 2
 Slur 0.04 0.03 0 0
 Stem 0.00 0.03 0 0
 StemTremolo 0.15 0.00 0 0
-SystemStartBar 0.06 0.39 0 0
-SystemStartBracket 0.57 0.39 0 0
+SystemStartBar 0.06 0.35 0 0
+SystemStartBracket 0.57 0.35 0 0
 TextScript 0.00 0.04 0 0
 TimeSignature 0.14 0.00 0 0

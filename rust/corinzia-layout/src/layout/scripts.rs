@@ -11,8 +11,38 @@ use super::*;
 /// Glissando's `bound-details` padding at each end.
 const GLISS_PADDING: f32 = 0.5;
 
+/// Script `horizon-padding` (`define-grobs.scm`).
+const SCRIPT_HORIZON_PADDING: f64 = 0.1;
+
 impl<'a> Engraver<'a> {
     pub(super) fn draw_marks(&mut self) {
+        // Each note's drawn heads, by the note (a script's support).
+        let mut head_of: std::collections::HashMap<u64, u64> = Default::default();
+        for n in &self.notes {
+            for h in &n.heads {
+                head_of.insert(h.id, n.id);
+            }
+        }
+        // A script's support besides the stem (`script-engraver.cc`):
+        // its note's heads and their accidentals (drawn under the head's
+        // id), and the ties starting or ending there.
+        let mut heads: std::collections::HashMap<u64, Vec<usize>> = Default::default();
+        let index: std::collections::HashMap<u64, usize> = self.notes.iter().enumerate().map(|(k, n)| (n.id, k)).collect();
+        for (k, it) in self.out.items.iter().enumerate() {
+            let Some(&note) = head_of.get(&it.id()) else { continue };
+            match it {
+                Item::Glyph { .. } => heads.entry(note).or_default().push(k),
+                Item::Crescent { .. } => {
+                    heads.entry(note).or_default().push(k);
+                    // The note the tie ends on: the voice's next.
+                    let a = &self.notes[index[&note]];
+                    if let Some(b) = self.notes.iter().find(|b| b.part == a.part && b.voice == a.voice && b.start == a.start + a.dur && !b.rest) {
+                        heads.entry(b.id).or_default().push(k);
+                    }
+                }
+                _ => {}
+            }
+        }
         for i in 0..self.notes.len() {
             let n = self.notes[i].clone();
             if !n.first || n.rest {
@@ -21,23 +51,32 @@ impl<'a> Engraver<'a> {
             let top = self.top(n.part);
             let poly = self.notes.iter().any(|o| o.part == n.part && o.measure == n.measure && o.voice != n.voice && !o.whole_bar);
             if !n.rest {
-                // Close articulations as LilyPond's Script: on the notehead
-                // side (side-relative-direction DOWN), or for the voice in
-                // polyphony; stacked outwards by script-priority, each
-                // `padding` clear of the note and of the scripts before it.
-                // Staccato, staccatissimo, tenuto and marcato are quantized
-                // into the staff's spaces; the rest keep clear of the staff
-                // too (it joins their support), by at least staff-padding.
+                // Close articulations as LilyPond's Script, each placed by
+                // `Side_position_interface::aligned_side`
+                // (`side-position-interface.cc`): direction from
+                // `side-relative-direction` DOWN (away from the stem), or
+                // the voice's in polyphony; in `script-priority` order
+                // (`Script_column::order_grobs`), each one's support being
+                // the note's heads, its stem when pointing that way
+                // (`add-stem-support`: the stem's skyline raised to its tip
+                // all along), and the scripts before it. The offset is the
+                // skyline distance (`horizon-padding` 0.1) plus `padding`;
+                // then `quantize-position` puts the script in a space when
+                // it falls within the staff widened by one position (or
+                // between the head and the staff), else `staff-padding`
+                // keeps it off the staff, whose extent then joins the
+                // support (`include_staff`).
                 let below = if poly { n.voice.is_multiple_of(2) } else { n.stem_up };
-                let dir = if below { 1.0 } else { -1.0 }; // y down
+                let dir = if below { 1.0f32 } else { -1.0 }; // y down
                 let stem_side = n.has_stem() && n.stem_up != below;
-                let outer = if below { n.heads[0].pos } else { n.heads[n.heads.len() - 1].pos };
-                let mut edge = self.y(n.part, outer) + dir * 0.5;
-                if stem_side {
-                    let stem = self.notes[i].stem_end + if n.beamed { dir * 0.25 } else { 0.0 };
-                    edge = if below { edge.max(stem) } else { edge.min(stem) };
+                let mut support = crate::shape::SkyPair::default();
+                for it in heads.get(&n.id).into_iter().flatten() {
+                    support.merge(&crate::shape::item_pair(&self.out.items[*it], self.font));
                 }
-                let staff_edge = if below { top + 4.0 } else { top };
+                // The stem's far end, flattened across (a beamed stem's
+                // stencil reaches the beam's outer edge, `stem.cc`).
+                let stem_tip = stem_side.then(|| self.notes[i].stem_end + if n.beamed { dir * self.font.defaults.beam_thickness / 2.0 } else { 0.0 });
+                let staff_ext = if below { top + 4.0 + self.font.defaults.staff_line_thickness / 2.0 } else { top - self.font.defaults.staff_line_thickness / 2.0 };
                 // (bit, above, below, script-priority, padding, quantized)
                 let mut list = [
                     (art::STACCATO, Glyph::StaccatoAbove, Glyph::StaccatoBelow, -100, 0.2, true),
@@ -53,31 +92,58 @@ impl<'a> Engraver<'a> {
                     }
                     let g = if below { down_g } else { up_g };
                     let bb = self.font.bbox(g);
-                    // Glyph extent below and above its origin (y down).
-                    let (asc, desc) = (bb.ne.1, -bb.sw.1);
-                    let half = (asc + desc) / 2.0;
-                    let mut near = edge + dir * padding;
-                    if !quantized {
-                        near = if below { near.max(staff_edge + 0.25) } else { near.min(staff_edge - 0.25) };
-                    }
-                    let mut centre = near + dir * half;
-                    if quantized {
-                        // Side_position_interface's quantize-position.
-                        let p = (top + 2.0 - centre) * 2.0;
-                        if p.abs() <= 5.0 {
-                            let mut r = if below { p.floor() } else { p.ceil() };
-                            if (r as i32) % 2 == 0 && r.abs() <= 4.0 {
-                                r -= dir;
-                            }
-                            centre = top + 2.0 - r / 2.0;
-                        }
-                    }
-                    // Toward the stem when on its side (toward-stem-shift).
+                    // `toward-stem-shift` 1.0 for the dots on the stem's side.
                     let cx = if stem_side && matches!(bit, art::STACCATO | art::STACCATISSIMO) { n.stem_x } else { self.head_mid(&n) };
                     let x = cx - (bb.sw.0 + bb.ne.0) / 2.0;
-                    let y = centre + (asc - desc) / 2.0; // origin from centre
-                    self.push(Item::glyph(g, x, y, n.id));
-                    edge = centre + dir * half;
+                    // Start with the glyph's near edge on the outer head's
+                    // centre line (inside its support), then move it out.
+                    let outer = self.y(n.part, if below { n.heads[0].pos } else { n.heads[n.heads.len() - 1].pos });
+                    let start = if below { outer + bb.ne.1 } else { outer + bb.sw.1 };
+                    let item = Item::glyph(g, x, start, n.id);
+                    let me = crate::shape::item_pair(&item, self.font);
+                    let ib = item.bounds(self.font);
+                    let near = if below { ib[1] } else { ib[3] };
+                    let (mine, theirs) = if below { (&me.up, &support.down) } else { (&me.down, &support.up) };
+                    let mut off = mine.padded(SCRIPT_HORIZON_PADDING).distance(theirs, 0.0) as f32;
+                    if !off.is_finite() {
+                        off = 0.0;
+                    }
+                    if let Some(tip) = stem_tip {
+                        off = off.max(dir * (tip - near));
+                    }
+                    if !quantized {
+                        off = off.max(dir * (staff_ext - near));
+                    }
+                    off += padding;
+                    let mut y = start + dir * off;
+                    let centre = |y: f32| y - (bb.ne.1 + bb.sw.1) / 2.0; // y down
+                    if quantized {
+                        // Staff position of the script's centre (its feta
+                        // reference point).
+                        let position = (top + 2.0 - centre(y)) * 2.0;
+                        let rounded = if below { position.floor() } else { position.ceil() };
+                        // (LilyPond's `dir * position < 0`, its direction up.)
+                        let between = -dir * position < 0.0;
+                        if position.abs() <= 5.0 || between {
+                            let mut r = rounded;
+                            // On a staff or ledger line: half a space out.
+                            if (r as i32) % 2 == 0 {
+                                r -= dir;
+                            }
+                            y -= (r - position) * 0.5;
+                        }
+                    } else {
+                        // `staff-padding` 0.25 from the staff's extent.
+                        let ib = item.translated(0.0, y - start).bounds(self.font);
+                        let near = if below { ib[1] } else { ib[3] };
+                        let need = 0.25 - dir * (near - staff_ext);
+                        if need > 0.0 {
+                            y += dir * need;
+                        }
+                    }
+                    let placed = Item::glyph(g, x, y, n.id);
+                    support.merge(&crate::shape::item_pair(&placed, self.font));
+                    self.push(placed);
                 }
                 if n.art & art::TREMOLO != 0 {
                     // Through the stem, midway along its free part (from the
@@ -193,12 +259,28 @@ impl<'a> Engraver<'a> {
                 }
                 let b = self.font.bbox(g);
                 let x = self.head_mid(&n) - (b.sw.0 + b.ne.0) / 2.0;
-                let (x0, x1) = (x + b.sw.0, x + b.ne.0);
+                // Side position (`side-position-interface.cc`
+                // `aligned_side`): `staff-padding` above the staff, then
+                // `padding` clear of the support's skylines (everything
+                // already in the staff, the scripts before included),
+                // measured with `horizon-padding` 0.1.
                 let top = self.top(n.part);
-                let objects = self.sky[n.part].objects_over(x0, x1).map(|r| r[1]).fold(f32::MAX, f32::min);
-                let bottom = (objects - padding).min(top - padding.max(0.25));
-                let y = bottom + b.sw.1;
-                let item = Item::glyph(g, x, y, n.id);
+                let item = Item::glyph(g, x, top - 0.25 + b.sw.1, n.id);
+                let me = crate::shape::item_pair(&item, self.font);
+                let support = self.sky[n.part].pair();
+                let mut rise = me.down.padded(SCRIPT_HORIZON_PADDING).distance(&support.up, 0.0) + padding as f64;
+                // `add-stem-support`: the note's own stem pointing this way
+                // counts at its full height across the script's width
+                // (`skyp[dir].set_minimum_height (max_height)`).
+                let bottom = item.bounds(self.font)[3];
+                if n.has_stem() && n.stem_up {
+                    rise = rise.max((bottom - (self.notes[i].stem_end - padding)) as f64);
+                }
+                // The staff joins the support (`include_staff`): its extent
+                // reaches half a line's thickness past the outer line.
+                let staff = top - self.font.defaults.staff_line_thickness / 2.0;
+                rise = rise.max((bottom - (staff - padding.max(0.25))) as f64);
+                let item = if rise.is_finite() && rise > 0.0 { item.translated(0.0, -rise as f32) } else { item };
                 outside = match outside {
                     None if bit == art::FERMATA => Some(priority::FERMATA),
                     None => None,
