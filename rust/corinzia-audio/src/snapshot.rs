@@ -33,6 +33,9 @@ pub enum Kind {
     Send { index: u32 },
     /// Pitch bend to the node's instrument, -1..1 in `velocity`.
     PitchBend,
+    /// A choke on `key`: a cymbal grabbed by the player's hand (a note
+    /// choke, or key pressure to a MIDI instrument).
+    Choke,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -816,6 +819,12 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
             let base = ScheduledNote { kind: Kind::Note, at: on, node, note_id, port, channel, key, on: true, velocity: n.velocity, element: n.element };
             notes.push(base);
             notes.push(ScheduledNote { at: off, on: false, ..base });
+            // A choke: grabbed at the note's written end, so it rings for
+            // its written length whatever its gate.
+            if n.arts & corinzia_score::score::art::CHOKE != 0 {
+                let grab = start.saturating_add(((perf.tempo.seconds_at(last.full_off_q) + last.timing_sec) * sample_rate).round() as i64).max(on.saturating_add(1));
+                notes.push(ScheduledNote { kind: Kind::Choke, at: grab, note_id: -1, on: false, velocity: 1.0, ..base });
+            }
             note_id = note_id.wrapping_add(1) & 0x7fff_ffff;
         }
         // The built-in instruments: the dynamic as CC1 (following hairpins

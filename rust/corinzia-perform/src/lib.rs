@@ -31,7 +31,7 @@ pub const STACCATO_SECONDS: (f64, f64) = (0.2, 0.06);
 pub const STACCATISSIMO_SECONDS: (f64, f64) = (0.09, 0.04);
 
 /// Fraction of the written length that sounds.
-pub fn gate_factor(a: u16) -> f64 {
+pub fn gate_factor(a: u32) -> f64 {
     if a & art::STACCATISSIMO != 0 {
         0.25
     } else if a & art::STACCATO != 0 {
@@ -48,7 +48,7 @@ pub fn gate_factor(a: u16) -> f64 {
 }
 
 /// How much an accent lifts the attack (the note then settles back).
-pub fn accent_factor(a: u16) -> f32 {
+pub fn accent_factor(a: u32) -> f32 {
     if a & art::MARCATO != 0 {
         1.25
     } else if a & art::ACCENT != 0 {
@@ -119,7 +119,7 @@ pub fn flags_of(duration: Frac) -> u8 {
     flags
 }
 
-pub fn ornament_figure(main: Pitch, length: Frac, a: u16, key_fifths: i32) -> Vec<FigureNote> {
+pub fn ornament_figure(main: Pitch, length: Frac, a: u32, key_fifths: i32) -> Vec<FigureNote> {
     let neighbour = |dir: i32| {
         let d = edit::diatonic(main) + dir;
         edit::from_diatonic(d, edit::key_alter(key_fifths, d.rem_euclid(7)))
@@ -453,7 +453,7 @@ pub struct PerformedNote {
     /// accent, an sfz or an fp).
     pub sustain: f32,
     /// Its written articulations (`art::*`).
-    pub arts: u16,
+    pub arts: u32,
     /// Where the player puts it against the beat, seconds: + behind, −
     /// ahead (see [`timing`]); the whole note moves, its length kept.
     pub timing_sec: f64,
@@ -505,7 +505,7 @@ pub fn technique_of(text: &str) -> Option<&'static str> {
 }
 
 /// A note's articulation for expression maps (the strongest it has).
-fn articulation_of(arts: u16, legato: bool) -> Option<&'static str> {
+fn articulation_of(arts: u32, legato: bool) -> Option<&'static str> {
     [(art::STACCATISSIMO, 0), (art::STACCATO, 1), (art::MARCATO, 2), (art::ACCENT, 3), (art::TENUTO, 4), (art::TREMOLO, 5), (art::TRILL, 6)]
         .iter()
         .find(|(bit, _)| arts & bit != 0)

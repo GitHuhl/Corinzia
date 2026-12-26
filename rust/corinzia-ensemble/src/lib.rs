@@ -320,6 +320,27 @@ impl Synth {
         }
     }
 
+    /// The channel's drum kit, if it plays one.
+    fn kit_on(&mut self, channel: i16) -> Option<&mut struckkit_dsp::kit::Instrument> {
+        let c = self.channels.get(channel as usize)?;
+        if patches::PATCHES[c.patch].model != patches::Model::Kit {
+            return None;
+        }
+        self.kits.on(channel)
+    }
+
+    /// A choke: on a drum kit, a hand grabs the cymbal the key plays (it
+    /// rings on through a plain note-off); anything else just stops.
+    fn choke(&mut self, note_id: i32, channel: i16, key: i16) {
+        if (0..16).contains(&channel) && key >= 0 {
+            if let Some(kit) = self.kit_on(channel) {
+                kit.choke(key as i32);
+                return;
+            }
+        }
+        self.note_off(note_id, channel, key);
+    }
+
     fn control(&mut self, ch: usize, cc: u8, value: u8) {
         let x = value as f32 / 127.0;
         let c = &mut self.channels[ch];
@@ -417,9 +438,13 @@ impl Synth {
                     let n = &*(h as *const clap_event_note);
                     self.note_on(n.note_id, n.port_index, n.channel, n.key, n.velocity);
                 }
-                CLAP_EVENT_NOTE_OFF | CLAP_EVENT_NOTE_CHOKE => {
+                CLAP_EVENT_NOTE_OFF => {
                     let n = &*(h as *const clap_event_note);
                     self.note_off(n.note_id, n.channel, n.key);
+                }
+                CLAP_EVENT_NOTE_CHOKE => {
+                    let n = &*(h as *const clap_event_note);
+                    self.choke(n.note_id, n.channel, n.key);
                 }
                 CLAP_EVENT_MIDI => {
                     let m = &*(h as *const clap_event_midi);
@@ -429,6 +454,12 @@ impl Synth {
                         (0x90, v) if v > 0 => self.note_on(-1, m.port_index as i16, ch as i16, key, v as f64 / 127.0),
                         (0x80, _) | (0x90, _) => self.note_off(-1, ch as i16, key),
                         (0xB0, v) => self.control(ch, key as u8, v),
+                        // Key pressure: the electronic kits' cymbal choke.
+                        (0xA0, v) => {
+                            if let Some(kit) = self.kit_on(ch as i16) {
+                                kit.key_pressure(key as i32, v as f32 / 127.0);
+                            }
+                        }
                         (0xE0, msb) => {
                             let value = (key as u16 & 0x7f) | ((msb as u16 & 0x7f) << 7);
                             self.channels[ch].bend = (value as f32 - 8192.0) / 8192.0 * 2.0;

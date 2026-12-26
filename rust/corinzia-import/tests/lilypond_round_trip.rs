@@ -16,7 +16,7 @@ use std::fmt::Write;
 
 /// A note as it sounds: start, length, pitches; marks, dynamic, syllables,
 /// lines it starts or ends; its graces (pitches, slashed); fingers.
-type Sounding = (Frac, Frac, Vec<(u8, i8, i8)>, u16, Option<String>, Vec<String>, u16, Vec<(Vec<(u8, i8, i8)>, bool)>, Vec<u8>);
+type Sounding = (Frac, Frac, Vec<(u8, i8, i8)>, u32, Option<String>, Vec<String>, u16, Vec<(Vec<(u8, i8, i8)>, bool)>, Vec<u8>);
 
 /// Each staff's voices: their notes as they sound.
 fn sounding(s: &Score) -> Vec<Vec<Vec<Sounding>>> {

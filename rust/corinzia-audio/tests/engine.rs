@@ -1285,3 +1285,41 @@ fn the_score_pedal_reaches_the_builtin_piano_as_its_sustain_pedal() {
     assert!(pedal[0].1 && (pedal[0].0 - 0.04).abs() < 0.01, "{pedal:?}");
     assert!(!pedal[1].1 && (pedal[1].0 - 1.0).abs() < 0.01, "{pedal:?}");
 }
+
+/// A choke on a cymbal: scheduled at the note's written end (it rings for
+/// its written length), and on the built-in drum kit a hand grabs the
+/// cymbal there, where a plain note-off would let it ring on.
+#[test]
+fn a_choked_cymbal_stops_at_its_written_end() {
+    let kit = |choke: bool| {
+        let mut p = project();
+        p.instruments[0].kind = corinzia_model::catalog::kind("drum-set");
+        p.instruments[0].clef = "percussion".into();
+        p.instruments[0].drums = p.instruments[0].kind.map(|k| k.default_drums()).unwrap_or_default();
+        p.tracks[0].program = Some(0);
+        p.tracks[0].bank = Some(corinzia_ensemble::patches::DRUM_BANK);
+        p.tracks[0].midi_channel = 9;
+        // The crash (B5) alone, a quarter, choked or not.
+        let crash = Event { id: 10, kind: EventKind::Note, start: Frac::ZERO, duration: Frac::new(1, 4), heads: vec![Head { id: 11, pitch: Pitch { step: 6, alter: 0, octave: 5 }, tie: false, velocity: 0 }], articulations: if choke { corinzia_score::score::art::CHOKE } else { 0 }, dynamic: Some(6), spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
+        let rest = Event { id: 20, kind: EventKind::Rest, start: Frac::new(1, 4), duration: Frac::new(3, 4), heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
+        p.movements[0].lanes[0].voices[0].events = Arc::new(vec![crash, rest]);
+        let mut pool = PluginPool::new(SR, 256);
+        let snap = snapshot::build_from_pool(&p, SR, 1, &[0], &mut pool);
+        let chokes: Vec<(f64, i16)> = snap.notes.iter().filter(|e| e.kind == snapshot::Kind::Choke).map(|e| (e.at as f64 / SR, e.key)).collect();
+        let (mut ui, mut eng) = engine::new(SR, 256);
+        ui.swap(snap);
+        ui.play();
+        let (l, _) = eng.render_offline((1.5 * SR) as usize);
+        (chokes, l)
+    };
+    let (none, free) = kit(false);
+    let (chokes, held) = kit(true);
+    assert!(none.is_empty());
+    // A quarter at 120: grabbed half a second in, on the crash's key.
+    assert_eq!(chokes.len(), 1, "{chokes:?}");
+    assert!((chokes[0].0 - 0.5).abs() < 0.03 && chokes[0].1 == 49, "{chokes:?}");
+    let tail = (0.9 * SR) as usize..(1.5 * SR) as usize;
+    let (f, h) = (rms(&free[tail.clone()]), rms(&held[tail]));
+    assert!(f > 1e-5, "the crash rings on unchoked: {f}");
+    assert!(h < 0.1 * f, "choked {h} vs free {f}");
+}
