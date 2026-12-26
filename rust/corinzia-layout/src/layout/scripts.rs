@@ -84,10 +84,23 @@ impl<'a> Engraver<'a> {
 
     /// Scripts drawn before the slurs that go around them (accents).
     pub(super) fn avoid_slurs_after(&mut self) {
-        for (k, note, part, up) in std::mem::take(&mut self.around_slur) {
+        for (item, note, avoid, p) in std::mem::take(&mut self.outside_slur) {
+            let part = self.notes.iter().find(|n| n.id == note).map_or(0, |n| n.part);
+            let item = match self.slur_over(part, note) {
+                Some(curve) => {
+                    let dy = outside_slur_shift(&curve, item.bounds(self.font), true, avoid);
+                    if dy != 0.0 { item.translated(0.0, dy) } else { item }
+                }
+                None => item,
+            };
+            let mut o = Outside::new(part, p, true, 0.0);
+            o.items.push(item);
+            self.outside(o);
+        }
+        for (k, note, part, up, avoid) in std::mem::take(&mut self.around_slur) {
             let Some(curve) = self.slur_over(part, note) else { continue };
             let b = self.out.items[k].bounds(self.font);
-            let dy = outside_slur_shift(&curve, b, up, AvoidSlur::Around);
+            let dy = outside_slur_shift(&curve, b, up, avoid);
             if dy != 0.0 {
                 let it = std::mem::replace(&mut self.out.items[k], Item::line(0.0, 0.0, 0.0, 0.0, 0.0, 0));
                 self.out.items[k] = it.translated(0.0, dy);
@@ -224,7 +237,7 @@ impl<'a> Engraver<'a> {
                     let placed = Item::glyph(g, x, y, n.id);
                     support.merge(&crate::shape::item_pair(&placed, self.font));
                     if bit == art::ACCENT {
-                        self.around_slur.push((self.out.items.len(), n.id, n.part, !below));
+                        self.around_slur.push((self.out.items.len(), n.id, n.part, !below, AvoidSlur::Around));
                     }
                     self.push(placed);
                 }
@@ -363,30 +376,33 @@ impl<'a> Engraver<'a> {
                 // reaches half a line's thickness past the outer line.
                 let staff = top - self.font.defaults.staff_line_thickness / 2.0;
                 rise = rise.max((bottom - (staff - padding.max(0.25))) as f64);
-                let mut item = if rise.is_finite() && rise > 0.0 { item.translated(0.0, -rise as f32) } else { item };
-                // `avoid-slur`: the trill outside, the rest around (the turn
-                // inside: not yet among a slur's encompassed objects here).
-                if bit != art::TURN {
-                    if let Some(curve) = self.slur_over(n.part, n.id) {
-                        let avoid = if bit == art::TRILL { AvoidSlur::Outside } else { AvoidSlur::Around };
-                        let dy = outside_slur_shift(&curve, item.bounds(self.font), true, avoid);
-                        if dy != 0.0 {
-                            item = item.translated(0.0, dy);
-                        }
-                    }
-                }
+                let item = if rise.is_finite() && rise > 0.0 { item.translated(0.0, -rise as f32) } else { item };
+                // `avoid-slur`: the trill outside, the turn inside (the slur
+                // drawn next encompasses it), the rest around; moved once
+                // the slurs are drawn.
+                let avoid = match bit {
+                    art::TURN => None,
+                    art::TRILL => Some(AvoidSlur::Outside),
+                    _ => Some(AvoidSlur::Around),
+                };
                 outside = match outside {
                     None if bit == art::FERMATA => Some(priority::FERMATA),
                     None => None,
                     Some(p) => Some(p + 0.1),
                 };
-                match outside {
-                    Some(p) => {
+                match (outside, avoid) {
+                    (Some(p), Some(a)) => self.outside_slur.push((item, n.id, a, p)),
+                    (Some(p), None) => {
                         let mut o = Outside::new(n.part, p, true, 0.0);
                         o.items.push(item);
                         self.outside(o);
                     }
-                    None => self.place(n.part, item),
+                    (None, a) => {
+                        if let Some(a) = a {
+                            self.around_slur.push((self.out.items.len(), n.id, n.part, true, a));
+                        }
+                        self.place(n.part, item);
+                    }
                 }
             }
         }

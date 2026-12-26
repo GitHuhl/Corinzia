@@ -2083,3 +2083,37 @@ fn a_half_note_in_four_four_gets_its_rest() {
     let l = layout_line(&s, &Options::default());
     assert_eq!(glyphs(&l, Glyph::RestHalf).len(), 1, "the bar's second half is a half rest");
 }
+
+#[test]
+fn a_slur_keeps_a_turn_inside() {
+    // `avoid-slur` inside: the slur goes over the turn, which stays by its note.
+    let s = score(&[("treble", &["e''4( f''\\turn g'' a'')"])], (4, 4), 0);
+    let l = layout_line(&s, &Options::default());
+    let turn = glyphs(&l, Glyph::Turn);
+    assert_eq!(turn.len(), 1);
+    let t = l.items.iter().find(|i| matches!(i, Item::Glyph { glyph, .. } if *glyph == Glyph::Turn.codepoint())).unwrap();
+    let tb = t.bounds(corinzia_layout::font::Font::bravura());
+    let slur = l
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Crescent { from, c1, c2, to, .. } if from.x < tb[0] && to.x > tb[2] => Some((*from, *c1, *c2, *to)),
+            _ => None,
+        })
+        .expect("a slur over the turn");
+    // The slur's curve over the turn's middle, y down.
+    let xm = (tb[0] + tb[2]) / 2.0;
+    let (a, b, c, d) = slur;
+    let mut best = (f32::INFINITY, 0.0);
+    for k in 0..=200 {
+        let t = k as f32 / 200.0;
+        let u = 1.0 - t;
+        let x = u * u * u * a.x + 3.0 * u * u * t * b.x + 3.0 * u * t * t * c.x + t * t * t * d.x;
+        let y = u * u * u * a.y + 3.0 * u * u * t * b.y + 3.0 * u * t * t * c.y + t * t * t * d.y;
+        if (x - xm).abs() < best.0 {
+            best = ((x - xm).abs(), y);
+        }
+    }
+    assert!(best.1 < tb[1], "slur at {} not above the turn's top {}", best.1, tb[1]);
+    preview("turn-in-slur", &l);
+}

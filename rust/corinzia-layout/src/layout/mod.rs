@@ -334,8 +334,11 @@ struct Engraver<'a> {
     /// avoid them (`avoid-slur` outside or around).
     slurs_drawn: Vec<(usize, crate::slur::Bezier, Vec<u64>)>,
     /// Scripts drawn before the slurs that must avoid them afterwards:
-    /// (item index, note, staff, up).
-    around_slur: Vec<(usize, u64, usize, bool)>,
+    /// (item index, note, staff, up, how).
+    around_slur: Vec<(usize, u64, usize, bool, scripts::AvoidSlur)>,
+    /// Ornaments stacked outside the staff that wait for the slurs:
+    /// (item, note, how, priority).
+    outside_slur: Vec<(Item, u64, scripts::AvoidSlur, f32)>,
 }
 
 /// A column of the spacing (LilyPond's paper column): a bar's opening
@@ -446,6 +449,7 @@ impl<'a> Engraver<'a> {
             outside: vec![],
             slurs_drawn: vec![],
             around_slur: vec![],
+            outside_slur: vec![],
         }
     }
 
@@ -471,14 +475,18 @@ impl<'a> Engraver<'a> {
         self.draw_tremolos_and_glissandi();
         self.draw_ties();
         self.draw_marks();
+        // The ornaments before the slurs: a slur encompasses the ones that
+        // keep inside it (the turn), and the rest move off it afterwards
+        // (`avoid-slur`).
+        self.build_skylines();
+        self.draw_fingering();
+        self.draw_ornaments();
         self.draw_slurs();
         self.avoid_slurs_after();
         self.draw_grace_slurs();
         self.draw_tabs();
         self.build_skylines();
         self.draw_tuplets();
-        self.draw_fingering();
-        self.draw_ornaments();
         self.draw_dynamics_and_hairpins();
         self.draw_lines(false);
         self.draw_texts(true);

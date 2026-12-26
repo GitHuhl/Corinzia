@@ -185,7 +185,12 @@ impl<'a> Engraver<'a> {
             let accidentals = [Glyph::Sharp, Glyph::Flat, Glyph::Natural, Glyph::DoubleSharp, Glyph::DoubleFlat].map(|g| g.codepoint());
             let skip = [Glyph::NoteheadBlack, Glyph::NoteheadHalf, Glyph::NoteheadWhole, Glyph::NoteheadDoubleWhole, Glyph::NoteheadDoubleWholeSquare, Glyph::Dot, Glyph::Flag8thUp, Glyph::Flag8thDown, Glyph::Flag16thUp, Glyph::Flag16thDown, Glyph::Flag32ndUp, Glyph::Flag32ndDown, Glyph::Flag64thUp, Glyph::Flag64thDown].map(|g| g.codepoint());
             let last_x = between.iter().map(|n| n.x).fold(f32::NEG_INFINITY, f32::max) + 0.5;
-            let around = [Glyph::AccentAbove, Glyph::AccentBelow].map(|g| g.codepoint());
+            // (Around or outside: accents, ornaments other than the turn,
+            // fermatas and bowings.)
+            // Each object widened by the slur's thickness (1.2 line
+            // thicknesses), half of it up and down (`get_extra_encompass_infos`).
+            const T: f32 = 0.12;
+            let around = [Glyph::AccentAbove, Glyph::AccentBelow, Glyph::Mordent, Glyph::Trill, Glyph::FermataAbove, Glyph::DownBow, Glyph::UpBow].map(|g| g.codepoint());
             let mut extra: Vec<slur::Extra> = self
                 .out
                 .items
@@ -209,11 +214,11 @@ impl<'a> Engraver<'a> {
                             let mid = |a: f32, b: f32, c: f32, d: f32| (a + 3.0 * b + 3.0 * c + d) / 8.0;
                             let ys = [from.y, to.y, mid(from.y, c1.y, c2.y, to.y), mid(from.y, d1.y, d2.y, to.y)];
                             let (y0, y1) = ys.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |a, &y| (a.0.min(y), a.1.max(y)));
-                            return Some(slur::Extra { x: (from.x.min(to.x), from.x.max(to.x)), y: (y0, y1), inside: true, penalty: 50.0 });
+                            return Some(slur::Extra { x: (from.x.min(to.x) - T, from.x.max(to.x) + T), y: (y0 - T / 2.0, y1 + T / 2.0), inside: true, penalty: 50.0, tie: Some([(from.x, from.y), (to.x, to.y)]) });
                         }
                         _ => return None,
                     };
-                    Some(slur::Extra { x: (r[0], r[2]), y: (r[1], r[3]), inside, penalty })
+                    Some(slur::Extra { x: (r[0] - T, r[2] + T), y: (r[1] - T / 2.0, r[3] + T / 2.0), inside, penalty, tie: None })
                 })
                 .collect();
             // Slurs inside this one on its side: their middles to clear, their
@@ -225,7 +230,7 @@ impl<'a> Engraver<'a> {
                     avoid_slurs.push(m);
                 }
                 for &(x, y) in [line.first(), line.get(line.len() / 2), line.last()].into_iter().flatten() {
-                    extra.push(slur::Extra { x: (x - 0.3, x + 0.3), y: (y - 0.2, y + 0.2), inside: false, penalty: 50.0 });
+                    extra.push(slur::Extra { x: (x - 0.3, x + 0.3), y: (y - 0.2, y + 0.2), inside: false, penalty: 50.0, tie: None });
                 }
             }
             let pb = slur::Problem { dir, staff_top: top, ends, columns, extra, avoid_slurs, cross_staff: sp.part != sp.to_part };
@@ -326,7 +331,7 @@ impl<'a> Engraver<'a> {
                 .filter(|it| heads.contains(&it.id()) && matches!(it, Item::Glyph { glyph, .. } if accidentals.contains(glyph)))
                 .map(|it| {
                     let r = it.bounds(self.font);
-                    slur::Extra { x: (r[0], r[2]), y: (r[1], r[3]), inside: false, penalty: 3.0 }
+                    slur::Extra { x: (r[0], r[2]), y: (r[1], r[3]), inside: false, penalty: 3.0, tie: None }
                 })
                 .collect();
             let pb = slur::Problem { dir, staff_top: self.top(n.part), ends: [first, last], columns, extra, avoid_slurs: Vec::new(), cross_staff: false };
