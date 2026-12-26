@@ -26,10 +26,10 @@ it, what changed upstream since, and how to move to a newer version.
 
 | Field | Value |
 |---|---|
-| Commit | `b2e681c3b48f18f7c9ed67e2bd08e8f8539f8160` |
-| Commit date | 2026-12-21 12:02 UTC ("Merge pull request #226 from eust-w/zh-speak-pr") |
-| Workspace version | 0.2.3 (`Cargo.toml`) |
-| Pinned on | 2026-12-23 |
+| Commit | `c485e8a41a0cd94e20a3e6eae13338d3630537df` |
+| Commit date | 2026-12-25 12:47 UTC (upstream `main`, after the 0.2.4 tag) |
+| Workspace version | 0.2.4 (`Cargo.toml`) |
+| Pinned on | 2026-12-26 |
 | From | our fork (`GitHuhl/chimera-vocal-synth`), synced with upstream `main` at this commit: no changes of ours yet |
 | How | a git dependency on the fork's `chimera` crate at that exact `rev` (not a branch) in `rust/corinzia-sing/Cargo.toml`, so a build never moves on its own |
 
@@ -111,6 +111,7 @@ can use them at once without waiting on upstream review:
 
 | Fork branch | What | Fork PR | Upstream PR | Upstream status |
 |---|---|---|---|---|
+| 2026-12-26 | `b2e681c` → `c485e8a` (31 commits; 0.2.4) | Fork synced with upstream. Airway keeps what unchanged geometry gives the solver between steps (#265: same samples, about 9–11 % less CPU); node geometry is now read-only from outside (we never wrote it). Turkish: long words split, stressed and voiced in linear time. Windows CLAP/VST3 plugin release and fixes: not used by us. No API we use changed. |
 | 2026-12-23 | `ea1e935` → `b2e681c` (#226; 85 commits) | Fork synced with upstream. Spanish front end (rule-based, with a dialect setting; trills and taps): offered as a staff's lyrics language (default dialect). Mandarin speech and many Mandarin consonant/vowel fixes; English curly-apostrophe and quote handling in lyrics. Fixes that reach us: a plan over 4000 gestures is scheduled whole (its tail was dropped before, so long phrases could go silent partway), and long words are no longer planned in quadratic time. `SongOptions.lang` dropped upstream (we never set it). Plugin fixes: not used by us. No API we use changed; Corinzia builds unchanged. |
 | | (none yet) | | | |
 
