@@ -320,7 +320,7 @@ impl Editor {
         }
     }
 
-    pub fn toggle_articulation(&mut self, flag: u16) {
+    pub fn toggle_articulation(&mut self, flag: u32) {
         if !self.picked.is_empty() {
             let Some(m) = self.movement() else { return };
             let set = !self.picked_events(m).iter().all(|(_, e, _)| e.articulations & flag != 0);

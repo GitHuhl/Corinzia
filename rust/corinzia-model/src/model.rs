@@ -113,7 +113,7 @@ pub struct Event {
     pub start: Frac,
     pub duration: Frac,
     pub heads: Vec<Head>,
-    pub articulations: u16, // corinzia_score::score::art bits
+    pub articulations: u32, // corinzia_score::score::art bits
     pub dynamic: Option<u8>, // an index into DYNAMICS
     pub spans: u16,          // corinzia_score::score::span bits
     pub lyrics: Vec<Lyric>,  // one syllable per verse

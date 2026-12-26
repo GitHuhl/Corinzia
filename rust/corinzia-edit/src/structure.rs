@@ -349,7 +349,7 @@ pub fn ending_label(passes: u8) -> String {
 }
 
 /// Ornament / articulation popover text -> articulation bit.
-pub fn parse_ornament(text: &str) -> Option<u16> {
+pub fn parse_ornament(text: &str) -> Option<u32> {
     Some(match text.trim().to_lowercase().as_str() {
         "tr" | "trill" => art::TRILL,
         "mordent" | "mord" | "m" => art::MORDENT,
@@ -364,6 +364,7 @@ pub fn parse_ornament(text: &str) -> Option<u16> {
         "tenuto" | "-" => art::TENUTO,
         "marcato" | "^" => art::MARCATO,
         "fermata" | "ferm" => art::FERMATA,
+        "choke" | "'" => art::CHOKE,
         "up bow" | "upbow" | "up-bow" | "v" => art::UP_BOW,
         "down bow" | "downbow" | "down-bow" | "n" => art::DOWN_BOW,
         _ => return None,
@@ -417,7 +418,7 @@ pub fn parse_trill_line(text: &str) -> bool {
 }
 
 /// Bowings typed into the technique popover.
-pub fn parse_bowing(text: &str) -> Option<u16> {
+pub fn parse_bowing(text: &str) -> Option<u32> {
     parse_ornament(text).filter(|b| *b & (art::UP_BOW | art::DOWN_BOW) != 0)
 }
 

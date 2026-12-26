@@ -715,7 +715,7 @@ struct StoredEvent {
     s: [i64; 2],
     d: [i64; 2],
     #[serde(default)]
-    a: u16,
+    a: u32,
     #[serde(default, rename = "dyn")]
     dynamic: Option<u8>,
     #[serde(default)]

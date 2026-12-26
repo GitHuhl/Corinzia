@@ -847,7 +847,7 @@ impl Engine {
         let mut n_done = 0;
         for n in snap.notes[..upto].iter().rev() {
             let key = match n.kind {
-                Kind::Note => continue,
+                Kind::Note | Kind::Choke => continue,
                 Kind::Cc(cc) => (1u64 << 60) | ((n.node as u64) << 8) | cc as u64,
                 Kind::Program => (5u64 << 60) | n.node as u64,
                 Kind::Gain => (2u64 << 60) | n.node as u64,
@@ -898,6 +898,17 @@ impl Engine {
             Kind::Send { index } => {
                 if let Some(s) = ns.sends.get_mut(index as usize) {
                     *s = n.velocity;
+                }
+            }
+            Kind::Choke => {
+                if ns.events.events.len() < EVENTS_PER_NODE {
+                    let header = |size: usize, type_: u16| clap_event_header { size: size as u32, time, space_id: CLAP_CORE_EVENT_SPACE_ID, type_, flags: 0 };
+                    ns.events.events.push(if ns.midi {
+                        let data = [0xa0 | (n.channel as u8 & 15), n.key as u8 & 0x7f, 127];
+                        EventSlot { midi: clap_event_midi { header: header(std::mem::size_of::<clap_event_midi>(), CLAP_EVENT_MIDI), port_index: n.port as u16, data } }
+                    } else {
+                        EventSlot { note: clap_event_note { header: header(std::mem::size_of::<clap_event_note>(), CLAP_EVENT_NOTE_CHOKE), note_id: -1, port_index: n.port, channel: n.channel, key: n.key, velocity: 0.0 } }
+                    });
                 }
             }
             Kind::PitchBend => {

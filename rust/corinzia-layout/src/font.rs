@@ -153,6 +153,7 @@ pub enum Glyph {
     NoteheadDiamondBlack, NoteheadDiamondHalf, NoteheadDiamondWhole, NoteheadTriangleBlack, NoteheadTriangleHalf, NoteheadTriangleWhole,
     Repeat1Bar, Repeat2Bars, Repeat4Bars, NoteheadSlash,
     FretDot, FretX, FretO, HarpPedalRaised, HarpPedalCentered, HarpPedalLowered, HarpPedalDivider,
+    ChokeCymbal,
 }
 
 impl Glyph {
@@ -218,6 +219,7 @@ impl Glyph {
             MarcatoAbove => ("articMarcatoAbove", 0xE4AC),
             MarcatoBelow => ("articMarcatoBelow", 0xE4AD),
             FermataAbove => ("fermataAbove", 0xE4C0),
+            ChokeCymbal => ("pictChokeCymbal", 0xE7EC),
             FermataBelow => ("fermataBelow", 0xE4C1),
             DynamicP => ("dynamicPiano", 0xE520),
             DynamicM => ("dynamicMezzo", 0xE521),
@@ -317,6 +319,7 @@ impl Glyph {
             NoteheadDiamondBlack, NoteheadDiamondHalf, NoteheadDiamondWhole, NoteheadTriangleBlack, NoteheadTriangleHalf, NoteheadTriangleWhole,
             Repeat1Bar, Repeat2Bars, Repeat4Bars, NoteheadSlash,
             FretDot, FretX, FretO, HarpPedalRaised, HarpPedalCentered, HarpPedalLowered, HarpPedalDivider,
+            ChokeCymbal,
         ];
         v.extend((0..6).map(Fingering));
         v.extend((0..10).map(TimeSigDigit));

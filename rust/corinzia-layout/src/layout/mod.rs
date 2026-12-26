@@ -254,7 +254,7 @@ struct Note {
     id: u64,
     heads: Vec<Head>, // bottom to top
     first: bool,      // first piece of its event (marks go here)
-    art: u16,
+    art: u32,
     dynamic: Option<String>,
     lyrics: Vec<corinzia_score::score::Lyric>, // on the first piece only
     tuplets: Vec<usize>, // the explicit tuplets around it (`tuplet_list`), outermost first

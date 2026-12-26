@@ -8,15 +8,15 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 
 | Font | Glyphs of its own (of those used) | Drawn from Bravura |
 |---|---|---|
-| Leland | 129 | 13 |
-| Emmentaler | 99 | 43 |
-| Gootville | 102 | 40 |
-| Finale Maestro | 133 | 9 |
-| Petaluma | 139 | 3 |
-| MuseJazz | 120 | 22 |
-| Finale Broadway | 107 | 35 |
-| Finale Jazz | 111 | 31 |
-| Finale Ash | 107 | 35 |
+| Leland | 129 | 14 |
+| Emmentaler | 99 | 44 |
+| Gootville | 102 | 41 |
+| Finale Maestro | 134 | 9 |
+| Petaluma | 139 | 4 |
+| MuseJazz | 120 | 23 |
+| Finale Broadway | 107 | 36 |
+| Finale Jazz | 111 | 32 |
+| Finale Ash | 107 | 36 |
 
 ## Leland
 
@@ -29,6 +29,7 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 | `noteheadTriangleUpWhole` | U+E0BC | NoteheadTriangleWhole |
 | `noteheadTriangleUpHalf` | U+E0BD | NoteheadTriangleHalf |
 | `noteheadSlashHorizontalEnds` | U+E101 | NoteheadSlash |
+| `pictChokeCymbal` | U+E7EC | ChokeCymbal |
 | `fretboardFilledCircle` | U+E858 | FretDot |
 | `fretboardX` | U+E859 | FretX |
 | `fretboardO` | U+E85A | FretO |
@@ -57,6 +58,7 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 | `harpPedalCentered` | U+E681 | HarpPedalCentered |
 | `harpPedalLowered` | U+E682 | HarpPedalLowered |
 | `harpPedalDivider` | U+E683 | HarpPedalDivider |
+| `pictChokeCymbal` | U+E7EC | ChokeCymbal |
 | `fretboardFilledCircle` | U+E858 | FretDot |
 | `fretboardX` | U+E859 | FretX |
 | `fretboardO` | U+E85A | FretO |
@@ -102,6 +104,7 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 | `harpPedalCentered` | U+E681 | HarpPedalCentered |
 | `harpPedalLowered` | U+E682 | HarpPedalLowered |
 | `harpPedalDivider` | U+E683 | HarpPedalDivider |
+| `pictChokeCymbal` | U+E7EC | ChokeCymbal |
 | `fretboardFilledCircle` | U+E858 | FretDot |
 | `fretboardX` | U+E859 | FretX |
 | `fretboardO` | U+E85A | FretO |
@@ -147,6 +150,7 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 
 | SMuFL name | Code point | Used for |
 |---|---|---|
+| `pictChokeCymbal` | U+E7EC | ChokeCymbal |
 | `fretboardFilledCircle` | U+E858 | FretDot |
 | `fretboardX` | U+E859 | FretX |
 | `fretboardO` | U+E85A | FretO |
@@ -162,6 +166,7 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 | `harpPedalCentered` | U+E681 | HarpPedalCentered |
 | `harpPedalLowered` | U+E682 | HarpPedalLowered |
 | `harpPedalDivider` | U+E683 | HarpPedalDivider |
+| `pictChokeCymbal` | U+E7EC | ChokeCymbal |
 | `fretboardFilledCircle` | U+E858 | FretDot |
 | `fretboardX` | U+E859 | FretX |
 | `fretboardO` | U+E85A | FretO |
@@ -204,6 +209,7 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 | `harpPedalCentered` | U+E681 | HarpPedalCentered |
 | `harpPedalLowered` | U+E682 | HarpPedalLowered |
 | `harpPedalDivider` | U+E683 | HarpPedalDivider |
+| `pictChokeCymbal` | U+E7EC | ChokeCymbal |
 | `fretboardFilledCircle` | U+E858 | FretDot |
 | `fretboardX` | U+E859 | FretX |
 | `fretboardO` | U+E85A | FretO |
@@ -243,6 +249,7 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 | `harpPedalCentered` | U+E681 | HarpPedalCentered |
 | `harpPedalLowered` | U+E682 | HarpPedalLowered |
 | `harpPedalDivider` | U+E683 | HarpPedalDivider |
+| `pictChokeCymbal` | U+E7EC | ChokeCymbal |
 | `fretboardFilledCircle` | U+E858 | FretDot |
 | `fretboardX` | U+E859 | FretX |
 | `fretboardO` | U+E85A | FretO |
@@ -279,6 +286,7 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 | `harpPedalCentered` | U+E681 | HarpPedalCentered |
 | `harpPedalLowered` | U+E682 | HarpPedalLowered |
 | `harpPedalDivider` | U+E683 | HarpPedalDivider |
+| `pictChokeCymbal` | U+E7EC | ChokeCymbal |
 | `fretboardFilledCircle` | U+E858 | FretDot |
 | `fretboardX` | U+E859 | FretX |
 | `fretboardO` | U+E85A | FretO |

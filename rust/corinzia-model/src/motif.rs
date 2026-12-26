@@ -41,7 +41,7 @@ pub struct MotifNote {
     /// The voice it was in (1-4).
     pub voice: u8,
     /// Its articulations (`corinzia_score::score::art` bits).
-    pub arts: u16,
+    pub arts: u32,
     /// Tied to the next note of the same pitch.
     pub tie: bool,
     /// The dynamic in force (0 = ppp .. 7 = fff), if one was written on it.
