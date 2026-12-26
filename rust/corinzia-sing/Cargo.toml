@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 # Built from our fork, pinned to one commit (docs/CHIMERA.md).
-chimera = { git = "https://github.com/GitHuhl/chimera-vocal-synth", rev = "b2e681c3b48f18f7c9ed67e2bd08e8f8539f8160" }
+chimera = { git = "https://github.com/GitHuhl/chimera-vocal-synth", rev = "c485e8a41a0cd94e20a3e6eae13338d3630537df" }
 flate2 = "1"
 corinzia-score.workspace = true
 corinzia-model.workspace = true
