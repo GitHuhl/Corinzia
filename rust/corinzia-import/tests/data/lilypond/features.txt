@@ -18,6 +18,6 @@ Slur 0.03 0.15 0 0
 Stem 0.03 0.09 0 0
 SystemStartBar 0.03 0.33 0 0
 SystemStartBrace 0.59 0.00 0 0
-Tie 0.16 0.63 0 0
+Tie 0.75 0.64 0 0
 TimeSignature 0.01 0.00 0 0
 VoltaBracket 0.00 0.00 2 1
