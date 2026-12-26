@@ -79,7 +79,7 @@ pub(super) fn outside_slur_shift(curve: &crate::slur::Bezier, b: [f32; 4], up: b
 impl<'a> Engraver<'a> {
     /// The slur over a note on staff `part`, if any.
     fn slur_over(&self, part: usize, note: u64) -> Option<crate::slur::Bezier> {
-        self.slurs_drawn.iter().find(|(p, _, ids)| *p == part && ids.contains(&note)).map(|s| s.1.clone())
+        self.slurs_drawn.iter().find(|(p, _, ids)| *p == part && ids.contains(&note)).map(|s| s.1)
     }
 
     /// Scripts drawn before the slurs that go around them (accents).
