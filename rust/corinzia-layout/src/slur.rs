@@ -44,6 +44,8 @@ mod p {
     pub const HEIGHT_LIMIT: f32 = 2.0;
     pub const RATIO: f32 = 0.25;
     pub const MINIMUM_LENGTH: f32 = 1.5;
+    pub const SLUR_TIE_EXTREMA_MIN_DISTANCE: f32 = 0.2;
+    pub const SLUR_TIE_EXTREMA_MIN_DISTANCE_PENALTY: f32 = 2.0;
     /// The staff lines' thickness (spaces).
     pub const LINE_THICKNESS: f32 = 0.13;
 }
@@ -92,6 +94,8 @@ pub struct Extra {
     pub y: (f32, f32),
     pub inside: bool,
     pub penalty: f32,
+    /// A tie: its two ends (`control-points` first and last).
+    pub tie: Option<[(f32, f32); 2]>,
 }
 
 #[derive(Clone, Debug)]
@@ -212,7 +216,7 @@ impl State {
             staff_top: flip_y(pb.staff_top),
             ends,
             columns: pb.columns.iter().map(|c| Column { x: c.x, head: flip_y(c.head), stem: flip_y(c.stem) }).collect(),
-            extra: pb.extra.iter().map(|e| Extra { y: (flip_y(e.y.1), flip_y(e.y.0)), ..*e }).collect(),
+            extra: pb.extra.iter().map(|e| Extra { y: (flip_y(e.y.1), flip_y(e.y.0)), tie: e.tie.map(|t| t.map(|(x, y)| (x, flip_y(y)))), ..*e }).collect(),
             avoid_slurs: pb.avoid_slurs.iter().map(|&(x, y)| (x, flip_y(y))).collect(),
             cross_staff: pb.cross_staff,
             base: [(0.0, 0.0); 2],
@@ -533,9 +537,15 @@ impl State {
 
     fn score_extra(&self, c: &Config) -> f32 {
         let mut dem = 0.0;
+        // An end too near a tie's end (`slur-tie-extrema-min-distance`).
+        let near = |a: (f32, f32), b: (f32, f32)| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt() < p::SLUR_TIE_EXTREMA_MIN_DISTANCE;
+        if self.extra.iter().filter_map(|e| e.tie).flatten().any(|t| c.ends.iter().any(|&a| near(t, a))) {
+            dem += p::SLUR_TIE_EXTREMA_MIN_DISTANCE_PENALTY;
+        }
         for e in &self.extra {
             // Over an end's head: the end's height; else the curve's there.
-            let over_end = (0..2).find(|&d| self.ends[d].head.is_some_and(|(hx, _)| e.x.0 < hx.1 && e.x.1 > hx.0));
+            // (A tie is a spanner, never taken at an end.)
+            let over_end = if e.tie.is_some() { None } else { (0..2).find(|&d| self.ends[d].head.is_some_and(|(hx, _)| e.x.0 < hx.1 && e.x.1 > hx.0)) };
             let y = match over_end {
                 Some(d) => c.ends[d].1,
                 None => {

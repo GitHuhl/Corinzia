@@ -417,8 +417,10 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
                 let above = above || (class == "Script" && name.starts_with("fermata") && name.ends_with("Above"));
                 let sys = base + if above && first_of_system { below.unwrap().system as usize } else { system_at(y) };
                 let staff = side.staff_of(sys, (bx[1] + bx[3]) / 2.0);
-                // One object per item: noteheads, stems, beams and the like.
-                let single = matches!(class, "NoteHead" | "Rest" | "Stem" | "Slur" | "LyricText" | "LyricHyphen" | "Accidental" | "Flag" | "Script" | "Fingering" | "Dots" | "SustainPedal");
+                // One object per item: noteheads, stems, beams and the like
+                // (and ties: a note held over several bars draws each tie
+                // under its head's id).
+                let single = matches!(class, "Tie" | "NoteHead" | "Rest" | "Stem" | "Slur" | "LyricText" | "LyricHyphen" | "Accidental" | "Flag" | "Script" | "Fingering" | "Dots" | "SustainPedal");
                 // A head's dots are one object (LilyPond's Dots).
                 if class == "Dots" {
                     if let Some(o) = groups.iter_mut().rev().take(8).find(|o| o.class == "Dots" && o.id == id && o.system == sys && (o.bx[1] - bx[1]).abs() < 0.1 && touches(o.bx, bx, 0.5)) {
