@@ -122,7 +122,7 @@ pub struct EditResult {
     pub caret: Frac,
 }
 
-pub fn make_event(ids: &mut Ids, start: Frac, duration: Frac, pitches: &[Pitch], articulations: u16) -> Event {
+pub fn make_event(ids: &mut Ids, start: Frac, duration: Frac, pitches: &[Pitch], articulations: u32) -> Event {
     let id = ids.next();
     let heads: Vec<Head> = pitches.iter().map(|&p| Head { id: ids.next(), pitch: p, tie: false, velocity: 0 }).collect();
     let kind = match heads.len() {

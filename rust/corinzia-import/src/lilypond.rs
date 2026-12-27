@@ -304,7 +304,7 @@ struct Ev {
     dur: Frac,
     heads: Vec<Head>,
     rest: bool,
-    arts: u16,
+    arts: u32,
     dynamic: Option<u8>,
     spans: u16,
     graces: Vec<Grace>,
@@ -2401,7 +2401,7 @@ fn dynamic_index(d: &str) -> Option<u8> {
     DYNAMICS.iter().position(|x| *x == d).map(|i| i as u8)
 }
 
-fn articulation(name: &str) -> Option<u16> {
+fn articulation(name: &str) -> Option<u32> {
     Some(match name {
         "staccato" => art::STACCATO,
         "accent" => art::ACCENT,

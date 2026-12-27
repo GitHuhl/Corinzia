@@ -84,6 +84,9 @@ impl<'a> Engraver<'a> {
                     (art::STACCATISSIMO, Glyph::StaccatissimoAbove, Glyph::StaccatissimoBelow, 0, 0.2, true),
                     (art::ACCENT, Glyph::AccentAbove, Glyph::AccentBelow, 0, 0.2, false),
                     (art::MARCATO, Glyph::MarcatoAbove, Glyph::MarcatoBelow, 0, 0.2, true),
+                    // A cymbal choke: outside the other scripts, clear of
+                    // the staff (no LilyPond script; SMuFL's own glyph).
+                    (art::CHOKE, Glyph::ChokeCymbal, Glyph::ChokeCymbal, 100, 0.2, false),
                 ];
                 list.sort_by_key(|e| e.3);
                 for (bit, up_g, down_g, _, padding, quantized) in list {

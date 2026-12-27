@@ -45,7 +45,7 @@ pub struct Query {
     pub above: Option<Pitch>,
     pub below: Option<Pitch>,
     /// Articulation bits that must all be there.
-    pub art: u16,
+    pub art: u32,
     pub tied: bool,
 }
 
@@ -58,7 +58,7 @@ impl Query {
     }
 }
 
-const ARTICULATIONS: [(&str, u16); 13] = [
+const ARTICULATIONS: [(&str, u32); 13] = [
     ("staccato", art::STACCATO),
     ("accent", art::ACCENT),
     ("tenuto", art::TENUTO),

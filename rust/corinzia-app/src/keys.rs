@@ -42,7 +42,7 @@ pub enum Action {
     ChordMode,
     Tie,
     Voice,
-    Articulation(u16),
+    Articulation(u32),
     Slur,
     Hairpin { crescendo: bool },
     Repeat,

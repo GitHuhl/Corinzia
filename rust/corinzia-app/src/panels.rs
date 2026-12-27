@@ -211,7 +211,7 @@ fn tools(ed: &Editor, voice_colours: bool, alpha: f32) -> Tools<'_> {
     let voice = sel.map_or(ed.voice, |(_, v, _)| v);
     let marks = sel.map_or(0, |(e, _, _)| e.articulations);
     let dynamic = sel.and_then(|(e, _, _)| e.dynamic);
-    let mark = |bit: u16| marks & bit != 0;
+    let mark = |bit: u32| marks & bit != 0;
     let durations: Vec<_> = DUR.iter().enumerate().map(|(i, (g, hint))| tool_a(alpha, g, true, base == Some(i), hint, Action::Duration(i as u8))).collect();
     let rhythm = vec![
         tool_a(alpha, "·", false, dots == 1, "Dotted (.)", Action::Dots),

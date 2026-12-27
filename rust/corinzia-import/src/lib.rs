@@ -1247,7 +1247,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
     let pitch = note_pitch(e, to_concert);
     let tie = children(e, "tie").any(|t| t.attribute("type") == Some("start"))
         || child(e, "notations").is_some_and(|n| children(n, "tied").any(|t| t.attribute("type") == Some("start")));
-    let mut arts = if child(e, "cue").is_some() { art::CUE } else { 0u16 };
+    let mut arts = if child(e, "cue").is_some() { art::CUE } else { 0u32 };
     let mut finger: Option<u8> = None;
     let mut slur_marks: Vec<(bool, u8, i8)> = Vec::new();
     let mut spans = 0u16;
@@ -1287,6 +1287,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
                         match t.tag_name().name() {
                             "up-bow" => arts |= art::UP_BOW,
                             "down-bow" => arts |= art::DOWN_BOW,
+                            "stopped" if t.attribute("smufl") == Some("pictChokeCymbal") => arts |= art::CHOKE,
                             "fingering" => finger = t.text().and_then(|x| x.trim().parse::<u8>().ok()).filter(|f| *f <= 5),
                             _ => {}
                         }

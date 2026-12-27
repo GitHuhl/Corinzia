@@ -355,6 +355,7 @@ impl Kind {
                 s("Hi-hat", p(4, 5), 42, Notehead::X),
                 s("Open hi-hat", p(5, 5), 46, Notehead::CircleX),
                 s("Crash cymbal", p(6, 5), 49, Notehead::X),
+                s("China cymbal", p(0, 6), 52, Notehead::X),
                 s("Hi-hat pedal", p(1, 4), 44, Notehead::X),
                 s("Side stick", p(4, 4), 37, Notehead::X),
                 s("Cowbell", p(2, 4), 56, Notehead::Triangle),

@@ -643,7 +643,7 @@ fn filters_pick_notes_by_place_pitch_voice_and_marks() {
     use std::sync::Arc;
     let p = |step, octave| Pitch { step, alter: 0, octave };
     let head = |id, pitch: Pitch, tie| Head { id, pitch, tie, velocity: 0 };
-    let ev = |id, start: i64, heads: Vec<Head>, art: u16, dynamic: Option<u8>| Event {
+    let ev = |id, start: i64, heads: Vec<Head>, art: u32, dynamic: Option<u8>| Event {
         id,
         kind: if heads.is_empty() { EventKind::Rest } else if heads.len() > 1 { EventKind::Chord } else { EventKind::Note },
         start: Frac::new(start, 4),

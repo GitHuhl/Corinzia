@@ -19,5 +19,5 @@ clap-sys = "0.5"
 piano-core = { git = "https://github.com/mgth/unsampled-piano", rev = "9f0470960f23afb1af475680f965743bbfe542be" }
 # StruckKit, the drum kit (see src/kit.rs): its own repository, pinned
 # like GatorBass (the flake holds its source's hash: update both together).
-struckkit-dsp = { git = "https://github.com/GitHuhl/StruckKit", rev = "05128439f71de56670a770ed120c61d579d2a331" }
+struckkit-dsp = { git = "https://github.com/GitHuhl/StruckKit", rev = "2ff1c9ef1a62e90947707b35472c81811785951d" }
 gatorbass-dsp = { git = "https://github.com/GitHuhl/gatorbass", rev = "6ad5d012c0b167f9a6e6d8a8733c5f66f5f582c6" }
