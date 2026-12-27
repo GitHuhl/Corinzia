@@ -175,6 +175,7 @@ pub fn voice_and_slurs(text: &str, index: u8, next_id: &mut u64) -> (Voice, Vec<
             if let Some(e) = events.last_mut() {
                 match dynamic {
                     "fermata" => e.art |= art::FERMATA,
+                    "choke" => e.art |= art::CHOKE,
                     "trill" => e.art |= art::TRILL,
                     "mordent" => e.art |= art::MORDENT,
                     "turn" => e.art |= art::TURN,

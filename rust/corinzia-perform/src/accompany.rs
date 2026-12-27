@@ -88,7 +88,7 @@ impl Pattern {
         let key = Key::from_signature(m.fifths, m.minor);
         // Its notes (onset and length in quarters), ties joined.
         let q = |t: corinzia_model::motif::Time| t.0 as f64 * 4.0 / t.1.max(1) as f64;
-        let mut notes: Vec<(f64, f64, i32, f32, u16)> = Vec::new();
+        let mut notes: Vec<(f64, f64, i32, f32, u32)> = Vec::new();
         let mut tied: Vec<usize> = Vec::new();
         let mut sorted: Vec<_> = m.notes.iter().collect();
         sorted.sort_by(|a, b| q(a.start).total_cmp(&q(b.start)));

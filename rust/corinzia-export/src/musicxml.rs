@@ -966,6 +966,10 @@ impl<'a> Writer<'a> {
                             let _ = write!(tech, "<{tag}/>");
                         }
                     }
+                    // A cymbal choke: MusicXML's stopped, in its choke glyph.
+                    if e.art & art::CHOKE != 0 {
+                        tech.push_str("<stopped smufl=\"pictChokeCymbal\"/>");
+                    }
                 }
                 if let Some(&f) = e.fingering.get(hi).filter(|f| **f > 0) {
                     let _ = write!(tech, "<fingering>{f}</fingering>");

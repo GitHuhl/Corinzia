@@ -513,7 +513,7 @@ pub struct Event {
     pub start: Frac,
     pub dur: Frac,
     pub pitches: Vec<Pitch>, // empty = rest
-    pub art: u16,
+    pub art: u32,
     pub dynamic: Option<String>, // "pp" .. "fff"
     pub spans: u16,
     pub lyrics: Vec<Lyric>,
@@ -555,23 +555,26 @@ pub struct Pitch {
 
 // Bits shared with corinzia::model (Articulation, SpanMark).
 pub mod art {
-    pub const STACCATO: u16 = 1 << 0;
-    pub const ACCENT: u16 = 1 << 1;
-    pub const TENUTO: u16 = 1 << 2;
-    pub const MARCATO: u16 = 1 << 3;
-    pub const FERMATA: u16 = 1 << 4;
-    pub const STACCATISSIMO: u16 = 1 << 5;
-    pub const TRILL: u16 = 1 << 6;
-    pub const MORDENT: u16 = 1 << 7;
-    pub const TURN: u16 = 1 << 8;
-    pub const TREMOLO: u16 = 1 << 9;
-    pub const ARPEGGIO: u16 = 1 << 10;
-    pub const BREATH: u16 = 1 << 11;
-    pub const CAESURA: u16 = 1 << 12;
-    pub const UP_BOW: u16 = 1 << 13;
-    pub const DOWN_BOW: u16 = 1 << 14;
+    pub const STACCATO: u32 = 1 << 0;
+    pub const ACCENT: u32 = 1 << 1;
+    pub const TENUTO: u32 = 1 << 2;
+    pub const MARCATO: u32 = 1 << 3;
+    pub const FERMATA: u32 = 1 << 4;
+    pub const STACCATISSIMO: u32 = 1 << 5;
+    pub const TRILL: u32 = 1 << 6;
+    pub const MORDENT: u32 = 1 << 7;
+    pub const TURN: u32 = 1 << 8;
+    pub const TREMOLO: u32 = 1 << 9;
+    pub const ARPEGGIO: u32 = 1 << 10;
+    pub const BREATH: u32 = 1 << 11;
+    pub const CAESURA: u32 = 1 << 12;
+    pub const UP_BOW: u32 = 1 << 13;
+    pub const DOWN_BOW: u32 = 1 << 14;
     /// A cue: written small, not played.
-    pub const CUE: u16 = 1 << 15;
+    pub const CUE: u32 = 1 << 15;
+    /// A choke (a cymbal's): the player grabs it as the note ends, so it
+    /// rings for the note's written length and stops.
+    pub const CHOKE: u32 = 1 << 16;
 }
 /// The clefs by name.
 pub mod clef {
