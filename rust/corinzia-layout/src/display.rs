@@ -102,6 +102,25 @@ pub struct DisplayList {
     /// The text family its text is in (a name from `TEXT_FAMILIES`; empty
     /// or unknown: the system serif).
     pub text_font: String,
+    /// Panorama only: what is in force from each change on, for the view
+    /// to keep at its left edge once the system's start has scrolled away.
+    pub headers: Vec<Header>,
+}
+
+/// The names, clefs, keys and time in force from `x` on (where they take
+/// effect, the barline opening the bar), set as at a line's start with the
+/// staff lines under them, from x 0 to `width`.
+#[derive(Clone, Debug, Default)]
+pub struct Header {
+    pub x: f32,
+    pub width: f32,
+    pub items: Vec<Item>,
+}
+
+impl Header {
+    pub fn translated(self, dx: f32, dy: f32) -> Header {
+        Header { x: self.x + dx, width: self.width, items: self.items.into_iter().map(|i| i.translated(0.0, dy)).collect() }
+    }
 }
 
 /// A picture on the page: its pixels (8-bit RGBA, straight alpha) and the

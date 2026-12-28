@@ -137,6 +137,7 @@ pub(crate) fn engrave(job: &Job) -> Engraved {
                         .collect(),
                     pictures: l.pictures.into_iter().map(|p| p.translated(dx, dy)).collect(),
                     text_font: l.text_font,
+                    headers: l.headers.into_iter().map(|h| h.translated(dx, dy)).collect(),
                 };
                 vec![l]
             }

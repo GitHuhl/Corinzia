@@ -2117,3 +2117,26 @@ fn a_slur_keeps_a_turn_inside() {
     assert!(best.1 < tb[1], "slur at {} not above the turn's top {}", best.1, tb[1]);
     preview("turn-in-slur", &l);
 }
+
+#[test]
+fn panorama_headers_follow_key_and_clef_changes() {
+    // Bar 3 changes key: a header for bar 1 and one from bar 3's barline,
+    // with the new key's sharps and the clef and time restated.
+    let mut s = score(&[("treble", &["c'1 d'1 e'1 f'1"]), ("bass", &["c1 d1 e1 f1"])], (4, 4), 0);
+    s.keys.push(corinzia_score::score::Key { at: corinzia_score::Frac::int(2), fifths: 2, minor: false });
+    let l = layout_line(&s, &Options::default());
+    assert_eq!(l.headers.len(), 2, "{:?}", l.headers.iter().map(|h| h.x).collect::<Vec<_>>());
+    let count = |h: &corinzia_layout::display::Header, g: Glyph| h.items.iter().filter(|i| matches!(i, Item::Glyph { glyph, .. } if *glyph & !corinzia_layout::font::FONT_FLAGS == g.codepoint())).count();
+    let (a, b) = (&l.headers[0], &l.headers[1]);
+    assert!(b.x > a.x && a.width > 0.0);
+    assert_eq!(count(a, Glyph::Sharp), 0);
+    assert_eq!(count(b, Glyph::Sharp), 4); // two on each staff
+    assert_eq!(count(b, Glyph::GClef) + count(b, Glyph::FClef), 2);
+    assert_eq!(count(b, Glyph::TimeSigDigit(4)), 4);
+    // Every mark inside the band.
+    for h in &l.headers {
+        assert!(h.items.iter().all(|i| match i { Item::Glyph { at, .. } => at.x >= 0.0 && at.x < h.width, _ => true }));
+    }
+    // Pages have none.
+    assert!(corinzia_layout::layout_pages(&s, &Options::default(), &Default::default()).iter().all(|p| p.headers.is_empty()));
+}
