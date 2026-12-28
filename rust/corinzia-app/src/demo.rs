@@ -158,9 +158,10 @@ pub fn orchestra() -> Project {
 /// The demo pieces, as the Demos menu lists them: a piece in each style
 /// the built-in instruments and voices play (assets/demo, written by
 /// scripts/festival-prelude.py and scripts/demo-pieces.py), a Beethoven
-/// quartet movement, and a chant.
+/// quartet movement, a chant, and a rock piece for the drum kit and
+/// electric bass.
 /// In `demo`'s order: entry n is demo n.
-pub const DEMOS: [&str; 7] = [
+pub const DEMOS: [&str; 8] = [
     "A Festival Prelude · orchestra",
     "Old Hundredth · SATB choir",
     "Who Has Seen the Wind? · boy soprano and piano",
@@ -168,6 +169,7 @@ pub const DEMOS: [&str; 7] = [
     "Café at Dusk · bossa nova",
     "Beethoven: String Quartet Op. 18 No. 1, I",
     "Byzantine chant · first mode",
+    "Night Drive · rock bass and drums",
 ];
 
 /// Demo `n` (of `DEMOS`), and whether it is shown as a chant.
@@ -202,6 +204,7 @@ pub fn demo(n: usize) -> Option<(Project, bool)> {
         // A known piece: from the music21 corpus (see THIRD-PARTY-NOTICES).
         5 => (piece(include_str!("../../../assets/demo/beethoven-op18-1.musicxml")), false),
         6 => (project(), true),
+        7 => (piece(include_str!("../../../assets/demo/night-drive.musicxml")), false),
         _ => return None,
     })
 }
@@ -218,7 +221,8 @@ mod tests {
         let cafe = super::demo(4).unwrap().0;
         assert_eq!(cafe.layout.music_font, "MuseJazz");
         assert_eq!(names(5), ["violin", "violin", "viola", "cello"]);
-        assert!(super::demo(6).unwrap().1 && super::demo(7).is_none());
+        assert!(super::demo(6).unwrap().1 && super::demo(8).is_none());
+        assert_eq!(names(7), ["bass-guitar", "drum-set"]);
         // The hymn: two verses of lyrics, under a repeat; the song's poem.
         let hymn = super::demo(1).unwrap().0;
         let lyrics: Vec<&corinzia_model::Lyric> = hymn.movements[0].lanes[0].voices[0].events.iter().flat_map(|e| e.lyrics.iter()).collect();
@@ -226,7 +230,7 @@ mod tests {
         assert_eq!(lyrics.iter().filter(|l| l.verse == 2).count(), 32);
         assert!(lyrics.iter().any(|l| l.text == "peo" && l.hyphen));
         // Every piece plays: notes in each part.
-        for n in 1..6 {
+        for n in [1, 2, 3, 4, 5, 7] {
             let p = super::demo(n).unwrap().0;
             let perf = corinzia_perform::perform(&p.movements[0]);
             for i in &p.instruments {
@@ -238,7 +242,7 @@ mod tests {
     #[test]
     fn each_name_in_the_menu_opens_that_piece() {
         // A word of each name, found in the piece's title or composer.
-        for (n, word) in [(0, "Festival"), (1, "Hundredth"), (2, "Wind"), (3, "Scherzino"), (4, "Dusk"), (5, "Beethoven")] {
+        for (n, word) in [(0, "Festival"), (1, "Hundredth"), (2, "Wind"), (3, "Scherzino"), (4, "Dusk"), (5, "Beethoven"), (7, "Night Drive")] {
             assert!(super::DEMOS[n].contains(word), "menu entry {n}: {}", super::DEMOS[n]);
             let p = super::demo(n).unwrap().0;
             assert!(p.title.contains(word) || p.composer.contains(word), "demo {n} ({}) opened {} by {}", super::DEMOS[n], p.title, p.composer);
@@ -256,6 +260,30 @@ mod tests {
             assert!(ed.project.buses.iter().any(|b| b.id == m.bus && b.pan == pan), "{} on its own channel", m.name);
         }
         assert_eq!(ed.project.buses.iter().filter(|b| b.name.starts_with("Tree")).count(), 3);
+    }
+
+    #[test]
+    fn the_rock_demo_plays_the_whole_kit_and_chokes_its_cymbals() {
+        let p = super::demo(7).unwrap().0;
+        let perf = corinzia_perform::perform(&p.movements[0]);
+        let kit = &p.instruments[1];
+        // Kick, snare, floor, low and high toms, ride, hi-hat open and
+        // closed, crash and china (General MIDI keys), each played (at its
+        // staff position).
+        let mut keys: Vec<u8> = kit.drums.iter().map(|d| d.key).collect();
+        keys.sort();
+        assert_eq!(keys, [36, 38, 41, 42, 45, 46, 48, 49, 51, 52]);
+        for d in &kit.drums {
+            assert!(perf.notes.iter().any(|n| n.instrument == kit.id && n.key == d.position.midi_key()), "{} played", d.name);
+        }
+        let chokes = p.movements[0].lanes[1].voices.iter().flat_map(|v| v.events.iter()).filter(|e| e.articulations & corinzia_score::score::art::CHOKE != 0).count();
+        assert_eq!(chokes, 3, "the intro hit, the chorus stop and the last hit choked");
+        // The bass sounds an octave below its written notes: its low E is E1.
+        let bass = p.instruments[0].id;
+        assert_eq!(perf.notes.iter().filter(|n| n.instrument == bass).map(|n| n.key).min(), Some(28));
+        // Its kit opens in the drum room.
+        let ed = corinzia_editor::Editor::new(p);
+        assert!(ed.project.drum_room.as_ref().is_some_and(|r| r.on));
     }
 
     #[test]

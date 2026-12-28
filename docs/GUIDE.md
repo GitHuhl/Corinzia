@@ -587,7 +587,8 @@ the output), automation playback and saving plugin settings.
   Seen the Wind?* (boy soprano and piano), *Scherzino* (string quartet),
   *Café at Dusk* (bossa nova for flute, piano, bass and drums, in the
   MuseJazz fonts), the first movement of Beethoven's String Quartet Op. 18
-  No. 1 and a Byzantine chant. `corinzia --demo N` opens demo N
+  No. 1, a Byzantine chant, and *Night Drive* (hard rock for electric
+  bass and drum kit, with ride, crashes, china and choked cymbals). `corinzia --demo N` opens demo N
   (from 1). The pieces are written by `scripts/demo-pieces.py` into
   `assets/demo/`.
 * **Built-in instruments:** every staff plays a sound chosen by its

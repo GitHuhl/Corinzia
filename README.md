@@ -94,7 +94,9 @@ to play:
 * *Café at Dusk*, a bossa nova for flute, piano, bass and drums, in a jazz
   font;
 * the first movement of Beethoven's String Quartet Op. 18 No. 1;
-* a Byzantine chant in the first mode.
+* a Byzantine chant in the first mode;
+* *Night Drive*, hard rock for electric bass and drum kit: toms, ride,
+  crashes, a china and choked cymbals.
 
 Each opens as a new score: change anything, hear it, save it as your own.
 

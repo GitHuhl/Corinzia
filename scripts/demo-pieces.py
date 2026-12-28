@@ -14,6 +14,9 @@ built-in instruments and voices do.
 - scherzino.musicxml: "Scherzino" for string quartet, written for Corinzia.
 - cafe-at-dusk.musicxml: "Café at Dusk", a bossa nova for flute, piano,
   bass and drums, written for Corinzia.
+- night-drive.musicxml: "Night Drive", a hard rock piece for electric bass
+  and drum kit, written for Corinzia: the kit's toms, ride, crashes (some
+  choked) and china.
 
 The music written for Corinzia is dedicated to the public domain (CC0).
 
@@ -22,7 +25,7 @@ A bar is a list of events (pitch, sixteenths, marks...). Pitch: "D5",
 ">" accent, "-" tenuto, "~" tremolo, "^" fermata, a dynamic ("p", "ff"...),
 "<" ">>" "|" crescendo / diminuendo / end of hairpin (before the note),
 "T:text" words above the staff, "tie" "untie" a tie from / into the note,
-"L:syl" a lyric syllable ("L:peo-" goes on to the next, "L:dwell_" holds an
+"choke" a cymbal choke, "L:syl" a lyric syllable ("L:peo-" goes on to the next, "L:dwell_" holds an
 extender), "H:Fmaj7" a chord symbol at the note.
 """
 import os
@@ -34,6 +37,9 @@ DYNAMICS = {"ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz", "fp"}
 CLEFS = {"treble": ("G", 2, 0), "treble8": ("G", 2, -1), "bass": ("F", 4, 0), "alto": ("C", 3, 0), "perc": ("percussion", 2, 0)}
 # Drum sounds: (display step, octave, General MIDI key, notehead)
 DRUMS = {"kick": ("F", 4, 36, None), "stick": ("C", 5, 37, "x"), "hat": ("G", 5, 42, "x")}
+# The rest of the kit, at the drum set's staff positions (the catalog's).
+ROCK_DRUMS = dict(DRUMS, snare=("C", 5, 38, None), floor=("A", 4, 41, None), lowtom=("D", 5, 45, None), hightom=("E", 5, 48, None),
+                  ride=("F", 5, 51, "x"), openhat=("A", 5, 46, "circle-x"), crash=("B", 5, 49, "x"), china=("C", 6, 52, "x"))
 KINDS = {"": "major", "maj7": "major-seventh", "m7": "minor-seventh", "7": "dominant", "m6": "minor-sixth", "6": "major-sixth", "m": "minor"}
 
 
@@ -57,7 +63,7 @@ def harmony(sym):
     return f'<harmony><root><root-step>{root}</root-step>{alter}</root><kind text="{escape(rest)}">{KINDS[rest]}</kind></harmony>'
 
 
-def events_xml(events, staff, voice, verse_of):
+def events_xml(events, staff, voice, verse_of, drums=DRUMS):
     """A voice's events in a bar (its directions before each note)."""
     out, total = [], 0
     for ev in events:
@@ -78,6 +84,8 @@ def events_xml(events, staff, voice, verse_of):
                 out.append(harmony(m[2:]))
         typ, dots = TYPES[dur]
         notations = []
+        if "choke" in marks:
+            notations.append('<technical><stopped smufl="pictChokeCymbal"/></technical>')
         arts = [a for a, k in (("staccato", "."), ("accent", ">"), ("tenuto", "-")) if k in marks]
         if arts:
             notations.append("<articulations>" + "".join(f"<{a}/>" for a in arts) + "</articulations>")
@@ -113,8 +121,8 @@ def events_xml(events, staff, voice, verse_of):
             continue
         for i, q in enumerate(p.split("+")):
             chord = "<chord/>" if i else ""
-            if q in DRUMS:
-                step, octave, key, head = DRUMS[q]
+            if q in drums:
+                step, octave, key, head = drums[q]
                 body = f"<unpitched><display-step>{step}</display-step><display-octave>{octave}</display-octave></unpitched>"
                 inst = f'<instrument id="D{key}"/>'
                 notehead = f"<notehead>{head}</notehead>" if head else ""
@@ -125,11 +133,13 @@ def events_xml(events, staff, voice, verse_of):
     return out, total
 
 
-def piece(path, title, composer, meter, fifths, tempi, parts, lyricist="", repeat=None, rehearsal=None, credit="", pickup=0):
+def piece(path, title, composer, meter, fifths, tempi, parts, lyricist="", repeat=None, rehearsal=None, credit="", pickup=0, drum_set=DRUMS, octave_down=()):
     """`parts`: (name, abbr, staves, drums) with staves a list of (clef,
     voices) and a voice a list of bars. `tempi`: {bar: (bpm, words)}.
     `repeat`: (first bar, last bar) repeated once. `pickup`: the first
-    bar's length (sixteenths) when it is an upbeat."""
+    bar's length (sixteenths) when it is an upbeat. `drum_set`: the drum
+    sounds a drum part may use. `octave_down`: the parts that sound an
+    octave below their written notes."""
     beats, beat_type = meter
     bar_len = beats * 16 // beat_type
     xml = ['<?xml version="1.0" encoding="UTF-8"?>', '<score-partwise version="3.1">',
@@ -139,8 +149,8 @@ def piece(path, title, composer, meter, fifths, tempi, parts, lyricist="", repea
     for i, (name, abbr, _, drums) in enumerate(parts):
         insts = ""
         if drums:
-            insts = "".join(f'<score-instrument id="D{k}"><instrument-name>{n}</instrument-name></score-instrument>' for n, (_, _, k, _) in DRUMS.items())
-            insts += "".join(f'<midi-instrument id="D{k}"><midi-channel>10</midi-channel><midi-unpitched>{k + 1}</midi-unpitched></midi-instrument>' for _, (_, _, k, _) in DRUMS.items())
+            insts = "".join(f'<score-instrument id="D{k}"><instrument-name>{n}</instrument-name></score-instrument>' for n, (_, _, k, _) in drum_set.items())
+            insts += "".join(f'<midi-instrument id="D{k}"><midi-channel>10</midi-channel><midi-unpitched>{k + 1}</midi-unpitched></midi-instrument>' for _, (_, _, k, _) in drum_set.items())
         xml.append(f'<score-part id="P{i + 1}"><part-name>{escape(name)}</part-name><part-abbreviation>{escape(abbr)}</part-abbreviation>{insts}</score-part>')
     xml.append("</part-list>")
     n_bars = None
@@ -160,7 +170,8 @@ def piece(path, title, composer, meter, fifths, tempi, parts, lyricist="", repea
                 clefs = "".join(f'<clef number="{s + 1}"><sign>{CLEFS[c][0]}</sign><line>{CLEFS[c][1]}</line>{f"<clef-octave-change>{CLEFS[c][2]}</clef-octave-change>" if CLEFS[c][2] else ""}</clef>' for s, (c, _) in enumerate(staves))
                 key = "" if staves[0][0] == "perc" else f"<key><fifths>{fifths}</fifths></key>"
                 xml_staves = f"<staves>{len(staves)}</staves>" if len(staves) > 1 else ""
-                out.append(f"<attributes><divisions>4</divisions>{key}<time><beats>{beats}</beats><beat-type>{beat_type}</beat-type></time>{xml_staves}{clefs}</attributes>")
+                transpose = "<transpose><diatonic>0</diatonic><chromatic>0</chromatic><octave-change>-1</octave-change></transpose>" if name in octave_down else ""
+                out.append(f"<attributes><divisions>4</divisions>{key}<time><beats>{beats}</beats><beat-type>{beat_type}</beat-type></time>{xml_staves}{clefs}{transpose}</attributes>")
             if i == 0 and rehearsal and b + 1 in rehearsal:
                 out.append(direction(f"<rehearsal>{rehearsal[b + 1]}</rehearsal>", "above"))
             if i == 0 and b + 1 in tempi:
@@ -176,7 +187,7 @@ def piece(path, title, composer, meter, fifths, tempi, parts, lyricist="", repea
                     if not first:
                         out.append(f"<backup><duration>{pickup if b == 0 and pickup else bar_len}</duration></backup>")
                     first = False
-                    evs, total = events_xml(bars[b], s + 1, len(voices) and (s * 4 + v + 1), verses.setdefault((s, v), {}))
+                    evs, total = events_xml(bars[b], s + 1, len(voices) and (s * 4 + v + 1), verses.setdefault((s, v), {}), drum_set)
                     want = pickup if b == 0 and pickup else bar_len
                     assert total == want, f"{name} bar {b + 1}: {total} sixteenths, not {want}"
                     out.extend(evs)
@@ -387,7 +398,96 @@ def cafe():
     piece("cafe-at-dusk.musicxml", "Café at Dusk", "Corinzia", (4, 4), -1, {1: (126, "Bossa nova")}, parts)
 
 
+# -------------------------------------------------------------- Night Drive --
+def night_drive():
+    """Hard rock in E minor at 138: an intro hit, a verse on the hi-hat, a
+    chorus on the ride with crashes, a half-time china break, a tom fill
+    and a choked ending. The bass doubles the kick, in eighths."""
+    E = 2  # an eighth, in sixteenths
+    hits = lambda *xs: [(x, E) for x in xs]
+
+    def beat(top, crash_on_one=None, open_on=(), dyn=()):
+        """A bar of rock beat: `top` (hat or ride) in eighths, the snare on
+        2 and 4 with it, a crash on one if asked."""
+        up = []
+        for i in range(8):
+            n = top if i not in open_on else "openhat"
+            if i in (2, 6):
+                n += "+snare"
+            if i == 0 and crash_on_one:
+                n = crash_on_one
+            up.append((n, E, *(dyn if i == 0 else ())))
+        return up
+
+    rock_kick = [("kick", 4), ("kick", 2), ("kick", 2), ("r", 2), ("kick", 2), ("kick", 2), ("r", 2)]
+    fill_toms = [("snare", 1), ("snare", 1), ("hightom", 1), ("hightom", 1), ("lowtom", 1), ("lowtom", 1), ("floor", 1), ("floor", 1)]
+
+    up, down, bass = [], [], []
+    roots = {"Em": "E2", "C": "C3", "D": "D3", "G": "G2", "A": "A2", "B": "B2"}
+    # The bass: eighths on the root, a walk up to the next chord at the bar's end.
+    def bass_bar(c, nxt=None, dyn=()):
+        r = roots[c]
+        bar = [(r, E, *dyn)] + [(r, E)] * 7
+        if nxt:
+            bar[7] = (roots[nxt], E)
+        return bar
+
+    # 1-2: the intro. A choked crash and kick on one, the band's hit; then
+    # a tom fill into the verse.
+    up.append([("crash", 4, "choke", "f"), ("r", 4), ("snare", 2, ">"), ("snare", 2, ">"), ("china", 4, ">")])
+    down.append([("kick", 4), ("r", 8), ("kick", 4)])
+    bass.append([("E2", 4, "f", "."), ("r", 8), ("E2", 4, ">")])
+    up.append(fill_toms + fill_toms)
+    down.append([("kick", 4), ("kick", 4), ("kick", 4), ("kick", 4)])
+    bass.append([("E2", 4), ("G2", 4), ("A2", 4), ("B2", 4)])
+    # 3-8: the verse, on the closed hi-hat; the sixth bar's last beat a fill.
+    verse = ["Em", "Em", "C", "D", "Em", "D"]
+    for k, c in enumerate(verse):
+        dyn = ("mf",) if k == 0 else ()
+        nxt = verse[k + 1] if k + 1 < len(verse) else "Em"
+        top = beat("hat", "crash" if k == 0 else None, open_on=(7,) if k == 3 else (), dyn=dyn)
+        if k == len(verse) - 1:
+            top = top[:6] + [("snare", 1), ("snare", 1), ("hightom", 1), ("floor", 1)]
+        up.append(top)
+        down.append(rock_kick)
+        bass.append(bass_bar(c, nxt if nxt != c else None, dyn))
+    # 9-12: the chorus, on the ride, crashes at its phrases; its last bar
+    # ends on a choked crash (a stop).
+    chorus = ["C", "G", "D", "Em"]
+    for k, c in enumerate(chorus):
+        dyn = ("ff",) if k == 0 else ()
+        top = beat("ride", "crash" if k in (0, 2) else None, dyn=dyn)
+        if k == 3:
+            top = top[:6] + [("crash", 4, "choke", ">")]
+            down.append([("kick", 4), ("kick", 2), ("kick", 2), ("r", 2), ("kick", 2), ("kick", 4)])
+            bass.append([(roots[c], E)] * 6 + [("E2", 4, ">", ".")])
+        else:
+            down.append(rock_kick)
+            bass.append(bass_bar(c, chorus[k + 1] if chorus[k + 1] != c else None, dyn))
+        up.append(top)
+    # 13-14: half time, the china on every beat, the snare on three.
+    for k in range(2):
+        up.append([("china", 4, ">"), ("china", 4), ("china+snare", 4, ">"), ("china", 4)])
+        down.append([("kick", 4), ("kick", 2), ("kick", 2), ("r", 4), ("kick", 4)])
+        bass.append([("E2", 6), ("E2", 2), ("G2", 4), ("A2", 4)] if k == 0 else [("C3", 6), ("C3", 2), ("B2", 4), ("A#2", 4)])
+    # 15: a fill around the toms, louder as it goes.
+    up.append([("snare", 1, "<")] * 4 + [("hightom", 1)] * 4 + [("lowtom", 1)] * 4 + [("floor", 1)] * 3 + [("floor", 1, "|")])
+    down.append([("kick", 4)] * 4)
+    bass.append([("B2", 4), ("B2", 4), ("B2", 4), ("B2", 4)])
+    # 16: the last hit, crash and china together, choked.
+    up.append([("crash+china", 4, "choke", "fff", ">"), ("r", 12)])
+    down.append([("kick", 4), ("r", 12)])
+    bass.append([("E2", 4, ">", "."), ("r", 12)])
+    parts = [
+        ("Electric bass", "E. Bass", [("bass", [bass])], False),
+        ("Drum set", "Dr.", [("perc", [up, down])], True),
+    ]
+    piece("night-drive.musicxml", "Night Drive", "Corinzia", (4, 4), 1, {1: (138, "Hard rock")}, parts, rehearsal={3: "A", 9: "B", 13: "C"},
+          drum_set=ROCK_DRUMS, octave_down=("Electric bass",))
+
+
 old_hundredth()
 wind()
 scherzino()
 cafe()
+night_drive()
