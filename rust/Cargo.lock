@@ -4043,7 +4043,7 @@ checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
 [[package]]
 name = "struckkit-dsp"
 version = "0.1.0"
-source = "git+https://github.com/GitHuhl/StruckKit?rev=97415eea6503cede17defc10edfc0bca23d17b38#97415eea6503cede17defc10edfc0bca23d17b38"
+source = "git+https://github.com/GitHuhl/StruckKit?rev=4b7fe5839da358ab1fbc4d08cf3d214e36c71c56#4b7fe5839da358ab1fbc4d08cf3d214e36c71c56"
 
 [[package]]
 name = "svg_fmt"
