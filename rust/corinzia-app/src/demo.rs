@@ -133,6 +133,23 @@ pub fn orchestra() -> Project {
         p.plugin_state.insert(node, std::sync::Arc::new(state));
         p.master.inserts.push(node);
     };
+    // The concert hall the session would give it, recorded the way an
+    // orchestra is: the tree, outriggers wide of it and a hall pair out
+    // in the hall, each on a channel of its own (the outriggers and hall
+    // pair under the tree).
+    let mut room = Room::of_kind(2);
+    for t in p.tracks.iter_mut().filter(|t| !t.audio) {
+        t.gain_db += Room::DIRECT_MIC_DB;
+    }
+    for (set, db) in [(MicSet::Outriggers, -6.0), (MicSet::HallPair, -9.0)] {
+        for (mut m, pan) in room.mic_set(&p, set) {
+            let id = p.allocate_id();
+            p.buses.push(Bus { id, name: m.name.clone(), inserts: vec![], gain_db: db, pan, mute: false, solo: false, output: None });
+            m.bus = id;
+            room.extra.push(m);
+        }
+    }
+    p.room = Some(room);
     effect(&mut p, "Gain", "org.corinzia.gain", &[-3.0, 0.0]);
     effect(&mut p, "Limiter", "org.corinzia.limiter", &[0.0, -1.0, 120.0]);
     p
@@ -227,6 +244,18 @@ mod tests {
             assert!(p.title.contains(word) || p.composer.contains(word), "demo {n} ({}) opened {} by {}", super::DEMOS[n], p.title, p.composer);
         }
         assert!(super::DEMOS[6].contains("chant") && super::demo(6).unwrap().1);
+    }
+
+    #[test]
+    fn the_orchestral_demo_is_recorded_with_outriggers_and_a_hall_pair() {
+        let ed = corinzia_editor::Editor::new(super::orchestra());
+        let room = ed.project.room.as_ref().expect("the hall");
+        let names: Vec<&str> = room.extra.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["Outrigger L", "Outrigger R", "Hall L", "Hall R"]);
+        for (m, pan) in room.extra.iter().zip([-1.0, 1.0, -1.0, 1.0]) {
+            assert!(ed.project.buses.iter().any(|b| b.id == m.bus && b.pan == pan), "{} on its own channel", m.name);
+        }
+        assert_eq!(ed.project.buses.iter().filter(|b| b.name.starts_with("Tree")).count(), 3);
     }
 
     #[test]

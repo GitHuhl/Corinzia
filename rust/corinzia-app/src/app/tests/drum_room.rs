@@ -15,6 +15,20 @@ fn with_kit() -> (App, corinzia_model::Id) {
     (App::new(p, None, View::Page, String::new()), track)
 }
 
+/// The bossa nova demo opens with its kit in a drum room, miked, with
+/// nothing to set up first.
+#[test]
+fn the_bossa_nova_kit_opens_in_its_drum_room() {
+    let a = App::new(crate::demo::demo(4).unwrap().0, None, View::Page, String::new());
+    let p = &a.editor.project;
+    assert!(!p.drum_kits().is_empty());
+    let room = p.drum_room.as_ref().expect("a drum room");
+    assert!(room.on);
+    assert_eq!(room.mics.len(), 9);
+    assert_eq!(p.in_drum_room(), p.drum_kits());
+    assert!(!a.editor.modified, "not an edit");
+}
+
 /// Without a drum kit there is no Drum Room tab to go to.
 #[test]
 fn no_drum_room_without_a_drum_kit() {
@@ -33,7 +47,7 @@ fn the_drum_kit_is_recorded_in_its_own_room() {
     let (mut a, kit) = with_kit();
     let _ = a.act(Action::ShowDrumRoom);
     assert_eq!(a.tab, Tab::DrumRoom);
-    assert!(a.editor.project.drum_room.is_none(), "made on the first choice");
+    assert!(a.editor.project.drum_room.is_some(), "a kit opens in a drum room of its own");
     a.drum_room(DrumMsg::Kind(1));
     let room = a.editor.project.drum_room.clone().expect("a drum room");
     assert_eq!(a.editor.undo_label(), Some("Drum room"));
