@@ -828,7 +828,7 @@ Pull requests build it too, as a check.
 ## 9. Verification
 
 * **Unit and integration tests** cover every crate (`cargo test
-  --workspace`, also run by `nix build`):
+  --workspace`, also run by `nix flake check`):
   * edits and parsers;
   * storage round trips;
   * engraving geometry, with previews in `target/tmp/engraving`;
@@ -853,6 +853,6 @@ Pull requests build it too, as a check.
   (`SHOT_SIZE` overrides it; the app's `--size WxH` sets the window) and
   saves a screenshot.
 * **LilyPond** is the reference for engraving: the spacing test compares
-  note positions with LilyPond's (from the dev shell, and in `nix build`).
+  note positions with LilyPond's (from the dev shell, and in `nix flake check`).
 * **MusicXML** is checked against LilyPond's `musicxml2ly` from the dev
   shell.

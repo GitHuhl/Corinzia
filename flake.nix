@@ -68,6 +68,10 @@
         # Every crate's tests. The live PipeWire test is opt-in
         # (CORINZIA_PW=1, see scripts/run_with_pipewire.sh).
         cargoTestFlags = [ "--workspace" ];
+        # The tests don't run when the app is built to launch it (`nix run`,
+        # `nix build`): they are the separate check below (`nix flake check`,
+        # run on every pull request), so a test can't stop anyone launching.
+        doCheck = false;
         # bindgenHook: libclang for the PipeWire bindings (pipewire-rs).
         nativeBuildInputs = [ pkgs.pkg-config pkgs.makeWrapper pkgs.rustPlatform.bindgenHook ];
         buildInputs = [ pkgs.sqlite pkgs.pipewire ];
@@ -285,6 +289,10 @@
         default = { type = "app"; program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/corinzia"; };
       });
 
-      checks = forAll (pkgs: { default = self.packages.${pkgs.stdenv.hostPlatform.system}.default; });
+      # Every crate's tests, through nix: `nix flake check` (or
+      # `nix build .#checks.x86_64-linux.tests`). CI runs this on pull requests.
+      checks = forAll (pkgs: {
+        tests = (corinzia pkgs).overrideAttrs (_: { pname = "corinzia-tests"; doCheck = true; });
+      });
     };
 }
