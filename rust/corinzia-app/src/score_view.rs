@@ -543,6 +543,9 @@ pub struct ScoreView<'a> {
     pub boxes: Vec<(u64, Rectangle)>,
     pub box_selected: Option<u64>,
     pub cache: &'a Cache,
+    /// In Panorama: the cache for the header kept at the left edge, what it
+    /// holds, and the pages' generation.
+    pub header: Option<(&'a Cache, &'a std::cell::Cell<u64>, u64)>,
     /// The scale (pixels per staff space) `cache` holds the pages at: they
     /// are drawn once there, unpanned, and placed by a transformation (see
     /// `ScoreCanvas`), so panning and zooming do not draw them again.
@@ -860,6 +863,9 @@ pub struct Layers {
     pub below: Vec<Geometry>,
     pub content: Vec<Geometry>,
     pub transform: iced::Transformation,
+    /// Panorama's header (cached at `drawn_px`) and where it goes: at the
+    /// canvas's left edge, panned only up and down.
+    pub header: Option<(Geometry, iced::Transformation)>,
     pub above: Vec<Geometry>,
 }
 
@@ -883,6 +889,7 @@ impl ScoreView<'_> {
             }
         });
         let transform = iced::Transformation::translate(self.pan.x, self.pan.y) * iced::Transformation::scale(px / dpx);
+        let header = self.header_layer(renderer, px, dpx);
         // The overlay (caret, rubber band) changes often: drawn fresh each frame.
         let mut overlay = Frame::new(renderer, bounds.size());
         overlay.with_save(|f| {
@@ -957,7 +964,61 @@ impl ScoreView<'_> {
             overlay.fill_rectangle(r.position(), r.size(), Color { a: 0.12, ..SELECTED });
             overlay.stroke(&Path::rectangle(r.position(), r.size()), Stroke::default().with_width(1.0).with_color(SELECTED));
         }
-        Layers { below: vec![desk.into_geometry()], content: vec![geometry], transform, above: vec![overlay.into_geometry()] }
+        Layers { below: vec![desk.into_geometry()], content: vec![geometry], transform, header, above: vec![overlay.into_geometry()] }
+    }
+
+    /// Panorama's header, once the system's start has scrolled off the
+    /// left edge: the one in force there, on a band of half-clear paper.
+    /// Drawn again only when another header comes into force or the scale
+    /// changes, so panning costs a lookup.
+    fn header_layer(&self, renderer: &Renderer, px: f32, dpx: f32) -> Option<(Geometry, iced::Transformation)> {
+        let (cache, drawn, generation) = self.header?;
+        let page = self.pages.first().filter(|_| self.pages.len() == 1 && !self.vertical)?;
+        let left = -self.pan.x / px; // desk x at the canvas's left edge
+        let start = page.staves.first()?.left;
+        if page.headers.is_empty() || left <= start {
+            return None;
+        }
+        let k = page.headers.partition_point(|h| h.x <= left + h.width).max(1) - 1;
+        let h = &page.headers[k];
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut s = std::collections::hash_map::DefaultHasher::new();
+            (generation, k, dpx.to_bits()).hash(&mut s);
+            s.finish()
+        };
+        if drawn.get() != key {
+            drawn.set(key);
+            cache.clear();
+        }
+        let size = Size::new(h.width * dpx + 8.0, page.height * dpx + 4.0);
+        let family = corinzia_layout::display::text_family(&page.text_font);
+        let geometry = cache.draw(renderer, size, |f| {
+            f.scale(dpx);
+            f.fill_rectangle(Point::ORIGIN, Size::new(h.width, page.height), Color::from_rgba(1.0, 1.0, 1.0, 0.86));
+            let edge = Color::from_rgba(0.0, 0.0, 0.0, 0.18);
+            f.stroke(&Path::line(Point::new(h.width, 0.0), Point::new(h.width, page.height)), Stroke::default().with_width(1.0).with_color(edge));
+            let ink = Color { a: 0.72, ..INK };
+            for item in &h.items {
+                match item {
+                    Item::Glyph { glyph, at, scale, .. } => {
+                        if let Some(p) = glyph_path(*glyph) {
+                            f.with_save(|g| {
+                                g.translate(Vector::new(at.x, at.y));
+                                g.scale(*scale);
+                                g.fill(&p, ink);
+                            });
+                        }
+                    }
+                    Item::Line { from, to, width, .. } => {
+                        f.stroke(&Path::line(Point::new(from.x, from.y), Point::new(to.x, to.y)), Stroke::default().with_width(*width * dpx).with_color(ink));
+                    }
+                    Item::Text { text, at, size, italic, bold, anchor, angle, .. } => draw_text(f, text, *at, *size, *italic, *bold, *anchor, *angle, family, ink),
+                    _ => {}
+                }
+            }
+        });
+        Some((geometry, iced::Transformation::translate(0.0, self.pan.y) * iced::Transformation::scale(px / dpx)))
     }
 
     fn interaction(&self, state: &Interaction, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {

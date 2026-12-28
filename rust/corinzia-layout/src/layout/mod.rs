@@ -339,6 +339,8 @@ struct Engraver<'a> {
     /// Ornaments stacked outside the staff that wait for the slurs:
     /// (item, note, how, priority).
     outside_slur: Vec<(Item, u64, scripts::AvoidSlur, f32)>,
+    /// Build `DisplayList::headers` (Panorama).
+    headers: bool,
 }
 
 /// A column of the spacing (LilyPond's paper column): a bar's opening
@@ -450,6 +452,7 @@ impl<'a> Engraver<'a> {
             slurs_drawn: vec![],
             around_slur: vec![],
             outside_slur: vec![],
+            headers: false,
         }
     }
 
@@ -508,10 +511,16 @@ impl<'a> Engraver<'a> {
             }
         }
         self.shrink_small_staves();
+        if self.headers {
+            self.build_headers();
+        }
         self.out.text_font = self.opt.text_font.clone();
         // Glyphs the chosen music font has are drawn in it.
         self.font.mark(&mut self.out.items);
         self.font.mark(&mut self.out.signposts);
+        for h in &mut self.out.headers {
+            self.font.mark(&mut h.items);
+        }
         self.out.barlines = self.ms.iter().map(|m| { let end = m.start + m.len; Column { quarter: end.num as f64 / end.den as f64 * 4.0, x: m.x1, system: 0 } }).collect();
         (self.out, self.sky)
     }
@@ -720,7 +729,7 @@ impl<'a> Engraver<'a> {
 /// Lays the whole movement out on one system.
 pub fn layout_line(score: &Score, opt: &Options) -> DisplayList {
     let (ms, notes) = prepared(score, opt);
-    engrave_spaced(score, opt, ms, notes, true, None)
+    engrave_with(score, opt, ms, notes, true, None, &Extra { headers: true, ..Default::default() }).list
 }
 
 /// Lays the whole movement out on one system justified to `width` (staff

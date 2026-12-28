@@ -73,6 +73,24 @@ fn probe_layout_stages() {
     eprintln!("PROBE pages {} systems engraved {} respaced {} chosen {} | {plain:.0} ms ({traced:.0} traced)", pages.len(), count("STAGE system"), count("STAGE respace"), count("CHOSEN"));
 }
 
+/// Panorama's one long system on the largest demo: how long engraving it
+/// takes (the best of five).
+#[test]
+#[ignore]
+fn probe_panorama_line() {
+    let mut a = app(View::Panorama);
+    a.open_demo(5);
+    let p = &a.editor.project;
+    let s = corinzia_perform::score_as(p, &p.movements[0], false);
+    let (opt, _) = files::page_setup(&p.layout, false);
+    let best = (0..5).map(|_| {
+        let t = Instant::now();
+        std::hint::black_box(corinzia_layout::layout_line(&s, &opt));
+        t.elapsed().as_secs_f64() * 1e3
+    }).fold(f64::MAX, f64::min);
+    eprintln!("PROBE panorama line {best:.1} ms");
+}
+
 #[test]
 fn edits_return_before_the_engraving_and_its_pages_follow() {
     let mut a = app(View::Page);

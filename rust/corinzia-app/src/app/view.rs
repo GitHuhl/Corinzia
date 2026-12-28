@@ -195,6 +195,7 @@ impl App {
                 score_view::Ghost { glyph: glyph.codepoint(), dots: ed.spec.dots, grid: quarters(grid) }
             }),
             cache: &self.score.cache,
+            header: (self.score.view == View::Panorama).then_some((&self.score.header_cache, &self.score.header_drawn, self.score.pages_gen)),
             drawn_px: self.score.drawn_px.get(),
             boxes: self.text_boxes(),
             box_selected: self.score.text_box,
