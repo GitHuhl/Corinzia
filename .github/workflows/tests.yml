@@ -1,0 +1,15 @@
+name: tests
+# Every crate's tests, the same way as locally: the flake's check.
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  nix-flake-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@main
+      - name: Tests
+        run: nix build -L .#checks.x86_64-linux.tests

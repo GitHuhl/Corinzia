@@ -26,7 +26,8 @@ never with a toolchain from outside it.
 ```sh
 nix run                                       # the app (a demo score)
 nix run . -- score.project                    # open a project
-nix build                                     # sandboxed build running every test
+nix build                                     # sandboxed build of the app (no tests)
+nix flake check                               # every test, sandboxed (CI runs it on PRs)
 nix build .#appimage                          # the portable AppImage (x86-64)
 nix build .#windows                           # the Windows zip (cross-compiled)
 nix build .#release                           # both: result/ holds the AppImage and the zip
