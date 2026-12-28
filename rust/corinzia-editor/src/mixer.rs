@@ -99,6 +99,24 @@ impl Editor {
             }
         };
         self.wire_room(room);
+        // A drum kit is recorded in a drum room of its own from the start
+        // (a studio live room, its standard microphones); one turned off
+        // stays off.
+        if self.project.drum_room.is_none() && !self.project.drum_kits().is_empty() {
+            let room = self.drum_room_with_mics(corinzia_model::DrumRoom::of_kind(1));
+            self.project.drum_room = Some(room);
+        }
+    }
+
+    /// `room` with the standard drum microphones, each on a new channel.
+    fn drum_room_with_mics(&mut self, mut room: corinzia_model::DrumRoom) -> corinzia_model::DrumRoom {
+        for (mut m, pan, db) in room.standard_mics() {
+            let id = self.project.allocate_id();
+            self.project.buses.push(Bus { id, name: m.name.clone(), inserts: vec![], gain_db: db, pan, mute: false, solo: false, output: None });
+            m.bus = id;
+            room.mics.push(m);
+        }
+        room
     }
 
     /// Sets `room`, heard, with its microphones' buses (made unless there).
@@ -226,14 +244,7 @@ impl Editor {
                 let (dx, dy) = (room.kit.0 - old.kit.0, room.kit.1 - old.kit.1);
                 room.mics = old.mics.iter().map(|m| corinzia_model::Mic { x: (m.x + dx).clamp(0.3, room.width - 0.3), y: (m.y + dy).clamp(0.3, room.depth - 0.3), height: m.height.min(room.height - 0.2), ..m.clone() }).collect();
             }
-            None => {
-                for (mut m, pan, db) in room.standard_mics() {
-                    let id = self.project.allocate_id();
-                    self.project.buses.push(Bus { id, name: m.name.clone(), inserts: vec![], gain_db: db, pan, mute: false, solo: false, output: None });
-                    m.bus = id;
-                    room.mics.push(m);
-                }
-            }
+            None => room = self.drum_room_with_mics(room),
         }
         self.project.drum_room = Some(room);
         self.status = format!("{}: the drum kits are recorded there, each microphone on a channel of its own", DrumRoom::KINDS[kind.min(DrumRoom::KINDS.len() - 1)].0);
