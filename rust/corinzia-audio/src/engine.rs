@@ -321,14 +321,19 @@ unsafe fn render_node(ctx: *const (), i: usize, worker: usize) {
         return;
     }
     let Some(plugin) = &node.plugin else {
-        // An audio track: its clips under the block.
+        // An audio track, or voices singing (their phrases rendered ahead):
+        // its clips under the block.
         ns.ran = true;
+        ns.spread = false;
         ns.left[..frames].fill(0.0);
         ns.right[..frames].fill(0.0);
         if j.playing {
             play_clips(&node.clips, j.at, &mut ns.left[..frames], &mut ns.right[..frames]);
         }
         run_inserts(node, ns, j, worker);
+        // Singers stand in the room like any player (an audio track has
+        // no place there).
+        place_in_room(node, ns, j, worker);
         return;
     };
     ns.ran = plugin.rt_start();

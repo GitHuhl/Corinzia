@@ -70,6 +70,9 @@ impl Widget<ViewEvent, Theme, Renderer> for ScoreCanvas<'_> {
                         renderer.draw_geometry(g);
                     }
                 });
+                if let Some((g, t)) = layers.header {
+                    renderer.with_transformation(t, |renderer| renderer.draw_geometry(g));
+                }
                 for g in layers.above {
                     renderer.draw_geometry(g);
                 }

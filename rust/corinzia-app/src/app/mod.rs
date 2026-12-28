@@ -252,6 +252,10 @@ pub(crate) struct ScoreState {
     /// Each note's, rest's and chord's voice (1 to 4), by id: their colour.
     pub(crate) voices: std::collections::HashMap<u64, u8>,
     pub(crate) cache: canvas::Cache,
+    /// Panorama's header at the view's left edge (names, clefs, keys,
+    /// time), drawn once per header shown and scale, and what it holds.
+    pub(crate) header_cache: canvas::Cache,
+    pub(crate) header_drawn: std::cell::Cell<u64>,
     /// Bumped whenever `pages` change (an engraving).
     pub(crate) pages_gen: u64,
     /// The fingerprint of what `cache` holds (see `App::score_view`): it
@@ -612,6 +616,8 @@ impl App {
                 nav_cache: canvas::Cache::new(),
                 nav_drawn: std::cell::Cell::new(u64::MAX),
                 cache: canvas::Cache::new(),
+                header_cache: canvas::Cache::new(),
+                header_drawn: std::cell::Cell::new(u64::MAX),
                 pages_gen: 0,
                 drawn: std::cell::Cell::new(0),
                 drawn_px: std::cell::Cell::new(0.0),

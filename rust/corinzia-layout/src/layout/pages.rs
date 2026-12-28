@@ -64,6 +64,8 @@ pub(super) struct Extra {
     pub courtesy: Option<Measure>,
     pub orig: Vec<usize>,
     pub gaps: Vec<f32>,
+    /// Build the Panorama headers (`DisplayList::headers`).
+    pub headers: bool,
 }
 
 /// An engraved system and the springs between its staves (LilyPond's
@@ -86,11 +88,12 @@ pub(super) fn engrave_spaced(score: &Score, opt: &Options, ms: Vec<Measure>, not
 /// engraves again. As in LilyPond (`Align_interface`), each staff's
 /// skylines are compared: the lower edge of what is above against the upper
 /// edge of the staff below, wherever they overlap horizontally.
-fn engrave_with(score: &Score, opt: &Options, ms: Vec<Measure>, notes: Vec<Note>, first: bool, width: Option<f32>, extra: &Extra) -> Engraved {
+pub(super) fn engrave_with(score: &Score, opt: &Options, ms: Vec<Measure>, notes: Vec<Note>, first: bool, width: Option<f32>, extra: &Extra) -> Engraved {
     let new = |ms: Vec<Measure>, notes: Vec<Note>| {
         let mut e = Engraver::new(score, opt, ms, notes, first, width);
         e.courtesy = extra.courtesy.clone();
         e.orig = extra.orig.clone();
+        e.headers = extra.headers;
         e
     };
     let n = score.parts.len();
@@ -221,10 +224,10 @@ pub(super) fn system(score: &Score, opt: &Options, ms: &[Measure], notes: &[Note
                     Some(n)
                 })
                 .collect();
-            return engrave_with(&sub, opt, sm, sn, false, width, &Extra { courtesy, orig: shown, gaps: gaps.to_vec() });
+            return engrave_with(&sub, opt, sm, sn, false, width, &Extra { courtesy, orig: shown, gaps: gaps.to_vec(), headers: false });
         }
     }
-    engrave_with(score, opt, sm, sn, a == 0, width, &Extra { courtesy, orig: vec![], gaps: gaps.to_vec() })
+    engrave_with(score, opt, sm, sn, a == 0, width, &Extra { courtesy, orig: vec![], gaps: gaps.to_vec(), headers: false })
 }
 
 /// Page geometry in staff spaces (A4 at an 18 pt staff: 132.3 × 187.1).

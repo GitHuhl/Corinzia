@@ -66,6 +66,9 @@ pub(super) fn brace(right: f32, top: f32, bottom: f32) -> [Item; 2] {
     [half(top, 1.0), half(bottom, -1.0)]
 }
 
+/// What a Panorama header shows: each staff's clef and key, and the time.
+type HeaderState = (Vec<String>, Vec<i32>, (i64, i64, bool));
+
 impl<'a> Engraver<'a> {
     /// Full name on the first system, the abbreviation (if any) after it.
     pub(super) fn part_name(&self, part: usize) -> String {
@@ -346,5 +349,93 @@ impl<'a> Engraver<'a> {
             let top = self.top(part);
             self.push(Item::glyph_scaled(g, x, top + dy, CLEF_CHANGE_SCALE, 0));
         }
+    }
+
+    /// Panorama's headers: at the line's start and at every bar where a
+    /// staff's clef or key, or the time, changes, the names (the
+    /// abbreviations where there are any) and the clefs, keys and time in
+    /// force there, set as `prefatory_at` sets a line's start, from x 0.
+    /// A clef changed inside a bar shows from the next barline.
+    #[allow(clippy::needless_range_loop)]
+    pub(super) fn build_headers(&mut self) {
+        let n = self.score.parts.len();
+        if n == 0 || self.ms.is_empty() {
+            return;
+        }
+        let st = self.opt.text.names;
+        let size = NAME_SIZE * st.scale;
+        let named = |pi: usize| !self.score.parts[pi].ossia && !(pi > 0 && self.score.parts[pi - 1].brace);
+        let label = |pi: usize| {
+            let p = &self.score.parts[pi];
+            if p.abbr.is_empty() { p.name.clone() } else { p.abbr.clone() }
+        };
+        let names_w = if self.opt.names { (0..n).filter(|&pi| named(pi)).map(|pi| text_width(&label(pi), size, st.bold)).fold(0.0f32, f32::max) } else { 0.0 };
+        // Names from 0.5, the staff lines after them.
+        let left = if names_w > 0.0 { names_w + 1.5 } else { 0.5 };
+        let tops: Vec<f32> = (0..n).map(|pi| self.top(pi)).collect();
+        let scale: Vec<f32> = self.score.parts.iter().map(|p| p.scale.clamp(0.4, 1.0)).collect();
+        let staves = self.out.staves.clone();
+        let mut prev: Option<HeaderState> = None;
+        let saved_left = self.left;
+        let main = std::mem::take(&mut self.out.items);
+        for mi in 0..self.ms.len() {
+            let m = self.ms[mi].clone();
+            let clefs: Vec<String> = (0..n).map(|pi| self.clef_at(pi, m.start)).collect();
+            let keys: Vec<i32> = (0..n).map(|pi| part_key(self.score, pi, key_at(self.score, m.start), m.start)).collect();
+            let state = (clefs, keys, (m.num, m.den, m.common));
+            if prev.as_ref() == Some(&state) {
+                continue;
+            }
+            // As a line's start: the time always shown.
+            self.left = left;
+            self.ms[mi].show_time = true;
+            let p = self.prefatory_at(mi, left, true);
+            self.ms[mi].show_time = m.show_time;
+            self.left = saved_left;
+            for pi in 0..n {
+                if self.score.parts[pi].ossia || self.score.parts[pi].audio {
+                    continue;
+                }
+                let (g, dy) = clef_glyph(&state.0[pi]);
+                self.push(Item::glyph(g, p.clef, tops[pi] + dy, 0));
+                if let Some(k) = self.key_rows(pi, state.1[pi], None, &state.0[pi]) {
+                    self.draw_key_row(pi, p.key, &k.key.0);
+                }
+                self.draw_time(pi, p.time, &self.ms[mi].clone());
+            }
+            let width = p.end + 1.0;
+            let mut items: Vec<Item> = std::mem::take(&mut self.out.items)
+                .into_iter()
+                .map(|it| {
+                    // On a small staff: towards its middle line, smaller.
+                    let Item::Glyph { glyph, at, scale: sc, .. } = it else { return it };
+                    let Some(pi) = (0..n).find(|&pi| pi + 1 == n || at.y < (tops[pi] + 4.0 + tops[pi + 1]) / 2.0) else { return it };
+                    let (s, mid) = (scale[pi], tops[pi] + 2.0);
+                    Item::Glyph { glyph, at: pt(at.x, mid + (at.y - mid) * s), scale: sc * s, id: 0 }
+                })
+                .collect();
+            if self.opt.names {
+                for pi in (0..n).filter(|&pi| named(pi)) {
+                    let name = label(pi);
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let braced = self.score.parts[pi].brace && pi + 1 < n;
+                    let y = if braced { (tops[pi] + tops[pi + 1] + 4.0) / 2.0 + 0.7 } else { tops[pi] + 2.7 };
+                    items.push(Item::Text { text: name, at: pt(0.5, y), size, italic: st.italic, bold: st.bold, anchor: 0, id: 0, angle: 0.0 });
+                }
+            }
+            let mut lines: Vec<Item> = vec![];
+            for g in staves.iter().filter(|g| !self.score.parts.get(g.part).is_some_and(|p| p.ossia)) {
+                for y in g.line_ys() {
+                    lines.push(Item::line(left, y, width, y, g.line_width, 0));
+                }
+            }
+            lines.append(&mut items);
+            let x = if mi == 0 { self.left } else { self.ms[mi - 1].x1 };
+            self.out.headers.push(crate::display::Header { x, width, items: lines });
+            prev = Some(state);
+        }
+        self.out.items = main;
     }
 }
