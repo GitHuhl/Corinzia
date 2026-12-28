@@ -367,3 +367,43 @@ fn room_at_full_load() {
     println!("room off: {without:.0} ms a second, slowest block {worst_dry:.2} ms");
     println!("the room: {:.0} ms a second", with - without);
 }
+
+/// A choir is heard at the tree like any ensemble: its voices (sung
+/// phrases rendered ahead, played as clips) are placed in the room, and a
+/// tree microphone soloed carries them, as it does with every section's
+/// direct microphone muted.
+#[test]
+fn singers_are_heard_at_the_tree() {
+    use corinzia_audio::{engine, pool::PluginPool, snapshot};
+    let a = App::new(crate::demo::demo(1).unwrap().0, None, View::Page, String::new());
+    let room = a.editor.project.room.clone().unwrap();
+    // (The tree's left microphone.)
+    {
+        let tree = room.mics[0];
+        let mut p = a.editor.project.clone();
+        p.instruments.iter_mut().for_each(|i| i.players = Some(1));
+        // Its first two notes a voice: singing the whole hymn is slow.
+        for l in p.movements.iter_mut().flat_map(|m| m.lanes.iter_mut()) {
+            l.lines.clear();
+            for v in l.voices.iter_mut() {
+                v.events = std::sync::Arc::new(v.events.iter().take(2).cloned().collect());
+                v.tuplets.clear();
+            }
+        }
+        p.buses.iter_mut().find(|b| b.id == tree).unwrap().solo = true;
+        p.tracks.iter_mut().for_each(|t| t.mute = true);
+        let mut pool = PluginPool::new(48_000.0, 256);
+        let s = snapshot::build_from_pool(&p, 48_000.0, 1, &[0], &mut pool);
+        assert!(s.nodes.iter().all(|n| n.room.is_some()), "every voice placed in the room");
+        let (mut ui, mut eng) = engine::new(48_000.0, 256);
+        ui.swap(s);
+        ui.play();
+        let (mut l, mut r) = (vec![0.0f32; 256], vec![0.0f32; 256]);
+        let mut energy = 0.0f64;
+        for _ in 0..48_000 / 256 {
+            eng.process(&mut l, &mut r);
+            energy += l.iter().chain(&r).map(|x| (*x as f64).powi(2)).sum::<f64>();
+        }
+        assert!(energy > 1e-3, "the choir heard through tree microphone {tree:?}: {energy}");
+    }
+}
