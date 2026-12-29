@@ -461,6 +461,10 @@ pub struct PerformedNote {
     /// A glissando into it: how long before its onset (quarters) the
     /// pitch starts moving from the note before (0: none).
     pub glide_q: f64,
+    /// The string it sounds on (1: the highest), on a fretted instrument
+    /// with a tuning: the tablature's choice. A string struck again stops
+    /// the note it was ringing.
+    pub string: Option<u8>,
 }
 
 impl PerformedNote {
@@ -557,6 +561,9 @@ pub struct Style {
     /// Each strumming instrument's strum, from the playing knowledge
     /// (see [`knowledge`]); one missing plays its chords together.
     pub strums: BTreeMap<Id, &'static knowledge::Strum>,
+    /// Each fretted instrument with a tuning, for the strings its notes
+    /// sound on ([`corinzia_model::tuning::placements`]).
+    pub fretted: BTreeMap<Id, (Vec<u8>, u8)>,
 }
 
 impl Style {
@@ -571,7 +578,8 @@ impl Style {
             .collect();
         let profiles = project.instruments.iter().map(|i| (i.id, articulation::Profile::for_instrument(i.kind))).collect();
         let strums = project.instruments.iter().filter_map(|i| Some((i.id, knowledge::entry(i.kind?.id)?.strum.as_ref()?))).collect();
-        Style { phrasing: project.phrasing, feels, profiles, strums }
+        let fretted = project.instruments.iter().filter(|i| !i.tuning.is_empty()).map(|i| (i.id, (i.tuning.clone(), i.capo))).collect();
+        Style { phrasing: project.phrasing, feels, profiles, strums, fretted }
     }
 
     /// The phrasing rules on or off, with every instrument's default feel.
@@ -583,6 +591,25 @@ impl Style {
 /// The movement as written (fermatas held), without the phrasing rules.
 pub fn perform(m: &Movement) -> Performance {
     perform_with(m, Style::default())
+}
+
+/// A string struck again stops the note it was ringing: a fretted
+/// instrument's note ends, at the latest, where the next note on its
+/// string begins.
+fn damp_restruck_strings(notes: &mut [PerformedNote]) {
+    let mut last: BTreeMap<(Id, u8), usize> = BTreeMap::new();
+    let mut order: Vec<usize> = (0..notes.len()).filter(|&i| notes[i].string.is_some()).collect();
+    order.sort_by(|&a, &b| notes[a].on_q.total_cmp(&notes[b].on_q));
+    for i in order {
+        let key = (notes[i].instrument, notes[i].string.unwrap_or_default());
+        if let Some(&j) = last.get(&key) {
+            let on = notes[i].on_q;
+            if notes[j].on_q < on && notes[j].full_off_q > on {
+                notes[j].full_off_q = on;
+            }
+        }
+        last.insert(key, i);
+    }
 }
 
 pub fn perform_with(m: &Movement, style: Style) -> Performance {
@@ -692,6 +719,7 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                                     sustain: (vel_main * 0.9).min(1.0),
                                     arts: 0,
                                     glide_q: 0.0,
+                                    string: None,
                                 });
                             }
                         }
@@ -708,6 +736,8 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                     }
                     let glide = glide_into.get(&ei).copied();
                     let arts = ev.articulations | if trill_at(ev.start) && ev.articulations & art::TREMOLO == 0 { art::TRILL } else { 0 };
+                    // The strings, as the tablature shows them.
+                    let placed = style.fretted.get(&inst).map(|(t, c)| corinzia_model::tuning::placements(t, *c, ev)).unwrap_or_default();
                     for (hi, h) in ev.heads.iter().enumerate() {
                         if consumed.contains(&h.id) {
                             continue;
@@ -766,8 +796,19 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                         // turn, the beat inside the sweep, each string at its
                         // own level (lowest first; string order by pitch).
                         let mut vel = vel;
+                        let string = placed.get(hi).copied().flatten().map(|p| p.string);
                         if let Some(strum) = style.strums.get(&inst).filter(|_| ev.articulations & art::ARPEGGIO == 0 && ev.heads.len() > 1) {
-                            let rank = ev.heads.iter().filter(|o| o.pitch.midi_key() < h.pitch.midi_key()).count();
+                            // The pick meets the strings in order: the lowest
+                            // (highest-numbered) first; without places, by pitch.
+                            let (rank, count) = match string {
+                                Some(st) => {
+                                    let mut strings: Vec<u8> = placed.iter().flatten().map(|p| p.string).collect();
+                                    strings.sort_unstable();
+                                    strings.dedup();
+                                    (strings.iter().filter(|&&o| o > st).count(), strings.len())
+                                }
+                                None => (ev.heads.iter().filter(|o| o.pitch.midi_key() < h.pitch.midi_key()).count(), ev.heads.len()),
+                            };
                             let marked = if ev.articulations & art::DOWN_BOW != 0 {
                                 Some(knowledge::Stroke::Down)
                             } else if ev.articulations & art::UP_BOW != 0 {
@@ -779,7 +820,7 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                             let stroke = strum.direction(on, marked);
                             let unit = tempo.seconds_at(on + strum.grid_q.value) - tempo.seconds_at(on);
                             let mut struck = Vec::new();
-                            strum.strike(ev.heads.len(), stroke, vel, unit, &mut struck);
+                            strum.strike(count, stroke, vel, unit, &mut struck);
                             if let Some(s) = struck.get(rank) {
                                 roll = s.offset_sec;
                                 vel *= s.gain;
@@ -839,6 +880,7 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                                 sustain: sustain.min(1.0),
                                 arts,
                                 glide_q: if fi == 0 { glide.map_or(0.0, q) } else { 0.0 },
+                                string,
                             });
                         }
                     }
@@ -846,6 +888,7 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
             }
         }
     }
+    damp_restruck_strings(&mut notes);
     let notes = apply_tweaks(m, notes);
     let mut perf = Performance { order, spans, tempo_points, meter_points, tempo, length_q: performed, notes };
     let followed = m.tempo.iter().filter(|t| t.hidden).map(|t| q(t.at)).reduce(f64::min);
