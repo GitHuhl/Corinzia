@@ -134,7 +134,7 @@ page, and its row moves to the tables above when it matches.
 | Rule | Status | LilyPond source | What differs now |
 |---|---|---|---|
 | Stem length of unbeamed notes (by flag count, `stem-shorten`, reaching the middle line) | Ported | `stem.cc` `internal_calc_stem_end_position`, Stem `details` (`lengths`, `stem-shorten`) in `define-grobs.scm` | Not yet: lengthening for tremolos; longa stems stay 3.5 |
-| Beamlets (a lone note's partial beam) | Our own | `beam.cc` (`calc_beam_segments`, `beamlet-default-length`, `beamlet-max-length-proportion`) | Fixed 1.1 spaces |
+| Beamlets (a lone note's partial beam): length | Ported | `beam.cc` (`calc_beam_segments`, `beamlet-default-length` 1.1, `beamlet-max-length-proportion` 0.75) | Not yet: the beamlet's direction from the beaming pattern (ours: right on the first note, left otherwise) |
 | Stem tremolo strokes (slope, width, placement on the stem) | Our own | `stem-tremolo.cc` | Our own sizes |
 | Arpeggio (extent over the chord, placement left of the heads and accidentals) | Our own | `arpeggio.cc`, `side-position-interface.cc` | Our own extent and gap |
 | Multi-measure rests: church rests (maxima, longa, breve, whole by the bar's length) up to `expand-limit` 10 bars, spread by `max-symbol-separation`; beyond, the H-bar over 0.7 of the bar (thick-thickness 6.6, hair-thickness 2.0 serifs) | Partly ported | `multi-measure-rest.cc` (`symbol_stencil`, `church_rest`, `big_rest`, `calc_measure_duration_log`), MultiMeasureRest in `define-grobs.scm` | Not yet: the bar's room is our measure's, not `bar_width` between break-aligned columns; spacing rods (`calculate_spacing_rods`); number placement ours |

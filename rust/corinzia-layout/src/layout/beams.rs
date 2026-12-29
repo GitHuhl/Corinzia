@@ -268,8 +268,13 @@ impl<'a> Engraver<'a> {
                     }
                     let (a, b) = (self.notes[g[s]].stem_x, self.notes[g[k]].stem_x);
                     if s == k {
-                        let hook = 1.1;
-                        let item = if s + 1 < g.len() && s == 0 {
+                        // `Beam::calc_beam_segments`: `beamlet-default-length`
+                        // 1.1, at most `beamlet-max-length-proportion` 0.75 of
+                        // the way to the neighbouring stem.
+                        let right = s + 1 < g.len() && s == 0;
+                        let neighbour = if right { g.get(s + 1) } else { s.checked_sub(1).map(|j| &g[j]) };
+                        let hook = neighbour.map_or(1.1, |&j| 1.1f32.min((self.notes[j].stem_x - a).abs() * 0.75));
+                        let item = if right {
                             quad(a - half, a + hook, level)
                         } else {
                             quad(a - hook, a + half, level)
