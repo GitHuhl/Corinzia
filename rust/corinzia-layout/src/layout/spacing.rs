@@ -468,7 +468,8 @@ impl<'a> Engraver<'a> {
                     // `fills_measure`: a lone note over half its bar, before a
                     // barline; not after the line's start.
                     let fills = mi > 0 && cols.len() == 1 && !here.is_empty() && here.iter().any(|n| n.dur + n.dur > m.len);
-                    let mut main: Vec<ColBox> = boxes.iter().filter(|b| !b.grace).copied().collect();
+                    let main: Vec<ColBox> = boxes.iter().filter(|b| !b.grace).copied().collect();
+                    let mut words = main.clone();
                     // A span bar through a staff's words: the syllables are
                     // in the column's horizontal skylines, so the least
                     // distance from the barline (`Paper_column::minimum_distance`)
@@ -480,14 +481,14 @@ impl<'a> Engraver<'a> {
                             }
                             for l in &n.lyrics {
                                 let lead = if l.extend { 0.0 } else { lyric_width(&l.text) / 2.0 - HEAD_W / 2.0 };
-                                main.push(ColBox { part: n.part, x0: -lead, x1: -lead, y0: 0.0, y1: 0.0, grace: false });
+                                words.push(ColBox { part: n.part, x0: -lead, x1: -lead, y0: 0.0, y1: 0.0, grace: false });
                             }
                         }
                     }
                     // (ideal, stretchability, compressibility, least
                     // distance) from the column's prefatory items.
                     let opening = |pre: &Prefatory, mid_line: bool, fills: bool| -> (f32, f32, f32, f32) {
-                        let (mut spring, mut k, mut c, mut min) = self.prefatory_spring(&pre.last, mid_line, &main, &here, fills);
+                        let (mut spring, mut k, mut c, mut min) = self.prefatory_spring(&pre.last, mid_line, if mid_line { &words } else { &main }, &here, fills);
                         // Grace notes first: the spring is to their column,
                         // the heads that far after them.
                         let graces = boxes.iter().filter(|b| b.grace).map(|b| b.x0 + DEFAULT_EXTRA_SPACING).fold(f32::INFINITY, f32::min);
