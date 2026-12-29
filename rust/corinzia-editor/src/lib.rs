@@ -248,7 +248,7 @@ fn add_instrument(p: &mut Project, player: Id, spec: &InstrumentSpec) -> Id {
     let gain_db = if p.room.is_some() { corinzia_model::Room::DIRECT_MIC_DB } else { 0.0 };
     p.tracks.push(Track { id: track, name: spec.name.clone(), instrument_node: None, note_port: 0, output_bus: None, midi_channel, gain_db, pan: 0.0, mute: false, solo: false, inserts: vec![], sends: vec![], dynamics_cc: None, program: None, bank: None, techniques: vec![], color: None, folder: String::new(), audio: false, clips: vec![] });
     let clef = spec.clef.split('+').next().unwrap_or("treble").to_string();
-    p.instruments.push(Instrument { id: inst, player, name: spec.name.clone(), engraver_name: spec.abbr.clone(), transposition: spec.transposition, clef, track: Some(track), drums, tuning: spec.kind.map(|k| k.default_tuning()).unwrap_or_default(), kind: spec.kind, players: spec.players, lyrics: Default::default() });
+    p.instruments.push(Instrument { capo: 0, id: inst, player, name: spec.name.clone(), engraver_name: spec.abbr.clone(), transposition: spec.transposition, clef, track: Some(track), drums, tuning: spec.kind.map(|k| k.default_tuning()).unwrap_or_default(), kind: spec.kind, players: spec.players, lyrics: Default::default() });
     inst
 }
 
@@ -537,9 +537,110 @@ impl Editor {
         let before = self.snapshot();
         let Some(i) = self.project.instruments.iter_mut().find(|i| i.id == inst) else { return };
         let on = i.tuning.is_empty();
-        i.tuning = if !on { vec![] } else if i.clef.starts_with("bass") { BASS_TUNING.to_vec() } else { GUITAR_TUNING.to_vec() };
+        let own = i.kind.map(|k| k.default_tuning()).unwrap_or_default();
+        i.tuning = if !on { vec![] } else if !own.is_empty() { own } else if i.clef.starts_with("bass") { BASS_TUNING.to_vec() } else { GUITAR_TUNING.to_vec() };
         self.status = format!("Tablature {} for {}", if on { "on" } else { "off" }, i.name);
         self.commit(before, "Tablature");
+        self.report_unplayable();
+    }
+
+    /// The instrument of the selected staff (the selection's, the range's
+    /// or the caret's).
+    fn staff_instrument(&self) -> Option<Id> {
+        let m = self.movement()?;
+        let lane = self.selection.and_then(|s| self.event_of(s)).map(|(loc, _)| loc.lane).or(self.range.map(|r| r.lane_from)).unwrap_or(self.caret_lane);
+        m.lanes.get(lane).and_then(|l| l.changes.first()).map(|c| c.instrument)
+    }
+
+    /// Tunes the selected staff's fretted instrument: a preset ("drop d",
+    /// "5-string bass") or its open strings lowest first ("B0 E1 A1 D2
+    /// G2"); "off" removes the tablature. Any number of strings.
+    pub fn set_tuning(&mut self, text: &str) -> Result<(), String> {
+        let inst = self.staff_instrument().ok_or("Select a staff first")?;
+        let tuning = if text.trim().eq_ignore_ascii_case("off") { vec![] } else { tuning::parse(text).ok_or("Tuning not understood: a preset (drop d, 5-string bass…) or notes lowest first (B0 E1 A1 D2 G2)")? };
+        let before = self.snapshot();
+        let i = self.project.instruments.iter_mut().find(|i| i.id == inst).ok_or("No instrument")?;
+        i.tuning = tuning;
+        self.status = if i.tuning.is_empty() { format!("Tablature off for {}", i.name) } else { format!("{} tuned {}", i.name, tuning::describe(&i.tuning)) };
+        self.commit(before, "Tuning");
+        self.report_unplayable();
+        Ok(())
+    }
+
+    /// A capo on the selected staff's instrument at `fret` (0 removes it).
+    pub fn set_capo(&mut self, fret: u8) -> Result<(), String> {
+        if fret as i32 > tuning::MAX_FRET - 1 {
+            return Err(format!("Capo: 0 to {}", tuning::MAX_FRET - 1));
+        }
+        let inst = self.staff_instrument().ok_or("Select a staff first")?;
+        let before = self.snapshot();
+        let i = self.project.instruments.iter_mut().find(|i| i.id == inst).ok_or("No instrument")?;
+        i.capo = fret;
+        self.status = if fret == 0 { format!("No capo on {}", i.name) } else { format!("Capo at fret {fret} on {}", i.name) };
+        self.commit(before, "Capo");
+        self.report_unplayable();
+        Ok(())
+    }
+
+    /// The string the selected notes are played on (1 the highest; 0 lets
+    /// the tablature choose). A chord takes one string per head, bottom up
+    /// ("5 4 3"), or one number for a selected head.
+    pub fn set_string(&mut self, text: &str) -> Result<(), String> {
+        let nums: Vec<u8> = text.split_whitespace().map(|w| w.parse::<u8>().ok().filter(|n| *n <= 10)).collect::<Option<_>>().ok_or("String: a number, 1 the highest (0: automatic), or one per chord note bottom up")?;
+        if nums.is_empty() {
+            return Err("String: a number, 1 the highest (0: automatic)".into());
+        }
+        if self.selection.is_none() {
+            return Err("Select a note first".into());
+        }
+        self.edit_selected("String", |evs, id, _, _| {
+            edit::modify_event(evs, id, |e, head| {
+                e.strings.resize(e.heads.len(), 0);
+                match head.filter(|_| nums.len() == 1) {
+                    Some(h) => e.strings[h] = nums[0],
+                    None => {
+                        for (k, s) in nums.iter().enumerate().take(e.heads.len()) {
+                            e.strings[k] = *s;
+                        }
+                    }
+                }
+                if e.strings.iter().all(|s| *s == 0) {
+                    e.strings.clear();
+                }
+            })
+        });
+        self.report_unplayable();
+        Ok(())
+    }
+
+    /// The heads in the current movement that their fretted instrument
+    /// cannot play (out of its range, on a string that cannot reach them,
+    /// or more notes than strings), with their instrument's name.
+    pub fn unplayable_notes(&self) -> Vec<(Id, String)> {
+        let Some(m) = self.movement() else { return vec![] };
+        let mut out = Vec::new();
+        for lane in &m.lanes {
+            for v in &lane.voices {
+                for e in v.events.iter() {
+                    let Some(i) = lane.instrument_at(e.start).and_then(|i| self.project.instrument(i)).filter(|i| !i.tuning.is_empty()) else { continue };
+                    for (h, p) in e.heads.iter().zip(i.placements(e)) {
+                        if p.is_none() {
+                            out.push((h.id, i.name.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Adds a warning to the status line when notes no string can play.
+    fn report_unplayable(&mut self) {
+        let bad = self.unplayable_notes();
+        if let Some((_, name)) = bad.first() {
+            let n = bad.len();
+            self.status = format!("{}. {n} note{} can't be played on {name}'s strings (shown as ? in the tab)", self.status, if n == 1 { "" } else { "s" });
+        }
     }
 
     /// The drum sound of a note on a drum set's staff.

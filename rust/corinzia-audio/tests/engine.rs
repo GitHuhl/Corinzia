@@ -15,10 +15,10 @@ const SR: f64 = 48000.0;
 fn project() -> Project {
     let mut p = Project { title: "T".into(), sample_rate: SR, next_id: 1000, ..Default::default() };
     p.tracks.push(Track { id: 1, name: "Flute".into(), instrument_node: None, note_port: 0, output_bus: None, midi_channel: 0, gain_db: 0.0, pan: 0.0, mute: false, solo: false, inserts: vec![], sends: vec![], dynamics_cc: None, program: Some(79), bank: None, techniques: vec![], color: None, folder: String::new(), audio: false, clips: vec![] });
-    p.instruments.push(Instrument { id: 2, player: 3, name: "Flute".into(), engraver_name: "Fl.".into(), transposition: corinzia_model::Interval::default(), clef: "treble".into(), track: Some(1), drums: vec![], tuning: vec![], kind: corinzia_model::catalog::kind("flute"), players: None, lyrics: Default::default() });
+    p.instruments.push(Instrument { capo: 0, id: 2, player: 3, name: "Flute".into(), engraver_name: "Fl.".into(), transposition: corinzia_model::Interval::default(), clef: "treble".into(), track: Some(1), drums: vec![], tuning: vec![], kind: corinzia_model::catalog::kind("flute"), players: None, lyrics: Default::default() });
     p.players.push(Player { id: 3, name: "Flute".into(), instruments: vec![2] });
-    let note = |id, start: Frac, step| Event { id, kind: EventKind::Note, start, duration: Frac::new(1, 4), heads: vec![Head { id: id + 1, pitch: Pitch { step, alter: 0, octave: 5 }, tie: false, velocity: 0 }], articulations: 0, dynamic: Some(5), spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
-    let rest = |id, start: Frac| Event { id, kind: EventKind::Rest, start, duration: Frac::new(1, 2), heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
+    let note = |id, start: Frac, step| Event { strings: vec![], id, kind: EventKind::Note, start, duration: Frac::new(1, 4), heads: vec![Head { id: id + 1, pitch: Pitch { step, alter: 0, octave: 5 }, tie: false, velocity: 0 }], articulations: 0, dynamic: Some(5), spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
+    let rest = |id, start: Frac| Event { strings: vec![], id, kind: EventKind::Rest, start, duration: Frac::new(1, 2), heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
     p.movements.push(Movement {
         id: 9,
         ordinal: 0,
@@ -868,7 +868,7 @@ fn notes_tell_the_builtin_instruments_how_they_speak() {
     assert_eq!(codes, [a::STACCATO, a::MARCATO | a::DOWN_BOW]);
     let mut q = project();
     q.tracks[0].program = None;
-    let sixteenth = |id: u64, k: i64| Event { id, kind: EventKind::Note, start: Frac::new(k, 16), duration: Frac::new(1, 16), heads: vec![Head { id: id + 1, pitch: Pitch { step: 0, alter: 0, octave: 5 }, tie: false, velocity: 0 }], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
+    let sixteenth = |id: u64, k: i64| Event { strings: vec![], id, kind: EventKind::Note, start: Frac::new(k, 16), duration: Frac::new(1, 16), heads: vec![Head { id: id + 1, pitch: Pitch { step: 0, alter: 0, octave: 5 }, tie: false, velocity: 0 }], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
     q.movements[0].lanes[0].voices[0].events = Arc::new((0..8).map(|k| sixteenth(100 + 2 * k as u64, k)).collect());
     let snap = snapshot::build_from_pool(&q, SR, 1, &[0], &mut pool);
     let codes: Vec<u8> = snap.notes.iter().filter(|e| e.kind == snapshot::Kind::Cc(9)).map(|e| (e.velocity * 127.0).round() as u8).collect();
@@ -930,7 +930,7 @@ fn instrument_names_choose_their_sounds() {
     use corinzia_ensemble::patches;
     let sound = |n: &str, orchestral: bool| {
         let (kind, players) = Instrument::kind_from_name(n);
-        let inst = Instrument { id: 1, player: 1, name: n.into(), engraver_name: String::new(), transposition: Interval::default(), clef: "treble".into(), track: None, drums: vec![], tuning: vec![], kind, players, lyrics: Default::default() };
+        let inst = Instrument { capo: 0, id: 1, player: 1, name: n.into(), engraver_name: String::new(), transposition: Interval::default(), clef: "treble".into(), track: None, drums: vec![], tuning: vec![], kind, players, lyrics: Default::default() };
         let (program, bank) = snapshot::instrument_program(&inst, orchestral);
         patches::PATCHES[patches::patch_for(program, bank)].name
     };
@@ -1300,8 +1300,8 @@ fn a_choked_cymbal_stops_at_its_written_end() {
         p.tracks[0].bank = Some(corinzia_ensemble::patches::DRUM_BANK);
         p.tracks[0].midi_channel = 9;
         // The crash (B5) alone, a quarter, choked or not.
-        let crash = Event { id: 10, kind: EventKind::Note, start: Frac::ZERO, duration: Frac::new(1, 4), heads: vec![Head { id: 11, pitch: Pitch { step: 6, alter: 0, octave: 5 }, tie: false, velocity: 0 }], articulations: if choke { corinzia_score::score::art::CHOKE } else { 0 }, dynamic: Some(6), spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
-        let rest = Event { id: 20, kind: EventKind::Rest, start: Frac::new(1, 4), duration: Frac::new(3, 4), heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
+        let crash = Event { strings: vec![], id: 10, kind: EventKind::Note, start: Frac::ZERO, duration: Frac::new(1, 4), heads: vec![Head { id: 11, pitch: Pitch { step: 6, alter: 0, octave: 5 }, tie: false, velocity: 0 }], articulations: if choke { corinzia_score::score::art::CHOKE } else { 0 }, dynamic: Some(6), spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
+        let rest = Event { strings: vec![], id: 20, kind: EventKind::Rest, start: Frac::new(1, 4), duration: Frac::new(3, 4), heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
         p.movements[0].lanes[0].voices[0].events = Arc::new(vec![crash, rest]);
         let mut pool = PluginPool::new(SR, 256);
         let snap = snapshot::build_from_pool(&p, SR, 1, &[0], &mut pool);

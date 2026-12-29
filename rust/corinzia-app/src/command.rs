@@ -23,6 +23,10 @@ pub(crate) const HELP: &[(&str, &str)] = &[
     ("help [actions|popovers]", "This list, the actions `act` takes, or the popover kinds"),
     ("act <action as JSON>", "Any keyboard or menu action: act \"Undo\", act {\"Duration\":2}"),
     ("popover <kind> <text>", "Type into a popover: popover Tempo \"Allegro 132\""),
+    ("tuning <preset|notes|off>", "The selected staff's fretted tuning: tuning \"drop d\", tuning \"B0 E1 A1 D2 G2\""),
+    ("capo <fret>", "A capo on the selected staff's instrument (0: none)"),
+    ("string <n> [<n>…]", "The string the selected note is played on, 1 the highest (0: automatic); a chord bottom up"),
+    ("unplayable", "Notes the fretted instruments can't play on their strings (shown as ? in the tab)"),
     ("get project|selection|notes [bar A[-B]] [staff S]|chant|motifs|heard|status", "Queries, answered with JSON (heard: the chord, numeral and key heard for playing along)"),
     ("open <file> | save [file] | export <file.pdf|mid|musicxml|ly|wav>", "Files"),
     ("undo | redo", "Undo or redo the last edit"),
@@ -328,6 +332,23 @@ impl App {
                 "explore" => self.run_action(Action::ShowExplore),
                 _ => return Err("tab score|mix|explore".into()),
             },
+            "tuning" => {
+                self.editor.set_tuning(&text())?;
+                self.sync();
+                Value::Null
+            }
+            "capo" => {
+                let f: u8 = arg(0).parse().map_err(|_| "capo <fret> (0: none)")?;
+                self.editor.set_capo(f)?;
+                self.sync();
+                Value::Null
+            }
+            "string" => {
+                self.editor.set_string(&text())?;
+                self.sync();
+                Value::Null
+            }
+            "unplayable" => json!(self.editor.unplayable_notes().iter().map(|(id, name)| json!({"id": id, "instrument": name})).collect::<Vec<_>>()),
             "undo" => self.run_action(Action::Undo),
             "redo" => self.run_action(Action::Redo),
             "movement" => {

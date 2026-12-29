@@ -737,7 +737,12 @@ impl Writer<'_> {
     fn body(&self, p: &Part, e: &Event, dur: &str, first: bool, last: bool, slurs: &[(usize, &Slur)]) -> String {
         let mut out = String::new();
         let tie_on = !last || e.pitches.iter().all(|q| q.tie) && !e.pitches.is_empty();
-        let finger = |i: usize| e.fingering.get(i).copied().filter(|f| *f > 0 && first).map_or(String::new(), |f| format!("-{f}"));
+        let finger = |i: usize| {
+            let f = e.fingering.get(i).copied().filter(|f| *f > 0 && first).map_or(String::new(), |f| format!("-{f}"));
+            // A string chosen by hand (the TabStaff follows it).
+            let s = e.strings.get(i).copied().filter(|s| *s > 0 && first && !p.tab.is_empty()).map_or(String::new(), |s| format!("\\{s}"));
+            f + &s
+        };
         match e.pitches.len() {
             0 => {
                 let _ = write!(out, "{}r{dur}", self.ids(0, e.id));
@@ -1016,7 +1021,8 @@ impl Writer<'_> {
                 }
                 // A tablature staff under it.
                 if !q.tab.is_empty() {
-                    let tuning: Vec<String> = q.tab.iter().map(|k| midi_pitch(*k)).collect();
+                    // With a capo the strings sound higher and frets count from it.
+                    let tuning: Vec<String> = q.tab.iter().map(|k| midi_pitch(k.saturating_add(q.capo).min(127))).collect();
                     let _ = write!(ly, "    \\new TabStaff \\with {{ stringTunings = \\stringTuning <{}> }} << ", tuning.join(" "));
                     for vi in 0..q.voices.len() {
                         let _ = write!(ly, "\\new TabVoice \\{} ", voice_name(qi, vi));
@@ -1056,7 +1062,7 @@ fn gap(v: &Voice, bars: &[(Frac, Frac, &Meter, Frac)], from: Frac, to: Frac) -> 
                 continue;
             }
         }
-        let rest = Event { id: 0, start: a, dur: b - a, pitches: vec![], art: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
+        let rest = Event { strings: vec![], id: 0, start: a, dur: b - a, pitches: vec![], art: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
         for nv in rest_values(&[(start, len, m, phase)], &rest) {
             let _ = write!(out, "r{} ", value(nv));
         }

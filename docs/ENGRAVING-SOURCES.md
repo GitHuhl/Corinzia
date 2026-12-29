@@ -69,7 +69,7 @@ collision tests run in Bravura, as scores are engraved.
 | Default beam grouping | Partly ported | `scm/time-signature-settings.scm` (beatStructure, beamExceptions) | LilyPond's defaults are written out as rules, not read from its tables |
 | Grace and cue sizes (0.707, 0.75) | Ported | font-size −3 and −2 (`define-grobs.scm`) | Sizes are relative to the chosen font |
 | Ledger lines: per column and staff side, a quarter of the head's width past it each side (`length-fraction` 0.25); cut at the midpoint between neighbouring columns' heads, less half the `gap` (0.1) each when both reach past the first space beyond the staff; one height's lines merged | Ported | `ledger-line-spanner.cc` `print`; LedgerLineSpanner in `define-grobs.scm` | Shortening beside accidentals (`ledger_shortening_range`) is not ported; grace notes' ledgers are drawn on their own, not in their main note's spanner |
-| Tablature | Our own | | |
+| Tablature | Our own | | Any number of strings, any tuning, capo (frets from the capo), strings chosen per note; a note no string can play shows as "?". String choice (`corinzia_score::tab::assign`) is shared with playback. Not LilyPond's `determine-frets` (minimum-fret / string-number rules): not ported. Tab staves have no rhythm and no techniques yet |
 
 ## Curves (`slur.rs`, `layout/ties.rs`, `layout/spanners.rs`)
 

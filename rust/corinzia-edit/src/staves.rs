@@ -33,6 +33,7 @@ pub fn explode(source: &[Event], from: Frac, to: Frac, staves: usize) -> Vec<Vec
                         };
                         c.kind = if c.heads.len() > 1 { EventKind::Chord } else { EventKind::Note };
                         c.fingering.clear();
+                        c.strings.clear();
                     }
                     if j > 0 {
                         c.lyrics.clear();
@@ -92,7 +93,7 @@ pub fn reduce(voices: &[&[Event]], from: Frac, to: Frac) -> Vec<Event> {
                 continue;
             }
         }
-        out.push(Event { id: 0, kind, start: a, duration: b - a, heads, articulations: art, dynamic, spans, lyrics: vec![], graces: vec![], fingering: vec![] });
+        out.push(Event { strings: vec![], id: 0, kind, start: a, duration: b - a, heads, articulations: art, dynamic, spans, lyrics: vec![], graces: vec![], fingering: vec![] });
     }
     out
 }

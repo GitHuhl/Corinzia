@@ -5,6 +5,7 @@ pub mod beams;
 pub mod frac;
 pub mod score;
 pub mod symbols;
+pub mod tab;
 pub mod values;
 
 pub use frac::Frac;

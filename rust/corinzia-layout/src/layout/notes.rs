@@ -655,24 +655,36 @@ impl<'a> Engraver<'a> {
                 .fold(top + 4.0, f32::max);
             let tab_top = (top + 4.0 + 3.0).max(deep + 2.0);
             let line_y = |k: usize| tab_top + (strings - 1 - k) as f32 * LINE_GAP; // k: string, lowest 0
-            // Frets: each head on the highest free string it can be played on.
+            // Frets: each head on its chosen string, else as
+            // `tab::assign` places it. A head no string can play is shown
+            // as "?" on the nearest string, never left out.
+            let capo = self.score.parts[part].capo;
             let mut gaps: Vec<Vec<(f32, f32)>> = vec![Vec::new(); strings];
-            let mut frets = Vec::new();
+            let mut frets: Vec<(String, f32, f32, u64)> = Vec::new();
             for n in self.notes.iter().filter(|n| n.part == part && !n.rest && n.first) {
-                let mut free: Vec<bool> = vec![true; strings];
-                for h in n.heads.iter().rev() {
-                    if h.tied_in {
-                        continue;
-                    }
-                    const SEMIS: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
-                    let key = (h.dia.div_euclid(7) + 1) * 12 + SEMIS[h.dia.rem_euclid(7) as usize] + h.alter as i32;
-                    let Some(k) = (0..strings).rev().find(|&k| free[k] && (0..=24).contains(&(key - tuning[k] as i32))) else { continue };
-                    free[k] = false;
-                    let fret = key - tuning[k] as i32;
+                let event = self.score.parts[part].voices.iter().find(|v| v.index == n.voice).and_then(|v| v.events.iter().find(|e| e.id == n.id || e.pitches.first().is_some_and(|p| n.heads.iter().any(|h| h.id == p.id))));
+                let heads: Vec<_> = n.heads.iter().filter(|h| !h.tied_in).collect();
+                const SEMIS: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+                let keys: Vec<i32> = heads.iter().map(|h| (h.dia.div_euclid(7) + 1) * 12 + SEMIS[h.dia.rem_euclid(7) as usize] + h.alter as i32).collect();
+                let forced: Vec<u8> = heads
+                    .iter()
+                    .map(|h| event.and_then(|e| e.pitches.iter().position(|p| p.id == h.id).and_then(|j| e.strings.get(j).copied())).unwrap_or(0))
+                    .collect();
+                let placed = corinzia_score::tab::assign(&keys, &forced, &tuning, capo);
+                // Top head first.
+                for (j, h) in heads.iter().enumerate().rev() {
+                    let (k, text) = match placed[j] {
+                        Some(p) => (strings - p.string as usize, p.fret.to_string()),
+                        None => {
+                            // The nearest string by its range.
+                            let k = (0..strings).min_by_key(|&k| (keys[j] - (tuning[k] as i32 + capo as i32 + 12)).abs()).unwrap_or(0);
+                            (k, "?".to_string())
+                        }
+                    };
                     let x = n.x + HEAD_W / 2.0;
-                    let half = 0.45 * fret.to_string().len() as f32 * FRET_SIZE / 1.7 + 0.15;
+                    let half = 0.45 * text.len() as f32 * FRET_SIZE / 1.7 + 0.15;
                     gaps[k].push((x - half, x + half));
-                    frets.push((fret, x, line_y(k), h.id));
+                    frets.push((text, x, line_y(k), h.id));
                 }
             }
             let staves: Vec<(f32, f32)> = self.out.staves.iter().filter(|s| s.part == part).map(|s| (s.left, s.right)).collect();
@@ -701,7 +713,7 @@ impl<'a> Engraver<'a> {
                 self.push(Item::glyph(clef, left + 1.0, (tab_top + line_y(0)) / 2.0, 0));
             }
             for (fret, x, y, id) in frets {
-                self.push(Item::Text { text: fret.to_string(), at: pt(x, y + 0.55), size: FRET_SIZE, italic: false, bold: false, anchor: 1, id, angle: 0.0 });
+                self.push(Item::Text { text: fret, at: pt(x, y + 0.55), size: FRET_SIZE, italic: false, bold: false, anchor: 1, id, angle: 0.0 });
             }
         }
     }

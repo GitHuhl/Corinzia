@@ -296,7 +296,7 @@ fn load_players(db: &Connection, p: &mut Project) -> Result<()> {
     }
     let mut s = db.prepare("SELECT id, player_id, name, engraver_name, transposition_steps, transposition_semitones, clef, track_id FROM instrument ORDER BY player_id, ordinal")?;
     let rows = s.query_map([], |r| {
-        Ok(Instrument {
+        Ok(Instrument { capo: 0,
             id: r.get::<_, i64>(0)? as u64,
             player: r.get::<_, i64>(1)? as u64,
             name: r.get(2)?,
@@ -364,6 +364,11 @@ fn load_instrument_settings(db: &Connection, p: &mut Project) -> Result<()> {
     if let Some(t) = setting(db, "tunings")? {
         for i in p.instruments.iter_mut() {
             i.tuning = t[i.id.to_string()].as_array().into_iter().flatten().filter_map(|k| k.as_u64()).map(|k| k.min(127) as u8).collect();
+        }
+    }
+    if let Some(c) = setting(db, "capos")? {
+        for i in p.instruments.iter_mut() {
+            i.capo = c[i.id.to_string()].as_u64().unwrap_or(0).min(24) as u8;
         }
     }
     Ok(())
@@ -728,6 +733,8 @@ struct StoredEvent {
     g: Vec<StoredGrace>,
     #[serde(default)]
     fg: Vec<u8>,
+    #[serde(default)]
+    st: Vec<u8>,
 }
 #[derive(Deserialize)]
 struct StoredGrace {
@@ -762,6 +769,7 @@ struct StoredLyric {
 impl StoredEvent {
     fn into_event(self) -> Event {
         Event {
+            strings: self.st,
             id: self.id,
             kind: match self.k.as_str() {
                 "r" => EventKind::Rest,
@@ -792,6 +800,9 @@ fn event_json(e: &Event) -> Value {
     });
     if !e.fingering.is_empty() {
         o["fg"] = json!(e.fingering);
+    }
+    if e.strings.iter().any(|s| *s > 0) {
+        o["st"] = json!(e.strings);
     }
     if !e.graces.is_empty() {
         o["g"] = Value::Array(e.graces.iter().map(|g| json!({"id": g.id, "h": g.heads.iter().map(head_json).collect::<Vec<_>>(), "b": g.base, "sl": g.slash, "su": g.slur})).collect());
@@ -951,6 +962,7 @@ fn save_settings(tx: &rusqlite::Transaction, project: &Project) -> Result<()> {
         .map(|i| (i.id.to_string(), json!(i.drums.iter().map(|d| json!({"name": d.name, "step": d.position.step, "octave": d.position.octave, "key": d.key, "head": d.head.code()})).collect::<Vec<_>>())))
         .collect();
     let tunings: serde_json::Map<String, Value> = project.instruments.iter().filter(|i| !i.tuning.is_empty()).map(|i| (i.id.to_string(), json!(i.tuning))).collect();
+    let capos: serde_json::Map<String, Value> = project.instruments.iter().filter(|i| i.capo > 0).map(|i| (i.id.to_string(), json!(i.capo))).collect();
     let kinds: serde_json::Map<String, Value> = project
         .instruments
         .iter()
@@ -968,6 +980,7 @@ fn save_settings(tx: &rusqlite::Transaction, project: &Project) -> Result<()> {
         ("texts", texts),
         ("drums", Value::Object(drums)),
         ("tunings", Value::Object(tunings)),
+        ("capos", Value::Object(capos)),
         ("kinds", Value::Object(kinds)),
         ("mixer", mixer_json(project)),
         ("chants", serde_json::to_value(&project.chants)?),

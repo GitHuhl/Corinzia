@@ -234,7 +234,7 @@ pub(super) fn tuplet_list(score: &Score) -> Vec<(usize, u8, corinzia_score::scor
 fn fill_gaps(events: &[Event], length: Frac) -> Option<Vec<Event>> {
     let mut sorted: Vec<&Event> = events.iter().collect();
     sorted.sort_by_key(|e| e.start);
-    let rest = |start: Frac, dur: Frac| Event { id: 0, start, dur, pitches: Vec::new(), art: 0, dynamic: None, spans: 0, lyrics: Vec::new(), graces: Vec::new(), fingering: Vec::new() };
+    let rest = |start: Frac, dur: Frac| Event { strings: vec![], id: 0, start, dur, pitches: Vec::new(), art: 0, dynamic: None, spans: 0, lyrics: Vec::new(), graces: Vec::new(), fingering: Vec::new() };
     let mut gaps = Vec::new();
     let mut t = Frac::ZERO;
     for e in &sorted {

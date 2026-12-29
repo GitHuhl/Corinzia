@@ -129,7 +129,7 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
                     texts.push(sc::Text { id: c.id, at: c.at, text: i.name.clone(), technique: true });
                 }
             }
-            sc::Part {
+            sc::Part { capo: first.map_or(0, |i| i.capo),
                 name,
                 abbr: first.map(|i| i.engraver_name.clone()).unwrap_or_default(),
                 clef: first.map(|i| i.clef.clone()).unwrap_or_else(|| "treble".into()),
@@ -153,7 +153,7 @@ fn score_for(project: &Project, m: &Movement, transposed: bool, part: bool) -> s
                         events: v
                             .events
                             .iter()
-                            .map(|e| sc::Event {
+                            .map(|e| sc::Event { strings: e.strings.clone(),
                                 id: e.id,
                                 start: e.start,
                                 dur: e.duration,
@@ -401,7 +401,7 @@ fn bar_styles(s: &mut sc::Score) {
                     _ => vec![(a, b - a)],
                 };
                 for (k, (t, len)) in pieces.into_iter().enumerate() {
-                    first.events.push(sc::Event {
+                    first.events.push(sc::Event { strings: vec![],
                         id: 1 << 59 | (l.id & 0xFFFF_FFFF) << 16 | ((t.num as u64 * 64 / t.den.max(1) as u64) & 0xFFF) << 4 | k as u64 & 0xF,
                         start: t,
                         dur: len,

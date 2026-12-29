@@ -199,6 +199,8 @@ struct StaffMusic {
     beam_marks: Vec<BeamMark>,
     /// Strings of a tablature staff (line from the bottom, MIDI key).
     tuning: Vec<(i64, u8)>,
+    /// A tablature staff's capo fret.
+    capo: u8,
     /// Voices kept in the order of their names (not the fullest first).
     ordered: bool,
 }
@@ -654,6 +656,9 @@ impl PartReader {
                 s.tuning.retain(|x| x.0 != line);
                 s.tuning.push((line, key));
             }
+            if let Some(c) = int(sd, "capo") {
+                s.capo = c.clamp(0, 24) as u8;
+            }
         }
         for c in children(e, "clef") {
             let staff = staff_index(c.attribute("number").and_then(|n| n.parse::<usize>().ok()));
@@ -732,6 +737,31 @@ impl PartReader {
 fn add_part(mut r: PartReader, pi: usize, pinfo: Option<&PartInfo>, movement: &mut Movement, p: &mut Project) {
     // A tablature staff only repeats its notes: its strings go to the instrument.
     let mut tuning: Vec<(i64, u8)> = r.staves.iter().flat_map(|st| st.tuning.iter().copied()).collect();
+    let capo = r.staves.iter().map(|st| st.capo).max().unwrap_or(0);
+    if r.staves.len() > 1 && r.staves.iter().any(|st| st.clef.as_deref() == Some("tab")) {
+        // The tab staff's strings go to the same notes on the notation staff.
+        let mut on_tab: BTreeMap<(Frac, i32), u8> = Default::default();
+        for st in r.staves.iter().filter(|st| st.clef.as_deref() == Some("tab")) {
+            for e in st.voices.values().flatten() {
+                for (h, s) in e.heads.iter().zip(&e.strings) {
+                    if *s > 0 {
+                        on_tab.insert((e.start, h.pitch.midi_key()), *s);
+                    }
+                }
+            }
+        }
+        for st in r.staves.iter_mut().filter(|st| st.clef.as_deref() != Some("tab")) {
+            for e in st.voices.values_mut().flatten() {
+                if e.strings.iter().any(|s| *s > 0) {
+                    continue;
+                }
+                let s: Vec<u8> = e.heads.iter().map(|h| on_tab.get(&(e.start, h.pitch.midi_key())).copied().unwrap_or(0)).collect();
+                if s.iter().any(|s| *s > 0) {
+                    e.strings = s;
+                }
+            }
+        }
+    }
     if r.staves.len() > 1 {
         r.staves.retain(|st| st.clef.as_deref() != Some("tab"));
         if r.staves.is_empty() {
@@ -744,6 +774,16 @@ fn add_part(mut r: PartReader, pi: usize, pinfo: Option<&PartInfo>, movement: &m
     tuning.sort();
     tuning.dedup_by_key(|t| t.0);
     let tuning: Vec<u8> = tuning.iter().map(|t| t.1).collect();
+    // Strings the file gives that are the tab's own choice anyway stay
+    // automatic: only a string chosen by hand is kept as one.
+    for st in r.staves.iter_mut() {
+        for e in st.voices.values_mut().flatten().filter(|e| !e.strings.is_empty()) {
+            let keys: Vec<i32> = e.heads.iter().map(|h| h.pitch.midi_key()).collect();
+            if tuning.is_empty() || corinzia_score::tab::assign(&keys, &e.strings, &tuning, capo) == corinzia_score::tab::assign(&keys, &[], &tuning, capo) {
+                e.strings.clear();
+            }
+        }
+    }
 
     let name = pinfo.map(|i| i.name.clone()).unwrap_or_else(|| format!("Part {}", pi + 1));
     let abbr = pinfo.map(|i| i.abbr.clone()).unwrap_or_default();
@@ -754,7 +794,7 @@ fn add_part(mut r: PartReader, pi: usize, pinfo: Option<&PartInfo>, movement: &m
     let scored = pinfo.map(|i| i.instruments.clone()).unwrap_or_default();
     let drums = if percussion { drum_sounds(&r.sounds, &scored, &name) } else { vec![] };
     let (kind, players) = Instrument::kind_from_name(&name);
-    p.instruments.push(Instrument { id: inst, player, name: name.clone(), engraver_name: abbr, transposition: r.to_concert.inverse(), clef: clef.clone(), track: Some(track), drums, tuning, kind, players, lyrics: Default::default() });
+    p.instruments.push(Instrument { capo: if tuning.is_empty() { 0 } else { capo }, id: inst, player, name: name.clone(), engraver_name: abbr, transposition: r.to_concert.inverse(), clef: clef.clone(), track: Some(track), drums, tuning, kind, players, lyrics: Default::default() });
     let mut held = vec![inst];
     let mut changes = Vec::new();
     if !percussion && scored.len() > 1 {
@@ -826,7 +866,7 @@ fn instrument_changes(r: &mut PartReader, scored: &[(String, String, Option<u8>)
                 let iname = scored.iter().find(|x| x.0 == *iid).map(|x| x.1.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| iid.clone());
                 let id = p.allocate_id();
                 let (kind, players) = Instrument::kind_from_name(&iname);
-                p.instruments.push(Instrument { id, player, name: iname, engraver_name: String::new(), transposition: r.to_concert.inverse(), clef: clef.to_string(), track, drums: vec![], tuning: vec![], kind, players, lyrics: Default::default() });
+                p.instruments.push(Instrument { capo: 0, id, player, name: iname, engraver_name: String::new(), transposition: r.to_concert.inverse(), clef: clef.to_string(), track, drums: vec![], tuning: vec![], kind, players, lyrics: Default::default() });
                 held.push(id);
                 ids.insert(iid.clone(), id);
                 id
@@ -1252,6 +1292,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
         || child(e, "notations").is_some_and(|n| children(n, "tied").any(|t| t.attribute("type") == Some("start")));
     let mut arts = if child(e, "cue").is_some() { art::CUE } else { 0u32 };
     let mut finger: Option<u8> = None;
+    let mut string_no: Option<u8> = None;
     let mut slur_marks: Vec<(bool, u8, i8)> = Vec::new();
     let mut spans = 0u16;
     // Every <notations> of the note (some files split them).
@@ -1291,6 +1332,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
                             "up-bow" => arts |= art::UP_BOW,
                             "down-bow" => arts |= art::DOWN_BOW,
                             "stopped" if t.attribute("smufl") == Some("pictChokeCymbal") => arts |= art::CHOKE,
+                            "string" => string_no = t.text().and_then(|x| x.trim().parse::<u8>().ok()).filter(|s| (1..=10).contains(s)),
                             "fingering" => finger = t.text().and_then(|x| x.trim().parse::<u8>().ok()).filter(|f| *f <= 5),
                             _ => {}
                         }
@@ -1376,12 +1418,16 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
                 // Fingers stay with their heads as the chord is sorted.
                 let mut fingers = std::mem::take(&mut last.fingering);
                 fingers.resize(last.heads.len(), 0);
-                let mut both: Vec<(Head, u8)> = last.heads.drain(..).zip(fingers).collect();
-                both.push((Head { id, pitch, tie, velocity: 0 }, finger.unwrap_or(0)));
+                let mut strings = std::mem::take(&mut last.strings);
+                strings.resize(last.heads.len(), 0);
+                let mut both: Vec<(Head, (u8, u8))> = last.heads.drain(..).zip(fingers.into_iter().zip(strings)).collect();
+                both.push((Head { id, pitch, tie, velocity: 0 }, (finger.unwrap_or(0), string_no.unwrap_or(0))));
                 both.sort_by_key(|(h, _)| h.pitch.diatonic());
-                let (heads, fingers): (Vec<Head>, Vec<u8>) = both.into_iter().unzip();
+                let (heads, marks): (Vec<Head>, Vec<(u8, u8)>) = both.into_iter().unzip();
+                let (fingers, strings): (Vec<u8>, Vec<u8>) = marks.into_iter().unzip();
                 last.heads = heads;
                 last.fingering = if fingers.iter().any(|&f| f > 0) { fingers } else { vec![] };
+                last.strings = if strings.iter().any(|&f| f > 0) { strings } else { vec![] };
                 last.kind = EventKind::Chord;
                 last.articulations |= arts;
                 last.spans |= spans;
@@ -1397,7 +1443,7 @@ fn note(e: Node, start: Frac, dur: Frac, chord: bool, staff: &mut StaffMusic, st
         _ => vec![],
     };
     let kind = if heads.is_empty() { EventKind::Rest } else { EventKind::Note };
-    events.push(Event { id, kind, start, duration: dur, heads, articulations: arts, dynamic: None, spans, lyrics, graces, fingering: finger.filter(|_| !rest).into_iter().collect() });
+    events.push(Event { strings: string_no.filter(|_| !rest).into_iter().collect(), id, kind, start, duration: dur, heads, articulations: arts, dynamic: None, spans, lyrics, graces, fingering: finger.filter(|_| !rest).into_iter().collect() });
     if !rest {
         slurs.marks.extend(slur_marks.iter().map(|&(st, n, d)| (start, (staff_index, voice.clone()), id, st, n, d)));
     }
@@ -1519,7 +1565,7 @@ fn finish_staff(mut s: StaffMusic, player: Id, inst: Id, length: Frac, p: &mut P
 }
 
 fn rest(p: &mut Project, start: Frac, duration: Frac) -> Event {
-    Event { id: p.allocate_id(), kind: EventKind::Rest, start, duration, heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] }
+    Event { strings: vec![], id: p.allocate_id(), kind: EventKind::Rest, start, duration, heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] }
 }
 
 /// A staff's "div." and "unis.": its divisi (at any beat), on the division

@@ -192,6 +192,8 @@ struct Writer<'a> {
     /// The part's staff count and the staff (from 1) being written.
     staves: usize,
     staff: usize,
+    /// The current staff's tablature: open strings, capo.
+    tab: (Vec<u8>, u8),
     /// Notes of the staff being written that sit on another (event id, staves down).
     cross: std::collections::HashMap<u64, i8>,
     /// `<beam>` elements of the voice's notes in the bar being written, by start.
@@ -371,6 +373,9 @@ impl<'a> Writer<'a> {
                 let (step, alter, octave) = key_spelling(key as i32);
                 let _ = write!(d, "<staff-tuning line=\"{}\"><tuning-step>{step}</tuning-step>{}<tuning-octave>{octave}</tuning-octave></staff-tuning>", line + 1, if alter != 0 { format!("<tuning-alter>{alter}</tuning-alter>") } else { String::new() });
             }
+            if let Some(c) = staves.iter().find(|st| !st.tab.is_empty()).map(|st| st.capo).filter(|c| *c > 0) {
+                let _ = write!(d, "<capo>{c}</capo>");
+            }
             d.push_str("</staff-details>");
             self.line(&d);
         }
@@ -495,6 +500,7 @@ impl<'a> Writer<'a> {
     fn staff_voices(&mut self, k: usize, part: &'a Part, m: &Measure, mut directions: Vec<(Frac, String)>, cursor: &mut Frac, wedge_open: &mut bool) {
         let end = m.start + m.len;
         self.staff = k + 1;
+        self.tab = (part.tab.clone(), part.capo);
         self.cross = part.cross.iter().copied().collect();
         let vbase = 4 * k as u8;
         let mut voices: Vec<&crate::doc::Voice> = part.voices.iter().collect();
@@ -974,6 +980,14 @@ impl<'a> Writer<'a> {
                 if let Some(&f) = e.fingering.get(hi).filter(|f| **f > 0) {
                     let _ = write!(tech, "<fingering>{f}</fingering>");
                 }
+                // A fretted note's string and fret, as the tablature shows.
+                if !self.tab.0.is_empty() {
+                    const SEMIS: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+                    let keys: Vec<i32> = e.pitches.iter().map(|p| (p.octave as i32 + 1) * 12 + SEMIS[p.step.min(6) as usize] + p.alter as i32).collect();
+                    if let Some(Some(pl)) = corinzia_score::tab::assign(&keys, &e.strings, &self.tab.0, self.tab.1).get(hi) {
+                        let _ = write!(tech, "<string>{}</string><fret>{}</fret>", pl.string, pl.fret);
+                    }
+                }
                 if !tech.is_empty() {
                     let _ = write!(n, "<technical>{tech}</technical>");
                 }
@@ -1208,7 +1222,7 @@ pub fn write(doc: &Document) -> Result<String, String> {
         return Err("positions too fine to export".into());
     }
 
-    let mut w = Writer { score: s, divisions: div, out: String::new(), in_word: Default::default(), slurs: slur_elements(s), marks: note_marks(s), dashes_open: false, staves: 1, staff: 1, cross: Default::default(), beam_xml: Default::default(), note_start: Frac::ZERO, inst_ids: vec![], drum_ids: vec![], shapes: vec![], percussion: false };
+    let mut w = Writer { score: s, divisions: div, out: String::new(), in_word: Default::default(), slurs: slur_elements(s), marks: note_marks(s), dashes_open: false, staves: 1, staff: 1, tab: (vec![], 0), cross: Default::default(), beam_xml: Default::default(), note_start: Frac::ZERO, inst_ids: vec![], drum_ids: vec![], shapes: vec![], percussion: false };
     // A player's staves (joined by a brace) make one part.
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, _) in s.parts.iter().enumerate() {

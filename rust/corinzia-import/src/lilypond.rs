@@ -2397,7 +2397,7 @@ fn staff_music(st: &mut StaffRead, p: &mut Project) -> StaffMusic {
                     (_, 1) => EventKind::Note,
                     _ => EventKind::Chord,
                 };
-                Event { id: e.id, kind, start: e.start, duration: e.dur, heads: e.heads, articulations: e.arts, dynamic: e.dynamic, spans: e.spans, lyrics: e.lyrics, graces: e.graces, fingering: e.fingering }
+                Event { strings: vec![], id: e.id, kind, start: e.start, duration: e.dur, heads: e.heads, articulations: e.arts, dynamic: e.dynamic, spans: e.spans, lyrics: e.lyrics, graces: e.graces, fingering: e.fingering }
             })
             .collect();
         m.voices.insert(name.clone(), events);

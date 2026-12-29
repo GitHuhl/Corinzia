@@ -121,6 +121,10 @@ pub struct Event {
     pub graces: Vec<Grace>,
     /// Fingers, bottom head to top (0 for none).
     pub fingering: Vec<u8>,
+    /// A fretted instrument's string for each head, bottom head to top
+    /// (1 the highest string; 0 or missing: chosen automatically, see
+    /// [`corinzia_score::tab::assign`]).
+    pub strings: Vec<u8>,
 }
 
 /// A grace note (or chord): written small before its event.
@@ -719,6 +723,9 @@ pub struct Instrument {
     /// A fretted instrument's open strings (MIDI keys, lowest first): a
     /// tablature staff goes under its staff. Empty: no tablature.
     pub tuning: Vec<u8>,
+    /// A capo at this fret (0: none): the open strings sound this many
+    /// semitones higher, and tablature counts frets from it.
+    pub capo: u8,
     /// What it is (its family, sound, timing; see [`crate::catalog`]),
     /// fixed when it is added: renaming the staff changes none of it. None:
     /// an instrument the catalogue does not know.

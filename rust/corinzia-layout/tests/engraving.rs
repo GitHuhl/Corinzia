@@ -934,6 +934,33 @@ fn guitar_tablature_under_the_staff() {
 }
 
 #[test]
+fn bass_tablature_any_strings_chosen_strings_capo_and_unplayable_notes() {
+    let frets = |l: &corinzia_layout::display::DisplayList| -> Vec<(String, f32)> { l.items.iter().filter_map(|i| match i { Item::Text { text, at, anchor: 1, .. } => Some((text.clone(), at.y)), _ => None }).collect() };
+    // A five-string bass: low B open on the fifth string; the A an octave
+    // above (A1) forced onto the B string (fret 10); A0 below the low B: "?".
+    let mut s = score(&[("bass_8", &["b,,,4 a,, a,, a,,,"])], (4, 4), 0);
+    s.parts[0].tab = vec![23, 28, 33, 38, 43];
+    if let Some(e) = s.parts[0].voices[0].events.get_mut(2) {
+        e.strings = vec![5];
+    }
+    let l = layout_line(&s, &Options::default());
+    let f = frets(&l);
+    let names: Vec<&str> = f.iter().map(|f| f.0.as_str()).collect();
+    assert_eq!(names, ["0", "0", "10", "?"], "{f:?}");
+    // Five lines: the open B and the forced A on the bottom one, the open A two up.
+    assert!((f[0].1 - f[2].1).abs() < 0.01 && (f[0].1 - f[1].1 - 3.0).abs() < 0.01, "{f:?}");
+    assert_eq!(glyphs(&l, Glyph::TabClef6).len(), 1);
+    // A capo at the 2nd fret: C#1 is now the lowest open string's note,
+    // so the low B can't be played either.
+    s.parts[0].capo = 2;
+    s.parts[0].voices[0].events[2].strings.clear();
+    let l = layout_line(&s, &Options::default());
+    let names: Vec<String> = frets(&l).into_iter().map(|f| f.0).collect();
+    // A1 from the capo on the E string (F#1): fret 3.
+    assert_eq!(names, ["?", "3", "3", "?"]);
+}
+
+#[test]
 fn an_audio_staff_is_one_line_with_its_clips_boxed() {
     use corinzia_score::score::{LineKind, LineSpan, Text};
     use corinzia_score::Frac;

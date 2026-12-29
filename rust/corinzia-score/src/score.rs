@@ -316,6 +316,8 @@ pub struct Part {
     /// A tablature staff under this one: open strings (MIDI keys, lowest
     /// first); empty for none.
     pub tab: Vec<u8>,
+    /// The tablature's capo fret (0: none).
+    pub capo: u8,
     /// A percussion staff's sounds: (diatonic position, name, MIDI key).
     pub drums: Vec<(i32, String, u8)>,
     /// The instruments the staff's player holds from when on (the first at 0).
@@ -521,6 +523,8 @@ pub struct Event {
     pub graces: Vec<Grace>,
     /// Fingers, bottom head to top (0 for none).
     pub fingering: Vec<u8>,
+    /// Strings chosen by hand, bottom head to top (1 the highest; 0 auto).
+    pub strings: Vec<u8>,
 }
 
 /// A slur from one note to another: event ids, possibly in different

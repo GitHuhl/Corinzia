@@ -895,7 +895,7 @@ pub fn audio_staves(project: &Project, m: &Movement) -> Vec<corinzia_score::scor
                 texts.push(Text { id: c.id, at: from, text: clip_label(c), technique: true });
                 lines.push(LineSpan { id: c.id, from, to: to.max(from), kind: LineKind::Cue });
             }
-            (!texts.is_empty()).then(|| Part {
+            (!texts.is_empty()).then(|| Part { capo: 0,
                 name: t.name.clone(),
                 abbr: t.name.clone(),
                 clef: "percussion".into(),
