@@ -1483,7 +1483,8 @@ fn let_ring_ties_cresc_in_words_and_rit_lines() {
     let ties: Vec<(f32, f32)> = l.items.iter().filter_map(|i| match i { Item::Crescent { from, to, id, .. } if *id == lv => Some((from.x, to.x)), _ => None }).collect();
     assert_eq!(ties.len(), 1);
     let len = ties[0].1 - ties[0].0;
-    assert!((1.2 - 0.05..=2.2 + 0.05).contains(&len), "{ties:?}");
+    // LilyPond: 1.75 for c''4 (from the head's middle to 1.5 past it, less the gaps).
+    assert!((len - 1.75).abs() < 0.1, "{ties:?}");
     // cresc. in words and dashes: no wedge.
     let texts = |id: u64| l.items.iter().filter_map(|i| match i { Item::Text { text, italic: true, id: tid, .. } if *tid == id => Some(text.clone()), _ => None }).collect::<Vec<_>>();
     assert_eq!(texts(hp), ["cresc."]);

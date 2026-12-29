@@ -51,6 +51,12 @@ impl Outline {
         Outline { right, boxes: Vec::new(), floor: edge, stem: None, head: None }
     }
 
+    /// `Skyline::max_height`: how far the chord reaches towards the tie.
+    fn extremal(&self) -> f32 {
+        let edges = self.boxes.iter().map(|b| if self.right { b[1] } else { b[0] }).chain(self.stem.map(|b| if self.right { b[1] } else { b[0] }));
+        if self.right { edges.fold(self.floor, f32::max) } else { edges.fold(self.floor, f32::min) }
+    }
+
     /// `Skyline::height` of the padded outline at `y` (`Skyline::padded`:
     /// each building held `p` further each way, then sloping back over `p`).
     fn at(&self, y: f32) -> f32 {
@@ -348,12 +354,16 @@ impl<'a> Engraver<'a> {
             let mut out: Vec<(f32, f32, i32, f32, u64)> = Vec::new();
             // Let ring: a short tie from each head into nothing.
             if n.let_ring {
+                // `Tie_formatting_problem::from_semi_ties`: the open end is
+                // held 1.5 past the chord's outline (heads, dots, stem, flag);
+                // the start is the outline at the tie's height.
                 for h in n.heads.iter().filter(|h| !h.tie_out) {
                     let dir = side(h);
                     let x0 = n.x + h.shift + HEAD_W + NOTE_HEAD_GAP;
-                    // Short of what comes next on the staff (1.2 to 2.2 long).
-                    let room = self.notes[i + 1..].iter().find(|o| o.part == n.part && o.start > n.start).map_or(f32::MAX, |o| o.x - 0.4 - x0);
-                    out.push((x0, x0 + room.clamp(1.2, 2.2), h.pos, dir, h.id));
+                    let Some(l) = self.chord_outline(i, true, h.id, &by_id) else { continue };
+                    let end = l.extremal() + 1.5;
+                    outlines.borrow_mut().insert((h.id, x0.to_bits()), (l, Outline::at_break(false, end)));
+                    out.push((x0, end - NOTE_HEAD_GAP, h.pos, dir, h.id));
                 }
             }
             for h in n.heads.iter().filter(|h| h.tie_out) {
