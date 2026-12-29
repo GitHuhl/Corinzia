@@ -66,6 +66,9 @@ pub(super) struct Extra {
     pub gaps: Vec<f32>,
     /// Build the Panorama headers (`DisplayList::headers`).
     pub headers: bool,
+    /// The score's only system: left at its natural width when that is
+    /// shorter than the line (`Constrained_breaking::get_line_configuration`).
+    pub ragged: bool,
 }
 
 /// An engraved system and the springs between its staves (LilyPond's
@@ -94,6 +97,7 @@ pub(super) fn engrave_with(score: &Score, opt: &Options, ms: Vec<Measure>, notes
         e.courtesy = extra.courtesy.clone();
         e.orig = extra.orig.clone();
         e.headers = extra.headers;
+        e.ragged = extra.ragged;
         e
     };
     let n = score.parts.len();
@@ -224,10 +228,10 @@ pub(super) fn system(score: &Score, opt: &Options, ms: &[Measure], notes: &[Note
                     Some(n)
                 })
                 .collect();
-            return engrave_with(&sub, opt, sm, sn, false, width, &Extra { courtesy, orig: shown, gaps: gaps.to_vec(), headers: false });
+            return engrave_with(&sub, opt, sm, sn, false, width, &Extra { courtesy, orig: shown, gaps: gaps.to_vec(), headers: false, ragged: a == 0 && b == ms.len() });
         }
     }
-    engrave_with(score, opt, sm, sn, a == 0, width, &Extra { courtesy, orig: vec![], gaps: gaps.to_vec(), headers: false })
+    engrave_with(score, opt, sm, sn, a == 0, width, &Extra { courtesy, orig: vec![], gaps: gaps.to_vec(), headers: false, ragged: a == 0 && b == ms.len() })
 }
 
 /// Page geometry in staff spaces (A4 at an 18 pt staff: 132.3 × 187.1).

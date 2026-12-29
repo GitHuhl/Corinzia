@@ -317,6 +317,7 @@ struct Engraver<'a> {
     first_system: bool,                      // full instrument names (else abbreviations)
     width: Option<f32>,                      // justify the system to this width
     range: (Frac, Frac),                     // written span of this system
+    ragged: bool,                            // the only system: not stretched
     tops: Vec<f32>,                          // y of each staff's top line
     beam_of: Vec<usize>,                     // per note: its beam group + 1 (0: none)
     /// The next system's first bar, when it changes the key or the time:
@@ -443,6 +444,7 @@ impl<'a> Engraver<'a> {
             first_system,
             width,
             range,
+            ragged: false,
             tops: (0..score.parts.len()).map(|p| p as f32 * opt.staff_distance).collect(),
             beam_of: vec![],
             courtesy: None,

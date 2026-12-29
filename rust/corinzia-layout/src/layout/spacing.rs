@@ -78,6 +78,9 @@ pub(super) fn overlap((l1, h1): (f32, f32), (l2, h2): (f32, f32)) -> f32 {
     (h1.min(h2) - l1.max(l2)).max(0.0)
 }
 
+/// Hairpin `minimum-length` (`define-grobs.scm`).
+const HAIRPIN_MINIMUM_LENGTH: f64 = 2.0;
+
 impl<'a> Engraver<'a> {
     // ------------------------------------------------------------- spacing --
     /// Where the grace notes before `n` go: each grace's head, from the
@@ -349,6 +352,11 @@ impl<'a> Engraver<'a> {
         // Right edge of the last chord symbol per part (and its column's
         // squeeze and index).
         let mut chord_edge: std::collections::HashMap<usize, (f32, f32, usize)> = Default::default();
+        // A span bar through a staff's words (LilyPond's `SpanBarStub`, in
+        // the horizontal skylines): its right edge, the squeeze and column
+        // there, for the bar's first syllables to clear by the column
+        // padding.
+        let mut span_bar: std::collections::HashMap<usize, (f32, f32, usize)> = Default::default();
         // LilyPond's columns: springs and rods (see `SpCol`).
         let mut sp: Vec<SpCol> = Vec::new();
         let mut pending_chords: Vec<(usize, f32)> = Vec::new();
@@ -372,6 +380,12 @@ impl<'a> Engraver<'a> {
             let mut lead = (0.0f32, 0.0f32);
             // The clef, key and time here, placed by LilyPond's break
             // alignment; the bar's music is measured from them.
+            if mi > 0 {
+                let r = self.bar_extent(mi - 1).1;
+                for pi in (0..self.score.parts.len()).filter(|&pi| super::staff::lyrics_crossed(self.score, pi)) {
+                    span_bar.insert(pi, (x + r, squeeze, sp.len()));
+                }
+            }
             let pre = self.prefatory(mi, x);
             // The same opening at a line's start (for the line breaker).
             let pre_start = (mi > 0).then(|| self.prefatory_at(mi, x, true));
@@ -428,6 +442,12 @@ impl<'a> Engraver<'a> {
                             // before a melisma (lyricMelismaAlignment LEFT).
                             let lead = if l.extend { 0.0 } else { w / 2.0 - HEAD_W / 2.0 };
                             let least = edge + if hyphen { HYPHEN_GAP } else { WORD_GAP } + lead;
+                            lyric_min = lyric_min.max(least);
+                            text_rods.push((least, at, col));
+                        }
+                        if let Some(&(edge, at, col)) = span_bar.get(&n.part) {
+                            let lead = if l.extend { 0.0 } else { w / 2.0 - HEAD_W / 2.0 };
+                            let least = edge + COLUMN_PADDING + lead;
                             lyric_min = lyric_min.max(least);
                             text_rods.push((least, at, col));
                         }
@@ -573,6 +593,9 @@ impl<'a> Engraver<'a> {
                         let w = lyric_width(&l.text);
                         lyric_edge.insert((n.part, l.verse), (if l.extend { cx + w } else { cx + HEAD_W / 2.0 + w / 2.0 }, l.hyphen, squeeze, ci));
                     }
+                    if !n.lyrics.is_empty() {
+                        span_bar.remove(&n.part);
+                    }
                 }
                 sp.push(SpCol { x: cx, when: t, bar: None, spring: Spring::default(), rods: vec![], start: None });
                 col_ids.push(ci);
@@ -610,6 +633,16 @@ impl<'a> Engraver<'a> {
                 })
                 .fold(f32::MIN, f32::max);
             let mut x1 = (cx + spring).max(bar_rod + bar_left);
+            // The bar's last syllables clear a span bar through them.
+            for (&(pi, _), &(edge, _, _, col)) in lyric_edge.iter() {
+                if super::staff::lyrics_crossed(self.score, pi) && col >= bar_col {
+                    let least = edge + COLUMN_PADDING;
+                    x1 = x1.max(least + bar_left);
+                    let from = sp[col].x;
+                    let nb = sp.len();
+                    sp[col].rods.push((nb, (least - from) as f64));
+                }
+            }
             // The spring to the next barline's column (its left edge) and
             // the rods holding it off each column of the bar.
             let next = sp.len();
@@ -667,6 +700,17 @@ impl<'a> Engraver<'a> {
         if nms > 0 {
             sp.push(SpCol { x: x - self.bar_extent(nms - 1).0, when: end, bar: Some(nms), spring: Spring::default(), rods: vec![], start: None });
         }
+        // Hairpins hold their bounds `minimum-length` 2.0 apart
+        // (`Spanner::set_spacing_rods`): from the start note's column to the
+        // end note's, or to the barline of a hairpin ending a bar.
+        for h in self.spanners().into_iter().filter(|h| h.kind != SpanKind::Slur) {
+            let musical = |t: Frac| sp.iter().position(|c| c.bar.is_none() && c.when == t);
+            let Some(l) = musical(h.from) else { continue };
+            let r = if self.is_bar_start(h.to) && h.to > h.from { sp.iter().position(|c| c.bar.is_some() && c.when == h.to) } else { musical(h.to) };
+            if let Some(r) = r.filter(|&r| r > l) {
+                sp[l].rods.push((r, HAIRPIN_MINIMUM_LENGTH));
+            }
+        }
         self.cols = sp;
         self.trace_columns();
         // Justify: LilyPond's spring-and-rod solver (`Simple_spacer`) finds
@@ -680,6 +724,13 @@ impl<'a> Engraver<'a> {
                 let len = target - (x - last.x) - first.x;
                 let spacer = self.spacer(0, self.cols.len() - 1, false);
                 let sol = spacer.solve(len as f64, false);
+                // A score's only line, which would stretch, keeps its
+                // natural spacing (LilyPond's special case for one line
+                // when `ragged-right` is not set).
+                if self.ragged && sol.force >= 0.0 {
+                    self.out.width = x + tail + self.opt.margin;
+                    return;
+                }
                 crate::trace!("JUSTIFY {len:.4} {:.6} {}", sol.force, sol.fits as u8);
                 let pos = spacer.positions(sol.force, false);
                 let moved: Vec<(f32, f32)> = self.cols.iter().zip(&pos).map(|(c, &p)| (c.x, first.x + p as f32 - c.x)).collect();
