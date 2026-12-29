@@ -6,7 +6,7 @@ Clef 0.44 0.10 0 0
 Dots 0.20 0.12 0 0
 DynamicText 0.33 1.14 0 0
 Hairpin 0.02 1.13 0 0
-InstrumentName 1.15 0.08 0 0
+InstrumentName 0.45 0.08 0 0
 KeySignature 0.04 0.04 0 0
 LyricHyphen 0.00 0.00 1 0
 LyricText 0.03 0.99 0 0

@@ -13,7 +13,7 @@ DynamicText 0.29 0.15 0 0
 Fingering 0.18 0.07 0 0
 Flag 0.38 0.10 0 0
 Hairpin 0.02 0.07 0 0
-InstrumentName 0.80 0.08 0 0
+InstrumentName 0.12 0.08 0 0
 KeyCancellation 0.03 0.00 0 0
 KeySignature 0.24 0.02 0 0
 LyricHyphen 0.29 0.07 0 0

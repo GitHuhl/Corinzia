@@ -103,7 +103,10 @@ impl<'a> Engraver<'a> {
             let name = self.part_name(pi);
             if self.opt.names && !name.is_empty() && !second && !self.score.parts[pi].ossia {
                 let y = if braced { (top + self.top(pi + 1) + 4.0) / 2.0 + 0.7 } else { top + 2.7 };
-                let x = self.left - decoration_width(self.score) - 1.0;
+                // `system-start-text::calc-x-offset`: `padding` 0.3 left of
+                // the leftmost delimiter (LilyPond's measured: a centred name
+                // sits indent/2 + 0.3 left of the delimiters).
+                let x = self.left - decoration_width(self.score) - 0.3;
                 let st = self.opt.text.names;
                 let size = NAME_SIZE * st.scale;
                 // In the first system's indent: centred in it where it fits
