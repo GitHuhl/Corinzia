@@ -266,21 +266,24 @@ impl<'a> Engraver<'a> {
                 let x1 = if line_end && matches!(kind, None | Some(BarKind::Double | BarKind::RepeatStart)) && !last { m.x1 - d.thin_barline_thickness / 2.0 } else { m.x1 };
                 match (kind, last) {
                     (Some(BarKind::Final), _) | (None, true) => {
-                        self.push(Item::line(x1 - d.thick_barline_thickness - d.barline_separation, top, x1 - d.thick_barline_thickness - d.barline_separation, bot, d.thin_barline_thickness, 0));
+                        // LilyPond's `kern` is edge to edge.
+                        let thin_x = x1 - d.thick_barline_thickness - d.barline_separation - d.thin_barline_thickness / 2.0;
+                        self.push(Item::line(thin_x, top, thin_x, bot, d.thin_barline_thickness, 0));
                         self.push(Item::line(x1 - d.thick_barline_thickness / 2.0, top, x1 - d.thick_barline_thickness / 2.0, bot, d.thick_barline_thickness, 0));
                     }
                     (Some(BarKind::RepeatEnd), _) | (Some(BarKind::RepeatBoth), _) => {
                         let thick_x = x1 - d.thick_barline_thickness / 2.0;
-                        let thin_x = x1 - d.thick_barline_thickness - d.barline_separation;
+                        let thin_x = x1 - d.thick_barline_thickness - d.barline_separation - d.thin_barline_thickness / 2.0;
                         self.push(Item::line(thin_x, top, thin_x, bot, d.thin_barline_thickness, 0));
                         self.push(Item::line(thick_x, top, thick_x, bot, d.thick_barline_thickness, 0));
                         let dw = self.width(Glyph::RepeatDot);
                         for y in [top + 1.5, top + 2.5] {
-                            self.push(Item::glyph(Glyph::RepeatDot, thin_x - d.repeat_barline_dot_separation - dw, y, 0));
+                            self.push(Item::glyph(Glyph::RepeatDot, thin_x - d.thin_barline_thickness / 2.0 - d.repeat_barline_dot_separation - dw, y, 0));
                         }
                     }
                     (Some(BarKind::Double), _) => {
-                        self.push(Item::line(x1 - d.barline_separation, top, x1 - d.barline_separation, bot, d.thin_barline_thickness, 0));
+                        let inner = x1 - d.barline_separation - d.thin_barline_thickness;
+                        self.push(Item::line(inner, top, inner, bot, d.thin_barline_thickness, 0));
                         self.push(Item::line(x1, top, x1, bot, d.thin_barline_thickness, 0));
                     }
                     // A start repeat on the next bar of this system takes
@@ -297,10 +300,10 @@ impl<'a> Engraver<'a> {
                     if !both {
                         self.push(Item::line(x0, top, x0, bot, d.thick_barline_thickness, 0));
                     }
-                    let tx = x0 + d.thick_barline_thickness / 2.0 + d.barline_separation;
+                    let tx = x0 + d.thick_barline_thickness / 2.0 + d.barline_separation + d.thin_barline_thickness / 2.0;
                     self.push(Item::line(tx, top, tx, bot, d.thin_barline_thickness, 0));
                     for y in [top + 1.5, top + 2.5] {
-                        self.push(Item::glyph(Glyph::RepeatDot, tx + d.repeat_barline_dot_separation, y, 0));
+                        self.push(Item::glyph(Glyph::RepeatDot, tx + d.thin_barline_thickness / 2.0 + d.repeat_barline_dot_separation, y, 0));
                     }
                 }
             }

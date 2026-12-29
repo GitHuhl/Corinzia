@@ -92,7 +92,16 @@ pub fn corpus() -> Vec<(&'static str, Score)> {
         ("compound meter", score(&[("treble", &["c''8 d'' e'' f''4. | g''4 a''8 b''4 c'''8 | c'''2."])], (6, 8), 0)),
         ("keys and accidentals", score(&[("treble", &["fis''8 eis'' dis'' cis'' b'4 ais'4 | bes'4 b'4 bis'4 b'4"])], (4, 4), 3)),
         ("bass clef", score(&[("bass", &["c4 e8 g8 c'4 a,4 | f,2. r4"])], (4, 4), -2)),
+        ("barlines", barlines(score(&[("treble", &["g'1 | g'1 | g'1 | g'1 | g'1"])], (4, 4), 0))),
     ]
+}
+
+/// Each kind of barline once: ".|:", ":|.", "||", ":|.|:", then "|.".
+fn barlines(mut s: Score) -> Score {
+    for (at, kind) in [(1, BarKind::RepeatStart), (2, BarKind::RepeatEnd), (3, BarKind::Double), (4, BarKind::RepeatBoth)] {
+        s.barlines.push(Barline { at: Frac::int(at), kind });
+    }
+    s
 }
 
 /// Two tunes repeated three times, for line breaking: a 4/4 tune of
