@@ -613,12 +613,13 @@ fn empty_bars_become_multi_bar_rests_in_parts() {
     s.marks = vec![Frac::int(6)];
     let opt = Options { multirest: true, ..Options::default() };
     let l = layout_line(&s, &opt);
-    // Two H-bars (5 bars, then 2 after the mark), counted above.
-    let hbars = l.items.iter().filter(|i| matches!(i, Item::Quad { p, .. } if (p[2].y - p[0].y - 1.0).abs() < 1e-4)).count();
-    assert_eq!(hbars, 2);
+    // Church rests, as LilyPond's up to ten bars: a longa and a whole rest
+    // for the five, a breve rest for the two after the mark; counted above.
+    assert_eq!(glyphs(&l, Glyph::RestLonga).len(), 1);
+    assert_eq!(glyphs(&l, Glyph::RestDoubleWhole).len(), 1);
+    assert_eq!(glyphs(&l, Glyph::RestWhole).len(), 1);
     assert_eq!(glyphs(&l, Glyph::TimeSigDigit(5)).len(), 1);
     assert_eq!(glyphs(&l, Glyph::TimeSigDigit(2)).len(), 1);
-    assert!(glyphs(&l, Glyph::RestWhole).is_empty());
     // Without the option: seven whole-bar rests.
     let full = layout_line(&s, &Options::default());
     assert_eq!(glyphs(&full, Glyph::RestWhole).len(), 7);

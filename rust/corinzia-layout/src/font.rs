@@ -136,7 +136,7 @@ pub enum Glyph {
     GClef, FClef, CClef, GClef8vb, FClef8vb, PercussionClef, TabClef6, TabClef4,
     GClef8va, GClef15ma, GClef15mb, FClef8va, FClef15mb,
     Flat, Natural, Sharp, DoubleSharp, DoubleFlat,
-    RestLonga, RestDoubleWhole, RestWhole, RestHalf, RestQuarter, Rest8th, Rest16th, Rest32nd, Rest64th,
+    RestMaxima, RestLonga, RestDoubleWhole, RestWhole, RestHalf, RestQuarter, Rest8th, Rest16th, Rest32nd, Rest64th,
     Flag8thUp, Flag8thDown, Flag16thUp, Flag16thDown, Flag32ndUp, Flag32ndDown, Flag64thUp, Flag64thDown,
     Dot,
     TimeSigDigit(u8), TimeSigCommon, TimeSigCut,
@@ -183,6 +183,7 @@ impl Glyph {
             Sharp => ("accidentalSharp", 0xE262),
             DoubleSharp => ("accidentalDoubleSharp", 0xE263),
             DoubleFlat => ("accidentalDoubleFlat", 0xE264),
+            RestMaxima => ("restMaxima", 0xE4E0),
             RestLonga => ("restLonga", 0xE4E1),
             RestDoubleWhole => ("restDoubleWhole", 0xE4E2),
             RestWhole => ("restWhole", 0xE4E3),
@@ -308,7 +309,7 @@ impl Glyph {
         use Glyph::*;
         let mut v = vec![
             NoteheadBlack, NoteheadHalf, NoteheadWhole, NoteheadDoubleWhole, NoteheadDoubleWholeSquare, GClef, FClef, CClef, GClef8vb, FClef8vb, GClef8va, GClef15ma, GClef15mb, FClef8va, FClef15mb, PercussionClef, TabClef6, TabClef4, Flat, Natural,
-            Sharp, DoubleSharp, DoubleFlat, RestLonga, RestDoubleWhole, RestWhole, RestHalf, RestQuarter, Rest8th, Rest16th, Rest32nd, Rest64th, Flag8thUp,
+            Sharp, DoubleSharp, DoubleFlat, RestMaxima, RestLonga, RestDoubleWhole, RestWhole, RestHalf, RestQuarter, Rest8th, Rest16th, Rest32nd, Rest64th, Flag8thUp,
             Flag8thDown, Flag16thUp, Flag16thDown, Flag32ndUp, Flag32ndDown, Flag64thUp, Flag64thDown, Dot, TimeSigCommon,
             TimeSigCut, AccentAbove, AccentBelow, StaccatoAbove, StaccatoBelow, TenutoAbove, TenutoBelow, StaccatissimoAbove,
             StaccatissimoBelow, MarcatoAbove, MarcatoBelow, FermataAbove, FermataBelow, DynamicP, DynamicM, DynamicF, DynamicR, DynamicS, DynamicZ, DynamicN, Trill, WiggleTrill,
