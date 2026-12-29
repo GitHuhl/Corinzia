@@ -10,7 +10,7 @@ Clef 0.46 0.08 0 0
 CodaMark 0.69 0.57 0 0
 Dots 0.19 0.00 0 0
 DynamicText 0.29 0.15 0 0
-Fingering 0.18 0.46 0 0
+Fingering 0.18 0.07 0 0
 Flag 0.38 0.10 0 0
 Hairpin 0.02 0.07 0 0
 InstrumentName 0.80 0.08 0 0

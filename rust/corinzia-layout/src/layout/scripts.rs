@@ -312,19 +312,26 @@ impl<'a> Engraver<'a> {
             if fingers.is_empty() {
                 continue;
             }
-            let top = self.y(n.part, n.heads[n.heads.len() - 1].pos);
-            let mut y = if n.stem_up && n.has_stem() { n.stem_end.min(top) - 0.5 } else { top - 0.9 };
-            // Clear of a beam or flag at the stem tip.
+            // Fingering (`define-grobs.scm`): above, `padding` 0.5 over its
+            // support (the heads; the stem too when beamed, `add-stem-support`
+            // only-if-beamed), at least `staff-padding` 0.5 over the staff;
+            // a chord's stacked each 0.5 over the one before, the bottom
+            // head's lowest; centred on the heads.
+            let head_top = self.y(n.part, n.heads[n.heads.len() - 1].pos) - 0.5;
+            let mut support = head_top;
             if n.stem_up && n.beamed {
-                y -= 0.6;
+                support = support.min(n.stem_end);
             }
-            // Bottom head's finger lowest.
+            let staff = self.top(n.part) - self.font.defaults.staff_line_thickness / 2.0;
+            let mut edge = (support - 0.5).min(staff - 0.5);
             for f in fingers.iter() {
                 let g = Glyph::Fingering(*f);
                 let b = self.font.bbox(g);
                 let x = self.head_mid(&n) - b.width() / 2.0;
+                // The digit's bottom on the edge (y down; glyph y its baseline).
+                let y = edge + b.sw.1;
                 self.place(n.part, Item::glyph(g, x, y, n.heads[0].id));
-                y -= b.height() + 0.15;
+                edge = y - b.ne.1 - 0.5;
             }
         }
     }
