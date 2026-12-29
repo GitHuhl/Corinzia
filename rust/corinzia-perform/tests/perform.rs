@@ -618,3 +618,43 @@ fn measured_tremolos_play_their_strokes() {
     // Measured: not the strings' bowed tremolo.
     assert!(perf.notes.iter().all(|n| n.arts & art::TREMOLO == 0));
 }
+
+/// A guitar's style: its strum and its standard tuning (instrument 4).
+fn guitar_style() -> Style {
+    let mut s = Style::phrasing(false);
+    s.strums.insert(4, knowledge::entry("guitar").and_then(|e| e.strum.as_ref()).unwrap());
+    s.fretted.insert(4, (vec![40, 45, 50, 55, 59, 64], 0));
+    s
+}
+
+#[test]
+fn a_strum_sweeps_the_chord_string_by_string() {
+    let mut ids = Ids(100);
+    // E minor, open: E2 B2 E3 G3 B3 E4, a downstroke on the beat, then an
+    // upstroke on the off-beat.
+    let chord = [p(2, 0, 2), p(6, 0, 2), p(2, 0, 3), p(4, 0, 3), p(6, 0, 3), p(2, 0, 4)];
+    let evs = vec![make_event(&mut ids, F::ZERO, f(1, 8), &chord, 0), make_event(&mut ids, f(1, 8), f(1, 8), &chord, 0)];
+    let perf = perform_with(&movement(f(1, 4), evs), guitar_style());
+    let down: Vec<_> = perf.notes.iter().filter(|n| n.on_q == 0.0).collect();
+    let up: Vec<_> = perf.notes.iter().filter(|n| n.on_q == 0.5).collect();
+    assert_eq!((down.len(), up.len()), (6, 6));
+    assert_eq!(down.iter().map(|n| n.string).collect::<Vec<_>>(), (1..=6).rev().map(Some).collect::<Vec<_>>(), "the tab's strings");
+    assert!(down.windows(2).all(|w| w[0].roll_sec < w[1].roll_sec), "down: lowest string first");
+    assert!(up.windows(2).all(|w| w[0].roll_sec > w[1].roll_sec), "up: highest string first");
+    assert!(up[0].velocity < up[5].velocity);
+}
+
+#[test]
+fn a_string_struck_again_stops_its_ringing_note() {
+    let mut ids = Ids(100);
+    let mut ring = make_event(&mut ids, F::ZERO, f(1, 4), &[p(2, 0, 2), p(6, 0, 2), p(2, 0, 3)], 0);
+    ring.spans |= span::LET_RING;
+    // A2: the open fifth string, where the B2 rings.
+    let next = make_event(&mut ids, f(1, 4), f(1, 4), &[p(5, 0, 2)], 0);
+    let perf = perform_with(&movement(f(1, 1), vec![ring, next]), guitar_style());
+    let b2 = perf.notes.iter().find(|n| n.key == 47).unwrap();
+    let e2 = perf.notes.iter().find(|n| n.key == 40).unwrap();
+    assert_eq!(b2.string, Some(5));
+    assert_eq!(b2.full_off_q, 1.0, "damped by the A");
+    assert!(e2.full_off_q > 1.0, "the other strings ring on");
+}

@@ -61,15 +61,20 @@ impl Instrument {
     /// cannot play it. Empty without a tuning. Playback reads this, so it
     /// always agrees with the tablature.
     pub fn placements(&self, e: &Event) -> Vec<Option<Placed>> {
-        if self.tuning.is_empty() {
-            return vec![];
-        }
-        let keys: Vec<i32> = e.heads.iter().map(|h| h.pitch.midi_key()).collect();
-        let mut out = corinzia_score::tab::assign(&keys, &e.strings, &self.tuning, self.capo);
-        // Tied-on heads are still sounding; they keep a place too.
-        out.truncate(e.heads.len());
-        out
+        placements(&self.tuning, self.capo, e)
     }
+}
+
+/// [`Instrument::placements`] for a tuning and a capo.
+pub fn placements(tuning: &[u8], capo: u8, e: &Event) -> Vec<Option<Placed>> {
+    if tuning.is_empty() {
+        return vec![];
+    }
+    let keys: Vec<i32> = e.heads.iter().map(|h| h.pitch.midi_key()).collect();
+    let mut out = corinzia_score::tab::assign(&keys, &e.strings, tuning, capo);
+    // Tied-on heads are still sounding; they keep a place too.
+    out.truncate(e.heads.len());
+    out
 }
 
 #[cfg(test)]
