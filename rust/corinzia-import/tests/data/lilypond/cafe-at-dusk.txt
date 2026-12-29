@@ -9,7 +9,7 @@ Dots 0.19 0.00 0 0
 DynamicText 0.14 0.10 0 0
 Flag 0.06 0.02 0 0
 Hairpin 0.01 0.06 0 0
-InstrumentName 1.07 0.10 0 0
+InstrumentName 0.37 0.10 0 0
 KeySignature 0.09 0.04 0 0
 MetronomeMark 0.29 0.20 0 0
 NoteHead 0.00 0.00 0 0

@@ -10,6 +10,7 @@ pub mod accompany;
 pub mod articulation;
 pub mod follow;
 pub mod harmony;
+pub mod knowledge;
 pub mod phrasing;
 pub mod tempo;
 pub mod timing;
@@ -553,6 +554,9 @@ pub struct Style {
     /// Each instrument's articulation (see [`articulation`]); one missing
     /// articulates as [`articulation::Profile::DEFAULT`].
     pub profiles: articulation::Profiles,
+    /// Each strumming instrument's strum, from the playing knowledge
+    /// (see [`knowledge`]); one missing plays its chords together.
+    pub strums: BTreeMap<Id, &'static knowledge::Strum>,
 }
 
 impl Style {
@@ -566,7 +570,8 @@ impl Style {
             })
             .collect();
         let profiles = project.instruments.iter().map(|i| (i.id, articulation::Profile::for_instrument(i.kind))).collect();
-        Style { phrasing: project.phrasing, feels, profiles }
+        let strums = project.instruments.iter().filter_map(|i| Some((i.id, knowledge::entry(i.kind?.id)?.strum.as_ref()?))).collect();
+        Style { phrasing: project.phrasing, feels, profiles, strums }
     }
 
     /// The phrasing rules on or off, with every instrument's default feel.
@@ -756,6 +761,29 @@ pub fn perform_with(m: &Movement, style: Style) -> Performance {
                         if ev.articulations & art::ARPEGGIO != 0 && ev.heads.len() > 1 {
                             let rank = ev.heads.iter().filter(|o| o.pitch.midi_key() < h.pitch.midi_key()).count();
                             roll = (rank as f64 * 0.03).min((tempo.seconds_at(to_q(end)) - tempo.seconds_at(to_q(ev.start))) / 2.0);
+                        }
+                        // A strummed chord: the pick sweeps its strings in
+                        // turn, the beat inside the sweep, each string at its
+                        // own level (lowest first; string order by pitch).
+                        let mut vel = vel;
+                        if let Some(strum) = style.strums.get(&inst).filter(|_| ev.articulations & art::ARPEGGIO == 0 && ev.heads.len() > 1) {
+                            let rank = ev.heads.iter().filter(|o| o.pitch.midi_key() < h.pitch.midi_key()).count();
+                            let marked = if ev.articulations & art::DOWN_BOW != 0 {
+                                Some(knowledge::Stroke::Down)
+                            } else if ev.articulations & art::UP_BOW != 0 {
+                                Some(knowledge::Stroke::Up)
+                            } else {
+                                None
+                            };
+                            let on = to_q(ev.start);
+                            let stroke = strum.direction(on, marked);
+                            let unit = tempo.seconds_at(on + strum.grid_q.value) - tempo.seconds_at(on);
+                            let mut struck = Vec::new();
+                            strum.strike(ev.heads.len(), stroke, vel, unit, &mut struck);
+                            if let Some(s) = struck.get(rank) {
+                                roll = s.offset_sec;
+                                vel *= s.gain;
+                            }
                         }
                         // Fewer than three strokes are measured: eighths,
                         // sixteenths (a stroke and a flag each halve).

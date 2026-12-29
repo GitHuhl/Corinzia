@@ -1303,7 +1303,16 @@ fn tremolo_slashes_cross_the_stem() {
         })
         .collect();
     let heads: Vec<[f32; 4]> = l.items.iter().filter(|i| matches!(i, Item::Glyph { glyph, .. } if *glyph == Glyph::NoteheadBlack.codepoint())).map(|i| i.bounds(font)).collect();
-    let slashes: Vec<[f32; 4]> = l.items.iter().filter(|i| matches!(i, Item::Glyph { glyph, .. } if *glyph == Glyph::Tremolo3.codepoint())).map(|i| i.bounds(font)).collect();
+    // Each note's three strokes (LilyPond's StemTremolo: drawn, not a glyph).
+    let ids: Vec<u64> = s.parts[0].voices[0].events.iter().filter(|e| !e.pitches.is_empty()).map(|e| e.id).collect();
+    let slashes: Vec<[f32; 4]> = ids
+        .iter()
+        .map(|&nid| {
+            let qs: Vec<[f32; 4]> = l.items.iter().filter(|i| matches!(i, Item::Quad { id, .. } if *id == nid)).map(|i| i.bounds(font)).collect();
+            assert_eq!(qs.len(), 3);
+            qs.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, r| [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])])
+        })
+        .collect();
     assert_eq!(slashes.len(), 3);
     for r in &slashes {
         let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
@@ -1535,6 +1544,7 @@ fn tremolo_strokes_whole_note_tremolos_and_wavy_glissandi() {
     evs[0].spans |= span::strokes_bits(1);
     evs[1].art |= art::TREMOLO;
     evs[1].spans |= span::strokes_bits(2);
+    let evs_ids = [evs[0].id, evs[1].id];
     let pair_id = evs[2].id;
     evs[2].spans |= span::TREM_PAIR | span::strokes_bits(2);
     let whole_id = evs[4].id;
@@ -1544,13 +1554,16 @@ fn tremolo_strokes_whole_note_tremolos_and_wavy_glissandi() {
     let long_id = evs[7].id;
     evs[7].spans |= span::GLISS;
     let l = layout_line(&s, &Options::default());
-    assert_eq!(glyphs(&l, Glyph::Tremolo1).len(), 1);
-    assert_eq!(glyphs(&l, Glyph::Tremolo2).len(), 1);
+    let strokes = |nid: u64| l.items.iter().filter(|i| matches!(i, Item::Quad { id, .. } if *id == nid)).count();
+    assert_eq!(strokes(evs_ids[0]), 1);
+    assert_eq!(strokes(evs_ids[1]), 2);
     let quads = l.items.iter().filter(|i| matches!(i, Item::Quad { id, .. } if *id == pair_id)).count();
     assert_eq!(quads, 2, "two strokes between the pair");
     // The whole note's strokes stand clear above its head (it sits high: below? it is C5, above the middle, so under it).
     let font = corinzia_layout::font::Font::bravura();
-    let whole: Vec<[f32; 4]> = l.items.iter().filter(|i| matches!(i, Item::Glyph { glyph, id, .. } if *glyph == Glyph::Tremolo3.codepoint() && *id == whole_id)).map(|i| i.bounds(font)).collect();
+    let whole: Vec<[f32; 4]> = l.items.iter().filter(|i| matches!(i, Item::Quad { id, .. } if *id == whole_id)).map(|i| i.bounds(font)).collect();
+    assert_eq!(whole.len(), 3);
+    let whole = vec![whole.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, r| [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])])];
     let head: Vec<[f32; 4]> = l.items.iter().filter(|i| matches!(i, Item::Glyph { glyph, .. } if *glyph == Glyph::NoteheadWhole.codepoint())).map(|i| i.bounds(font)).collect();
     assert_eq!(whole.len(), 1);
     assert!(whole[0][1] >= head[0][3] - 0.01 || whole[0][3] <= head[0][1] + 0.01, "clear of the head: {whole:?} {head:?}");
