@@ -23,9 +23,11 @@ pub(super) const BRACE_GAP: f32 = 0.3 + 0.16 / 2.0;
 /// the system's barline, and the room it takes with its serifs.
 pub(super) const BRACKET_THICK: f32 = 0.45;
 
-pub(super) const BRACKET_GAP: f32 = 0.35;
+/// SystemStartBracket `padding` 0.8 from the system's barline (its left edge, half
+/// its 0.16 left of the line's x).
+pub(super) const BRACKET_GAP: f32 = 0.8 + 0.16 / 2.0;
 
-pub(super) const BRACKET_ROOM: f32 = 1.5;
+pub(super) const BRACKET_ROOM: f32 = BRACKET_GAP + BRACKET_THICK;
 
 /// Room left of the system's barline for braces and brackets.
 pub(super) fn decoration_width(score: &Score) -> f32 {
