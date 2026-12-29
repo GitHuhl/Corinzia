@@ -514,7 +514,6 @@ impl<'a> Engraver<'a> {
                     };
                     let (spring, k, c, min) = opening(&pre, mi > 0, fills);
                     sp[bar_col].spring = spring_of(&pre, (spring, k, c, min));
-                    if std::env::var("CZDBG").is_ok() && mi == 0 { eprintln!("CZDBG open {spring:.3} {k:.3} {c:.3} {min:.3} x0 {:.3} col {:.3} last {:?}", pre.x0, pre.col, pre.last.first()); }
                     if let Some(ps) = &pre_start {
                         sp[bar_col].start = Some(spring_of(ps, opening(ps, false, false)));
                     }

@@ -385,6 +385,7 @@ struct RawMetadata {
     glyphs_with_anchors: HashMap<String, HashMap<String, [f32; 2]>>,
 }
 
+#[derive(Clone)]
 pub struct Font {
     /// Which font, and the glyphs (codepoints) it has itself.
     pub music: MusicFont,
@@ -397,6 +398,13 @@ pub struct Font {
     /// metrics.
     advances: HashMap<u32, f32>,
     pub units_per_space: f32,
+}
+
+/// LilyPond's `line-thickness` in staff spaces at `space_pt` points a
+/// space (`calc-line-thickness`, `scm/paper.scm`).
+pub fn line_thickness(space_pt: f32) -> f32 {
+    let (x1, x0, f1, f0) = (4.125f32, 5.0f32, 0.47f32, 0.50f32);
+    (f0 + (space_pt - x0) * (f1 - f0) / (x1 - x0)) / space_pt
 }
 
 /// A horizontal band of a glyph: (x0, x1, y0, y1).
@@ -413,6 +421,50 @@ impl Font {
     pub fn get(music: MusicFont) -> &'static Font {
         static FONTS: [OnceLock<Font>; MusicFont::ALL.len()] = [const { OnceLock::new() }; MusicFont::ALL.len()];
         FONTS[music as usize].get_or_init(|| Font::load(music))
+    }
+
+    /// The font at a staff size (points per staff space; 0: the
+    /// default). Emmentaler's lines follow LilyPond's `line-thickness`
+    /// there (`calc-line-thickness` in `scm/paper.scm`: 0.5 pt at 5 pt a
+    /// space, 0.47 pt at 4.125, linear between), and the lengths LilyPond
+    /// gives in line thicknesses with it (staff lines, barlines, their
+    /// kerns, stems).
+    pub fn sized(music: MusicFont, space_pt: f32) -> &'static Font {
+        let base = Font::get(music);
+        if music != MusicFont::Emmentaler || space_pt <= 0.0 {
+            return base;
+        }
+        let lt = line_thickness(space_pt);
+        if (lt - 0.1).abs() < 1e-6 {
+            return base;
+        }
+        static SIZED: std::sync::Mutex<Vec<(MusicFont, u32, &'static Font)>> = std::sync::Mutex::new(Vec::new());
+        let mut sized = SIZED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(f) = sized.iter().find(|f| f.0 == music && f.1 == lt.to_bits()).map(|f| f.2) {
+            return f;
+        }
+        let mut f = base.clone();
+        f.lined(lt);
+        let f: &'static Font = Box::leak(Box::new(f));
+        sized.push((music, lt.to_bits(), f));
+        f
+    }
+
+    /// LilyPond's lengths in line thicknesses, at line thickness `lt`
+    /// (staff spaces): `hair-thickness` 1.9, `thick-thickness` 6 and
+    /// `kern` 3 of BarLine; Stem `thickness` 1.3; StaffSymbol 1.
+    fn lined(&mut self, lt: f32) {
+        let d = &mut self.defaults;
+        d.staff_line_thickness = lt;
+        d.thin_barline_thickness = 1.9 * lt;
+        d.thick_barline_thickness = 6.0 * lt;
+        d.barline_separation = 3.0 * lt;
+        d.repeat_barline_dot_separation = 3.0 * lt;
+        d.stem_thickness = 1.3 * lt;
+        // Beam `beam-thickness` 0.48, and the translation between beams
+        // (`Beam::get_beam_translation`, under four beams).
+        d.beam_thickness = 0.48;
+        d.beam_spacing = (2.0 + lt - 0.48) / 2.0 - 0.48;
     }
 
     fn load(music: MusicFont) -> Font {
@@ -477,17 +529,11 @@ impl Font {
                 Some((g.codepoint(), face.glyph_hor_advance(gid)? as f32 / ups))
             })
             .collect();
-        let mut defaults = raw.engraving_defaults;
-        if music == MusicFont::Emmentaler {
-            // LilyPond's own barlines, which its font is drawn with (its
-            // BarLine in `scm/define-grobs.scm`: `hair-thickness` 1.9,
-            // `thick-thickness` 6 and `kern` 3, each times the staff's line
-            // thickness, a tenth of a space), not the metadata's.
-            defaults.thin_barline_thickness = 0.19;
-            defaults.thick_barline_thickness = 0.6;
-            defaults.barline_separation = 0.3;
-        }
-        Font {
+        let defaults = raw.engraving_defaults;
+        // Emmentaler: LilyPond's own lines, which its font is drawn with,
+        // not the metadata's (`lined`, at a tenth of a space; `sized` for
+        // other staff sizes).
+        let mut font = Font {
             music,
             own,
             defaults,
@@ -496,7 +542,11 @@ impl Font {
             by_codepoint,
             anchors: raw.glyphs_with_anchors,
             units_per_space: face.units_per_em() as f32 / 4.0,
+        };
+        if music == MusicFont::Emmentaler {
+            font.lined(0.1);
         }
+        font
     }
 
     /// Whether this font draws the glyph itself (else Bravura does).

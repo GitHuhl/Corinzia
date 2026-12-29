@@ -68,6 +68,9 @@ pub struct Options {
     pub bar_numbers: BarNumberStyle,
     /// The music font.
     pub music_font: crate::font::MusicFont,
+    /// Points per staff space when printed, for the line thickness (0:
+    /// the font's own).
+    pub space_pt: f32,
     /// Sizes and faces of each kind of text.
     pub text: TextStyles,
     /// The text font family (see `display::TEXT_FAMILIES`).
@@ -125,7 +128,7 @@ impl Default for TextStyles {
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { staff_distance: 9.0, margin: 1.0, names: true, multirest: false, spacing: 1.0, hide_empty: false, bar_numbers: BarNumberStyle::default(), music_font: crate::font::MusicFont::Bravura, text: TextStyles::default(), text_font: "Edwin".into(), indent: 0.0 }
+        Options { staff_distance: 9.0, margin: 1.0, names: true, multirest: false, spacing: 1.0, hide_empty: false, bar_numbers: BarNumberStyle::default(), music_font: crate::font::MusicFont::Bravura, text: TextStyles::default(), text_font: "Edwin".into(), indent: 0.0, space_pt: 0.0 }
     }
 }
 
@@ -434,7 +437,7 @@ impl<'a> Engraver<'a> {
         crate::display::set_engraving_text_font(&opt.text_font);
         Engraver {
             score,
-            font: Font::get(opt.music_font),
+            font: Font::sized(opt.music_font, opt.space_pt),
             opt: opt.clone(),
             ms,
             notes,
