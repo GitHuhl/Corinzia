@@ -120,6 +120,34 @@ by their own code (scripts against LilyPond's skylines by `aligned_side`; finger
 | Flexible vertical spacing on a page (systems and staves stretched together) | Ported | `page-layout-problem.cc` (`append_system`, `solve_rod_spring_problem`), `spring.cc`, `simple-spacer.cc`; `top-system-spacing`, `system-system-spacing`, `markup-system-spacing`, `score-markup-spacing`, `markup-markup-spacing`, `last-bottom-spacing` (`paper-defaults-init.ly`) | One spring per system gap and per staff gap, solved with the same Simple_spacer as lines; System `skyline-horizontal-padding` 1. A stretched or squeezed system is engraved again with its staves where the page puts them (LilyPond moves the staves). The title block is a flat skyline. Not yet: overfull pages squeezed evenly (`compressing over-full page`), `ragged-last-bottom` stretching to the previous page's force |
 | Page breaking: lines and pages chosen together (each number of systems from the ideal down, then up; per count the five best divisions among chunks; the page spacing of each by `Page_spacer`; demerits the lines' forces squared plus ten times the pages', the last page ragged) | Ported | `optimal-page-breaking.cc` `solve`; `page-breaking.cc` (`set_current_breakpoints`, `line_divisions_rec`, `min_page_count`, `space_systems_on_best_pages`, `finalize_spacing_result`, `compress_lines`, `calc_line_heights`, `min_whitespace_at_top_of_page`/`bottom`); `page-spacing.cc` (`Page_spacing`, `Page_spacer::solve`, `calc_subproblem`) | Chunks split at forced page breaks; a line never spans a forced line break. The title block is a markup line kept with the first system (in LilyPond the page may break after it). A system's height is its engraved ink, not LilyPond's pure estimate, so candidate systems are engraved (cached per bar range): about 1.3 to 2.5 times the old page layout time. Not ported: `systems-per-page`, `min/max-systems-per-page`, `page-count`, page turns, footnotes, orphan penalties, `Line_shape`'s separate begin-of-line extent. `tests/lilypond.rs` `page_breaks_against_lilypond`: same systems per page at 16 of 16 (two pieces, eight line widths and page heights) |
 
+## Not yet matched: the full list
+
+Every engraving source file in LilyPond 2.26.0's `lily/` was checked
+against this chart on 2026-12-29. These rules are not LilyPond's yet in
+Corinzia. Each one is ported in turn, roughly by how much it shows on the
+page, and its row moves to the tables above when it matches.
+
+| Rule | Status | LilyPond source | What differs now |
+|---|---|---|---|
+| Stem length of unbeamed notes (by flag count, `stem-shorten`, room for flags, the note's distance from the staff) | Our own | `stem.cc` (`calc_length`, `calc_stem_end_position`, `calc_default_direction`), Stem `details` in `define-grobs.scm` | Every unbeamed stem is 3.5 spaces, reaching the middle line; LilyPond lengthens stems with three or more flags and shortens stems pointing out of the staff |
+| Beamlets (a lone note's partial beam) | Our own | `beam.cc` (`calc_beam_segments`, `beamlet-default-length`, `beamlet-max-length-proportion`) | Fixed 1.1 spaces |
+| Stem tremolo strokes (slope, width, placement on the stem) | Our own | `stem-tremolo.cc` | Our own sizes |
+| Arpeggio (extent over the chord, placement left of the heads and accidentals) | Our own | `arpeggio.cc`, `side-position-interface.cc` | Our own extent and gap |
+| Multi-measure rests (H-bar length from the measure, thickness, serifs, number placement) | Our own | `multi-measure-rest.cc`, MultiMeasureRest and MultiMeasureRestNumber in `define-grobs.scm` | Bar 1.2 in from each barline, 1 space thick; serifs and number ours |
+| Fingering (stacked in a column, side position against the note, `script-priority` among scripts) | Our own | `fingering-column.cc`, `script-interface.cc`, Fingering in `define-grobs.scm` | Stacked 0.15 apart above the head or stem tip |
+| Octave, volta and pedal brackets (edge heights, line thickness, shortening at line ends, `minimum-length`) | Partly ported | `ottava-bracket.cc`, `volta-bracket.cc`, `piano-pedal-bracket.cc`, `horizontal-bracket.cc` | Vertical place is LilyPond's (stacking above); hooks and ends ours (0.9 hooks) |
+| Laissez vibrer ties (length, direction, position of a chord's ties) | Our own | `semi-tie.cc`, `semi-tie-column.cc`, `tie-formatting-problem.cc` `from_semi_ties` | 1.2 to 2.2 spaces long by the room to the next note |
+| Lyric extenders (start after the word, end at the last note's head) | Partly ported | `lyric-extender.cc`, LyricExtender in `define-grobs.scm` | End and thickness checked against LilyPond only by eye |
+| Loose columns (clefs and grace notes between notes spaced by their neighbours) | Not ported | `spacing-loose-columns.cc`, `spacing-determine-loose-columns.cc` | Every column gets its own springs |
+| Chord symbols (naming, superscripts, placement) | Our own | `chord-name.cc`, `scm/chord-name.scm`, `scm/chord-generic-names.scm` | Naming and layout ours |
+| Removing empty staves | Our own | `hara-kiri-group-spanner.cc`, `remove-empty-staves` | Our own rule for which staves are empty |
+| Clef octave marks (the 8 or 15 on a clef) | Our own | `clef-modifier.cc`, ClefModifier in `define-grobs.scm` | Drawn from the font's combined glyphs |
+| Parenthesized and cautionary accidentals | Not ported | `accidental.cc` (`print`, parentheses), `enclosing-bracket.cc` | Not drawn |
+| Tuplet numbers on kneed beams and without brackets | Partly ported | `tuplet-number.cc` | The number follows the bracket rule |
+| Barline drawing, clef changes, brackets, instrument names, breath marks, segno and coda, grace slurs, scripts, dynamics | Partly ported or measured | See the tables above | See the notes there |
+| Title block heights | Our own | `scm/titling-init.ly` `bookTitleMarkup`, `scm/define-markup-commands.scm` | Title, composer and the like are set by our own sizes |
+| Not supported in Corinzia at all: percent repeats, clusters, balloons, ambitus, grid lines, figured bass (as LilyPond draws it), ancient notation and ligatures, footnotes | Not ported | `percent-repeat-interface.cc`, `cluster.cc`, `balloon.cc`, `ambitus` engraver, `grid-line-interface.cc`, `figured-bass-continuation.cc`, `*-ligature.cc` | The notation itself is missing |
+
 ## Changing this chart
 
 Update the row when you port or change a rule, naming the LilyPond source
