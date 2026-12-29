@@ -20,4 +20,4 @@ SystemStartBar 0.03 0.08 0 0
 SystemStartBrace 0.59 0.00 0 0
 Tie 0.75 0.56 0 0
 TimeSignature 0.01 0.00 0 0
-VoltaBracket 1.69 0.47 1 0
+VoltaBracket 1.01 0.47 0 0

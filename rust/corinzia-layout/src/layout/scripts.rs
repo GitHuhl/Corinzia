@@ -245,30 +245,59 @@ impl<'a> Engraver<'a> {
                     self.push(placed);
                 }
                 if n.art & art::TREMOLO != 0 {
-                    // Through the stem, midway along its free part (from the
-                    // head at its root to its end); on a whole note, over
-                    // (or under) the head, where the stem would be. SMuFL's
-                    // tremolo glyphs are centred on their origin.
-                    let g = match n.strokes {
-                        1 => Glyph::Tremolo1,
-                        2 => Glyph::Tremolo2,
-                        4 => Glyph::Tremolo4,
-                        _ => Glyph::Tremolo3,
+                    // `Stem_tremolo` (`stem-tremolo.cc`): strokes 0.48 thick,
+                    // 1.5 wide (1.0, upright-ended, on flagged up stems and
+                    // beamed ones), slope 0.25 (0.40 on flagged down stems),
+                    // 0.81 apart (the beam's translation when beamed); the
+                    // first centred `y_offset` in from the stem's end; on a
+                    // stemless note 1.5 out from the head, stacked outwards.
+                    let d = self.font.defaults;
+                    let durlog = (n.value.base.max(1) as f32).log2().round() as i32;
+                    let flag = durlog >= 3 && !n.beamed;
+                    let up = if n.has_stem() { n.stem_up } else {
+                        let (lo, hi) = (n.heads[0].pos, n.heads[n.heads.len() - 1].pos);
+                        lo + hi < 0
                     };
-                    let b = self.font.bbox(g);
-                    let (cx, centre) = if n.has_stem() {
-                        let root = if n.stem_up { n.heads[n.heads.len() - 1].pos } else { n.heads[0].pos };
-                        let head_edge = self.y(n.part, root) + if n.stem_up { -0.5 } else { 0.5 };
-                        (n.stem_x, (self.notes[i].stem_end + head_edge) / 2.0)
+                    let dir = if up { 1.0f32 } else { -1.0 };
+                    let rect = (up && flag) || n.beamed;
+                    let width = if rect { 1.0 } else { 1.5 };
+                    let slope = if flag && !up { 0.40f32 } else { 0.25 };
+                    let thick = 0.48f32;
+                    let tr = if n.beamed { d.beam_thickness + d.beam_spacing } else { 0.81 };
+                    let strokes = n.strokes.max(1) as i32;
+                    // y up from the staff's middle line from here on.
+                    let mid = self.y(n.part, 0);
+                    let (cx, first, stack) = if n.has_stem() {
+                        let tip = mid - self.notes[i].stem_end;
+                        let bc = if n.beamed { n.beams().max(1) as f32 } else { 1.0 };
+                        let mut end_y = tip - dir * bc * tr;
+                        if flag {
+                            end_y -= dir * (durlog - 2) as f32 * tr;
+                            if up {
+                                end_y -= dir * tr * 0.5;
+                            }
+                        }
+                        (n.stem_x, end_y, dir)
                     } else {
-                        let (lo, hi) = (self.y(n.part, n.heads[0].pos), self.y(n.part, n.heads[n.heads.len() - 1].pos));
-                        let up = (lo + hi) / 2.0 > self.y(n.part, 0);
-                        let room = b.height() / 2.0 + 0.6;
-                        (self.head_mid(&n), if up { hi - 0.5 - room } else { lo + 0.5 + room })
+                        let p = if up { n.heads[n.heads.len() - 1].pos } else { n.heads[0].pos };
+                        (self.head_mid(&n), p as f32 * 0.5 + dir * 1.5, -dir)
                     };
-                    let x = cx - (b.sw.0 + b.ne.0) / 2.0;
-                    let y = centre + (b.ne.1 + b.sw.1) / 2.0;
-                    self.push(Item::glyph(g, x, y, n.id));
+                    for k in 0..strokes {
+                        let cy = first - stack * k as f32 * tr;
+                        let pts: Vec<(f32, f32)> = if rect {
+                            // `Lookup::rotated_box`.
+                            let a = slope.atan();
+                            let (c, s_) = (a.cos(), a.sin());
+                            let (hw, ht) = (width / 2.0, thick / 2.0);
+                            [(-hw, -ht), (hw, -ht), (hw, ht), (-hw, ht)].iter().map(|&(x, y)| (x * c - y * s_, x * s_ + y * c)).collect()
+                        } else {
+                            // `Lookup::beam`: upright ends, thickness measured upright.
+                            let (hw, ht) = (width / 2.0, thick / 2.0);
+                            vec![(-hw, -hw * slope - ht), (hw, hw * slope - ht), (hw, hw * slope + ht), (-hw, -hw * slope + ht)]
+                        };
+                        let q: Vec<_> = pts.iter().map(|&(x, y)| pt(cx + x, mid - (cy + y))).collect();
+                        self.push(Item::Quad { p: [q[0], q[1], q[2], q[3]], id: n.id });
+                    }
                 }
                 if n.art & art::ARPEGGIO != 0 && n.heads.len() > 1 {
                     let (ylo, yhi) = (self.y(n.part, n.heads[0].pos) + 0.5, self.y(n.part, n.heads[n.heads.len() - 1].pos) - 0.5);

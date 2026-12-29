@@ -502,6 +502,24 @@ impl<'a> Engraver<'a> {
                     length -= (step * which).max(0.0).min(shorten_property);
                 }
                 length *= s; // length-fraction (cue and grace sizes)
+                // Room for a tremolo (`stem.cc`, after the shortening):
+                // its height at slope 0.35, in half spaces, and more for flags.
+                if n.art & art::TREMOLO != 0 {
+                    let (strokes, tr) = (n.strokes.max(1) as f32, 0.81f32);
+                    let flag = durlog >= 3;
+                    let width = if n.stem_up && flag { 1.0 } else { 1.5 };
+                    let rect = n.stem_up && flag;
+                    let one = if rect { let a = 0.35f32.atan(); width * a.sin() + 0.48 * a.cos() } else { 0.48 + 0.35 * width };
+                    let vertical = (strokes - 1.0) * tr + one;
+                    let mut minlen = 1.0 + 2.0 * vertical;
+                    if flag {
+                        minlen += 2.0 * (durlog as f32 - 1.5) * tr;
+                        if n.stem_up {
+                            minlen += tr;
+                        }
+                    }
+                    length = length.max(minlen + 1.0);
+                }
                 let mut end = hp + dir * length;
                 if s == 1.0 && dir * end < 0.0 {
                     end = 0.0; // no-stem-extend unset: to the middle line
