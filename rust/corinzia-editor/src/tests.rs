@@ -550,6 +550,43 @@ fn guitar_tablature() {
 }
 
 #[test]
+fn bass_tuning_capo_and_strings_by_hand() {
+    let mut e = Editor::new(crate::instruments::new_project("B", "Bass guitar", 1).unwrap());
+    e.set_input_mode(true);
+    e.enter_note(5, false); // an A
+    e.set_input_mode(false);
+    let key = events(&e, 0, 0)[0].heads[0].pitch.midi_key();
+    e.set_tuning("5-string bass").unwrap();
+    assert_eq!(e.project.instruments[0].tuning, [23, 28, 33, 38, 43]);
+    assert!(e.status.starts_with("Bass guitar tuned B0 E1 A1 D2 G2"), "{}", e.status);
+    // Note input put the A high (A4): a tuning written as notes reaches it.
+    assert_eq!(key, 69);
+    e.set_tuning("E3 A3 D4 G4").unwrap();
+    assert!(e.set_tuning("H9 nonsense").is_err());
+    // The note on the next string down, by hand: string number one higher.
+    select_nth(&mut e, 0);
+    let auto = e.project.instruments[0].placements(&events(&e, 0, 0)[0])[0].unwrap();
+    e.set_string(&(auto.string + 1).to_string()).unwrap();
+    let ev = &events(&e, 0, 0)[0];
+    assert_eq!(ev.strings, [auto.string + 1]);
+    let by_hand = e.project.instruments[0].placements(ev)[0].unwrap();
+    assert_eq!((by_hand.string, by_hand.fret), (auto.string + 1, auto.fret + 5));
+    // It is in the tab's data too.
+    let s = corinzia_model::notation::score(&e.project, e.movement().unwrap());
+    assert_eq!(s.parts[0].voices[0].events[0].strings, [auto.string + 1]);
+    // A capo above the note: it can't be played, and the editor says so.
+    assert!(e.unplayable_notes().is_empty());
+    let capo = (key - 52 + 1) as u8;
+    e.set_capo(capo).unwrap();
+    assert_eq!(e.unplayable_notes().len(), 1);
+    assert!(e.status.contains("1 note can't be played"), "{}", e.status);
+    e.undo();
+    assert_eq!(e.project.instruments[0].capo, 0);
+    e.set_tuning("off").unwrap();
+    assert!(e.project.instruments[0].tuning.is_empty());
+}
+
+#[test]
 fn musicxml_round_trip_keeps_the_newer_notation() {
     let mut p = crate::instruments::new_project("RT", "Flute, Piano, Drum set, Electric guitar", 4).unwrap();
     p.subtitle = "for four".into();
@@ -582,7 +619,7 @@ fn musicxml_round_trip_keeps_the_newer_notation() {
         let flute_player = p.players[0].id;
         let picc = p.allocate_id();
         let track = p.instruments[0].track;
-        p.instruments.push(Instrument { id: picc, player: flute_player, name: "Piccolo".into(), engraver_name: "Picc.".into(), transposition: Default::default(), clef: "treble".into(), track, drums: vec![], tuning: vec![], kind: None, players: None, lyrics: Default::default() });
+        p.instruments.push(Instrument { capo: 0, id: picc, player: flute_player, name: "Piccolo".into(), engraver_name: "Picc.".into(), transposition: Default::default(), clef: "treble".into(), track, drums: vec![], tuning: vec![], kind: None, players: None, lyrics: Default::default() });
         p.players[0].instruments.push(picc);
         let m = &mut p.movements[0];
         m.lanes[0].changes.push(InstrumentChange { id: 9001, at: piccolo_at, instrument: picc });

@@ -1327,6 +1327,7 @@ pub fn split_written(m: &mut Movement, ids: &mut Ids) -> bool {
                         piece.articulations = 0;
                         piece.graces.clear();
                         piece.fingering.clear();
+                        piece.strings.clear();
                         piece.spans &= span::STROKES;
                         for h in piece.heads.iter_mut() {
                             h.id = ids.next();

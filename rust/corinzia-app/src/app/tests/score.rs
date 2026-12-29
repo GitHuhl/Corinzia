@@ -529,7 +529,7 @@ fn explode_and_reduce_move_music_between_staves() {
     let project = crate::editor::instruments::new_project("T", "Violin, Viola, Cello, Piano", 2).unwrap();
     let mut ed = editor::Editor::new(project);
     // Lanes: violin, viola, cello, piano right hand, piano left hand.
-    let chord = |id: u64, k: i64| Event {
+    let chord = |id: u64, k: i64| Event { strings: vec![],
         id,
         kind: EventKind::Chord,
         start: Frac::new(k, 4),
@@ -543,7 +543,7 @@ fn explode_and_reduce_move_music_between_staves() {
         fingering: vec![],
     };
     let mut rh: Vec<Event> = (0..4).map(|k| chord(9000 + k as u64, k)).collect();
-    rh.push(Event { id: 9100, kind: EventKind::Rest, start: Frac::int(1), duration: Frac::int(1), heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] });
+    rh.push(Event { strings: vec![], id: 9100, kind: EventKind::Rest, start: Frac::int(1), duration: Frac::int(1), heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] });
     ed.project.next_id = 100_000;
     ed.project.movements[0].lanes[3].voices[0].events = std::sync::Arc::new(rh);
     let top = |ed: &editor::Editor, lane: usize| ed.project.movements[0].lanes[lane].voices[0].events.iter().filter(|e| !e.is_rest()).map(|e| e.heads.iter().map(|h| editor::pitch_name(h.pitch)).collect::<Vec<_>>().join("-")).collect::<Vec<_>>();

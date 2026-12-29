@@ -244,7 +244,7 @@ fn pickup_bars() {
     assert_eq!(parse_pickup("pickup 0/4", q), None);
 
     let mut h = header();
-    let n = |at: Frac| Event { id: 9, kind: EventKind::Rest, start: at, duration: f(1, 4), heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
+    let n = |at: Frac| Event { strings: vec![], id: 9, kind: EventKind::Rest, start: at, duration: f(1, 4), heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] };
     Arc::make_mut(&mut h.lanes[0].voices[0].events).push(n(f(1, 1)));
     set_pickup(&mut h, Some(f(1, 4)));
     assert_eq!(pickup(&h), Some(f(1, 4)));
@@ -643,7 +643,7 @@ fn filters_pick_notes_by_place_pitch_voice_and_marks() {
     use std::sync::Arc;
     let p = |step, octave| Pitch { step, alter: 0, octave };
     let head = |id, pitch: Pitch, tie| Head { id, pitch, tie, velocity: 0 };
-    let ev = |id, start: i64, heads: Vec<Head>, art: u32, dynamic: Option<u8>| Event {
+    let ev = |id, start: i64, heads: Vec<Head>, art: u32, dynamic: Option<u8>| Event { strings: vec![],
         id,
         kind: if heads.is_empty() { EventKind::Rest } else if heads.len() > 1 { EventKind::Chord } else { EventKind::Note },
         start: Frac::new(start, 4),
@@ -709,7 +709,7 @@ fn explode_spreads_chords_and_reduce_combines_staves() {
     use corinzia_score::Frac;
     let p = |step, octave| Pitch { step, alter: 0, octave };
     let h = |pitch| Head { id: 1, pitch, tie: false, velocity: 0 };
-    let ev = |start: Frac, dur: Frac, heads: Vec<Head>| Event {
+    let ev = |start: Frac, dur: Frac, heads: Vec<Head>| Event { strings: vec![],
         id: 1,
         kind: if heads.is_empty() { EventKind::Rest } else { EventKind::Note },
         start,

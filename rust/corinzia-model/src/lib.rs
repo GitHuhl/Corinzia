@@ -15,5 +15,6 @@ pub mod model;
 pub mod motif;
 pub mod notation;
 pub mod store;
+pub mod tuning;
 
 pub use model::*;

@@ -59,7 +59,7 @@ impl Editor {
                         for (si, c) in clefs.iter().enumerate() {
                             let rests: Vec<Event> = bars
                                 .iter()
-                                .map(|&(start, duration)| Event { id: p.allocate_id(), kind: EventKind::Rest, start, duration, heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] })
+                                .map(|&(start, duration)| Event { strings: vec![], id: p.allocate_id(), kind: EventKind::Rest, start, duration, heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] })
                                 .collect();
                             let (change, voice) = (p.allocate_id(), p.allocate_id());
                             let clef_changes = if si == 0 { vec![] } else { vec![ClefChange { id: p.allocate_id(), at: Frac::ZERO, clef: c.clone() }] };

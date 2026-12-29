@@ -22,14 +22,14 @@ pub fn project() -> Project {
         let inst = 30 + k as u64;
         p.tracks.push(Track { id: track, name: name.to_string(), instrument_node: None, note_port: 0, output_bus: None, midi_channel: k as u8, gain_db: 0.0, pan: 0.0, mute: false, solo: false, inserts: vec![], sends: vec![], dynamics_cc: None, program: None, bank: None, techniques: vec![], color: None, folder: String::new(), audio: false, clips: vec![] });
         let (kind, players) = Instrument::kind_from_name(name);
-        p.instruments.push(Instrument { id: inst, player, name: name.to_string(), engraver_name: abbr.to_string(), transposition: corinzia_model::Interval::default(), clef: clef.to_string(), track: Some(track), drums: vec![], tuning: vec![], kind, players, lyrics: Default::default() });
+        p.instruments.push(Instrument { capo: 0, id: inst, player, name: name.to_string(), engraver_name: abbr.to_string(), transposition: corinzia_model::Interval::default(), clef: clef.to_string(), track: Some(track), drums: vec![], tuning: vec![], kind, players, lyrics: Default::default() });
         p.players.push(Player { id: player, name: format!("Player {}", k + 1), instruments: vec![inst] });
         let (v, s) = notation::voice_and_slurs(music, 1, &mut id);
         slurs.extend(s);
         let events = v
             .events
             .into_iter()
-            .map(|e| Event {
+            .map(|e| Event { strings: vec![],
                 id: e.id,
                 kind: if e.pitches.is_empty() { EventKind::Rest } else if e.pitches.len() > 1 { EventKind::Chord } else { EventKind::Note },
                 start: e.start,

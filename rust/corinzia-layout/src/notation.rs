@@ -245,7 +245,7 @@ pub fn voice_and_slurs(text: &str, index: u8, next_id: &mut u64) -> (Voice, Vec<
         }
         // Sounding time inside tuplets.
         let scale = open.iter().fold(Frac::int(1), |f, &(_, a, n)| f * Frac::new(n, a));
-        let mut e = Event { id: *next_id, start: at, dur: dur * scale, pitches, art: 0, dynamic: None, spans: 0, lyrics: vec![], graces: std::mem::take(&mut graces), fingering: vec![] };
+        let mut e = Event { strings: vec![], id: *next_id, start: at, dur: dur * scale, pitches, art: 0, dynamic: None, spans: 0, lyrics: vec![], graces: std::mem::take(&mut graces), fingering: vec![] };
         *next_id += 1;
         for p in e.pitches.iter_mut() {
             p.id = *next_id;
@@ -299,7 +299,7 @@ pub fn score(staves: &[(&str, &[&str])], meter: (i64, i64), fifths: i32) -> Scor
     let parts: Vec<Part> = staves
         .iter()
         .enumerate()
-        .map(|(i, (clef, voices))| Part {
+        .map(|(i, (clef, voices))| Part { capo: 0,
             name: format!("Staff {}", i + 1),
             abbr: String::new(),
             clef: clef.to_string(),

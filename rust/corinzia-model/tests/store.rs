@@ -6,9 +6,10 @@ use std::sync::Arc;
 fn sample() -> Project {
     let mut p = Project { title: "Serenade".into(), composer: "Anon.".into(), sample_rate: 48000.0, next_id: 100, ..Default::default() };
     p.tracks.push(Track { id: 1, name: "Flute".into(), instrument_node: None, note_port: 0, output_bus: None, midi_channel: 0, gain_db: -3.0, pan: 0.0, mute: false, solo: false, inserts: vec![], sends: vec![], dynamics_cc: None, program: None, bank: None, techniques: vec![], color: None, folder: String::new(), audio: false, clips: vec![] });
-    p.instruments.push(Instrument { id: 3, player: 2, name: "Flute".into(), engraver_name: "Fl.".into(), transposition: corinzia_model::Interval::default(), clef: "treble".into(), track: Some(1), drums: vec![], tuning: vec![], kind: None, players: None, lyrics: Default::default() });
+    p.instruments.push(Instrument { capo: 0, id: 3, player: 2, name: "Flute".into(), engraver_name: "Fl.".into(), transposition: corinzia_model::Interval::default(), clef: "treble".into(), track: Some(1), drums: vec![], tuning: vec![], kind: None, players: None, lyrics: Default::default() });
+    p.instruments[0].capo = 3;
     p.players.push(Player { id: 2, name: "Player 1".into(), instruments: vec![3] });
-    let ev = |id, s, d, step, tie| Event {
+    let ev = |id, s, d, step, tie| Event { strings: vec![2],
         id,
         kind: EventKind::Note,
         start: s,
@@ -132,6 +133,8 @@ fn save_and_load_round_trip() {
     assert_eq!(mb.lanes[0].voices[0].tuplets, ma.lanes[0].voices[0].tuplets);
     assert_eq!(*mb.lanes[0].voices[0].events[0].graces, *ma.lanes[0].voices[0].events[0].graces);
     assert_eq!(mb.lanes[0].voices[0].events[0].fingering, [3]);
+    assert_eq!(mb.lanes[0].voices[0].events[0].strings, [2]);
+    assert_eq!(b.instruments[0].capo, 3);
     // A player's two staves stay two, each with its own clef and lines.
     assert_eq!(mb.lanes.len(), 2);
     assert_eq!((mb.lanes[0].clefs.len(), mb.lanes[1].clefs[0].clef.as_str()), (1, "bass"));
