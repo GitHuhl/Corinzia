@@ -139,6 +139,19 @@ pub const REPORT: &str = r#"#(define cz-system 0)
 const CZ: &str = "cz = #(define-music-function (pid eid m) (integer? integer? ly:music?)\n  (set! (ly:music-property m 'cz-pid) pid) (set! (ly:music-property m 'cz-ev) eid) m)\n";
 
 /// LilyPond's pitch name (absolute: c' is middle C).
+/// A note's pitch as written on its staff. LilyPond's percussion clef puts
+/// middle C on the middle line (`clefPosition` 0, `middleCPosition` 0),
+/// where we draw percussion staves as treble ones (B on the middle line):
+/// six steps lower keeps each note on its line.
+fn staff_pitch(p: &Part, step: u8, alter: i8, octave: i8) -> String {
+    if p.clef == "percussion" {
+        let n = step as i32 + 7 * octave as i32 - 6;
+        pitch(n.rem_euclid(7) as u8, alter, n.div_euclid(7) as i8)
+    } else {
+        pitch(step, alter, octave)
+    }
+}
+
 pub fn pitch(step: u8, alter: i8, octave: i8) -> String {
     let mut s = String::from(["c", "d", "e", "f", "g", "a", "b"][step.min(6) as usize]);
     for _ in 0..alter.max(0) {
@@ -631,10 +644,10 @@ impl Writer<'_> {
                         0 => {}
                         1 => {
                             let q = g.pitches[0];
-                            let _ = write!(out, "{}{}{}{d} ", self.ids(q.id, g.id), self.head_style(p, &q), pitch(q.step, q.alter, q.octave));
+                            let _ = write!(out, "{}{}{}{d} ", self.ids(q.id, g.id), self.head_style(p, &q), staff_pitch(p, q.step, q.alter, q.octave));
                         }
                         _ => {
-                            let heads: Vec<String> = g.pitches.iter().map(|q| format!("{}{}{}", self.ids(q.id, g.id), self.head_style(p, q), pitch(q.step, q.alter, q.octave))).collect();
+                            let heads: Vec<String> = g.pitches.iter().map(|q| format!("{}{}{}", self.ids(q.id, g.id), self.head_style(p, q), staff_pitch(p, q.step, q.alter, q.octave))).collect();
                             let _ = write!(out, "<{}>{d} ", heads.join(" "));
                         }
                     }
@@ -731,7 +744,7 @@ impl Writer<'_> {
             }
             1 => {
                 let q = &e.pitches[0];
-                let _ = write!(out, "{}{}{}{dur}{}", self.ids(q.id, e.id), self.head_style(p, q), pitch(q.step, q.alter, q.octave), finger(0));
+                let _ = write!(out, "{}{}{}{dur}{}", self.ids(q.id, e.id), self.head_style(p, q), staff_pitch(p, q.step, q.alter, q.octave), finger(0));
             }
             _ => {
                 let heads: Vec<String> = e
@@ -740,7 +753,7 @@ impl Writer<'_> {
                     .enumerate()
                     .map(|(i, q)| {
                         let tie = if last && q.tie && !tie_on { "~" } else { "" };
-                        format!("{}{}{}{}{tie}", self.ids(q.id, e.id), self.head_style(p, q), pitch(q.step, q.alter, q.octave), finger(i))
+                        format!("{}{}{}{}{tie}", self.ids(q.id, e.id), self.head_style(p, q), staff_pitch(p, q.step, q.alter, q.octave), finger(i))
                     })
                     .collect();
                 let _ = write!(out, "<{}>{dur}", heads.join(" "));

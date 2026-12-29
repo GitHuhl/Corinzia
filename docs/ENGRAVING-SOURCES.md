@@ -133,7 +133,7 @@ page, and its row moves to the tables above when it matches.
 
 | Rule | Status | LilyPond source | What differs now |
 |---|---|---|---|
-| Stem length of unbeamed notes (by flag count, `stem-shorten`, reaching the middle line) | Ported | `stem.cc` `internal_calc_stem_end_position`, Stem `details` (`lengths`, `stem-shorten`) in `define-grobs.scm` | Moved to the ported list's spirit here so the gap list stays one place; not yet: tremolo lengthening, longa stems (still 3.5) |
+| Stem length of unbeamed notes (by flag count, `stem-shorten`, reaching the middle line) | Ported | `stem.cc` `internal_calc_stem_end_position`, Stem `details` (`lengths`, `stem-shorten`) in `define-grobs.scm` | Not yet: lengthening for tremolos; longa stems stay 3.5 |
 | Beamlets (a lone note's partial beam) | Our own | `beam.cc` (`calc_beam_segments`, `beamlet-default-length`, `beamlet-max-length-proportion`) | Fixed 1.1 spaces |
 | Stem tremolo strokes (slope, width, placement on the stem) | Our own | `stem-tremolo.cc` | Our own sizes |
 | Arpeggio (extent over the chord, placement left of the heads and accidentals) | Our own | `arpeggio.cc`, `side-position-interface.cc` | Our own extent and gap |
