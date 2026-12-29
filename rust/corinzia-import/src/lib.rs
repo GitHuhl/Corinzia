@@ -14,7 +14,7 @@
 //! A pickup bar is padded with rests at the front so the bars line up.
 //! Grace and cue notes are skipped.
 
-use corinzia_model::{
+use corinzia_model::{DivisiSpan, 
     BarKind, Barline, ChordSymbol, ClefChange, Ending, Event, EventKind, Head, Id, Instrument, InstrumentChange, Key, Lane, Meter, Movement, Pitch, Player, Project,
     RehearsalMark, Shown, Tempo, TextItem, TextKind, Track, Tuplet, Voice, DYNAMICS, Grace, LineKind, LineSpan, Nav, NavMark, NavTo, Break, DrumSound, Notehead,
 };
@@ -284,8 +284,11 @@ pub fn musicxml_str(xml: &str) -> Result<Project, String> {
     for (pi, part) in parts.iter().enumerate() {
         let music = PartReader::read(*part, pi == 0, &bars, &mut movement, &mut p);
         let pinfo = info.get(part.attribute("id").unwrap_or_default());
+        let before = movement.lanes.len();
         add_part(music, pi, pinfo, &mut movement, &mut p);
+        division_part(&mut movement, &mut p, before, pinfo.map(|i| i.name.as_str()).unwrap_or(""));
     }
+    divisi_from_texts(&mut movement, &mut p);
     finish_movement(&mut movement, bars.pickup);
     movement.id = p.allocate_id();
     p.movements.push(movement);
@@ -1517,4 +1520,76 @@ fn finish_staff(mut s: StaffMusic, player: Id, inst: Id, length: Frac, p: &mut P
 
 fn rest(p: &mut Project, start: Frac, duration: Frac) -> Event {
     Event { id: p.allocate_id(), kind: EventKind::Rest, start, duration, heads: vec![], articulations: 0, dynamic: None, spans: 0, lyrics: vec![], graces: vec![], fingering: vec![] }
+}
+
+/// A staff's "div." and "unis.": its divisi (at any beat), on the division
+/// staves under it where they have notes there, else on the staff itself
+/// as voices (as many divisions as it has voices there, at least two).
+pub(crate) fn divisi_from_texts(m: &mut Movement, p: &mut Project) {
+    for li in 0..m.lanes.len() {
+        if m.lanes[li].division != 0 {
+            continue;
+        }
+        let player = m.lanes[li].player;
+        let under: Vec<usize> = (li + 1..m.lanes.len()).take_while(|&k| m.lanes[k].division >= 2 && m.lanes[k].player == player).collect();
+        let is_mark = |t: &TextItem| matches!(t.text.trim().to_lowercase().as_str(), "div." | "div" | "divisi" | "unis." | "unis" | "unison");
+        let mut marks: Vec<(Frac, bool)> = m.lanes[li]
+            .texts
+            .iter()
+            .filter(|t| is_mark(t))
+            .map(|t| (t.at, t.text.trim().to_lowercase().starts_with("unis")))
+            .collect();
+        if marks.is_empty() {
+            continue;
+        }
+        marks.sort();
+        m.lanes[li].texts.retain(|t| !is_mark(t));
+        let mut open: Option<Frac> = None;
+        let mut spans = Vec::new();
+        for (at, unis) in marks.into_iter().chain(std::iter::once((m.length, true))) {
+            match (open, unis) {
+                (None, false) => open = Some(at),
+                (Some(from), true) if from < at => {
+                    spans.push((from, at));
+                    open = None;
+                }
+                _ => {}
+            }
+        }
+        let staves = 1 + under.iter().map(|&k| m.lanes[k].division - 1).max().unwrap_or(1);
+        for (from, to) in spans {
+            let sounds = |_: &Lane, v: &Voice| v.events.iter().any(|e| !e.is_rest() && e.start >= from && e.start < to);
+            let one_staff = !under.iter().any(|&k| m.lanes[k].voices.iter().any(|v| sounds(&m.lanes[k], v)));
+            let voices = m.lanes[li].voices.iter().filter(|v| sounds(&m.lanes[li], v)).count() as u8;
+            let parts = if one_staff && under.is_empty() { voices.clamp(2, 8) } else { staves };
+            let id = p.allocate_id();
+            m.lanes[li].divisi.push(DivisiSpan { id, from, to, parts, one_staff });
+        }
+    }
+}
+
+
+/// A part named "2.", "3." … right after another (as division staves are
+/// exported): that staff's division, its player's, not a player of its own.
+fn division_part(m: &mut Movement, p: &mut Project, before: usize, name: &str) {
+    let Some(k) = name.trim().strip_suffix('.').and_then(|k| k.parse::<u8>().ok()).filter(|k| (2..=8).contains(k)) else { return };
+    if before == 0 || m.lanes.len() != before + 1 {
+        return;
+    }
+    let main = &m.lanes[before - 1];
+    let expected = if main.division == 0 { 2 } else { main.division + 1 };
+    if k != expected {
+        return;
+    }
+    let (player, changes) = (main.player, main.changes.clone());
+    let own = m.lanes[before].player;
+    let lane = &mut m.lanes[before];
+    lane.player = player;
+    lane.division = k;
+    lane.changes = changes.into_iter().map(|c| InstrumentChange { id: p.allocate_id(), ..c }).collect();
+    // Its own player, instruments and tracks go.
+    let gone: Vec<Id> = p.instruments.iter().filter(|i| i.player == own).filter_map(|i| i.track).collect();
+    p.instruments.retain(|i| i.player != own);
+    p.players.retain(|pl| pl.id != own);
+    p.tracks.retain(|t| !gone.contains(&t.id));
 }

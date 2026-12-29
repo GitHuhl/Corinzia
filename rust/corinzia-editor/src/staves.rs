@@ -80,8 +80,8 @@ impl Editor {
         Ok(())
     }
 
-    /// The section here divided into `parts` over the selected bars (the
-    /// caret's bar with none): "div." to "unis.", each division beyond the
+    /// The section here divided into `parts` over the selected passage,
+    /// from and to any beat (the caret's bar with none): "div." to "unis.", each division beyond the
     /// first on a staff of its own under the main one (its music copied
     /// in to start from), or (`one_staff`) all on the main staff as voices.
     pub fn divide(&mut self, parts: u8, one_staff: bool) -> Result<(), String> {
@@ -98,8 +98,9 @@ impl Editor {
         let starts = edit::bar_starts(m);
         let bar = |t: Frac| starts.iter().rev().find(|&&b| b <= t).copied().unwrap_or(Frac::ZERO);
         let end = |t: Frac| starts.iter().find(|&&b| b >= t).copied().unwrap_or(m.length);
+        // From and to where the selection starts and ends, at any beat.
         let (from, to) = match self.range {
-            Some(r) => (bar(r.from), end(r.to)),
+            Some(r) => (r.from, r.to.min(m.length)),
             None => {
                 let b = bar(self.caret);
                 (b, end(b + Frac::new(1, 64)))
