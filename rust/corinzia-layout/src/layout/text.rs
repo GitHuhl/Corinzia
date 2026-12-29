@@ -206,22 +206,50 @@ impl<'a> Engraver<'a> {
                             _ => Glyph::QuindicesimaBassa,
                         };
                         let b = self.font.bbox(g);
-                        // OttavaBracket: staff-padding 2.0 from the staff.
+                        // `Ottava_bracket::print`: from the heads' left edge
+                        // less `shorten-pair` (−0.8 . −0.6) to the last heads'
+                        // right edge; the sign, then the bracket from 0.3 past
+                        // it, on the sign's middle; `edge-height` (0 . 0.8)
+                        // towards the staff; dashed (`dash-fraction` 0.3,
+                        // `dash-period` 1), line-thickness 0.1.
                         let y = 0.0;
-                        let sx = x0 - 0.3;
-                        let mut items = vec![Item::glyph(g, sx, y, id)];
-                        // The dashed line at the sign's middle.
-                        let ly = y - (b.ne.1 + b.sw.1) / 2.0;
-                        let t = 0.12;
-                        let mut x = sx + b.width() + 0.3;
-                        while x < x1 {
-                            let e = (x + 0.6).min(x1);
-                            items.push(Item::line(x, ly, e, ly, t, id));
-                            x += 1.0;
+                        let left = if starts { x0 - 0.8 } else { x0 };
+                        let right = if ends { x1 + 0.6 } else { x1 };
+                        let text = if starts { b.width() + 0.3 } else { 0.0 };
+                        let left = left.min(right - text - 0.3); // minimum-length
+                        let mut items = Vec::new();
+                        if starts {
+                            items.push(Item::glyph(g, left, y, id));
                         }
-                        if ends {
-                            let hook = if above { 0.9 } else { -0.9 };
-                            items.push(Item::line(x1, ly, x1, ly + hook, t, id));
+                        let ly = y - (b.ne.1 + b.sw.1) / 2.0;
+                        let t = self.font.defaults.staff_line_thickness;
+                        // `Line_interface::line`: dashes begin and end the line.
+                        let dashed = |items: &mut Vec<Item>, (ax, ay): (f32, f32), (bx, by): (f32, f32)| {
+                            let len = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt();
+                            if len <= 0.0 {
+                                return;
+                            }
+                            let (fraction, mut period) = (0.3f32, 1.0f32);
+                            let n = ((len - period * fraction) / period).round_ties_even().max(0.0);
+                            if n > 0.0 {
+                                period = len / (fraction + n);
+                            }
+                            let on = fraction * period;
+                            let mut d = 0.0;
+                            while d < len - 1e-4 {
+                                let e = (d + on).min(len);
+                                let (u, v) = (d / len, e / len);
+                                items.push(Item::line(ax + (bx - ax) * u, ay + (by - ay) * u, ax + (bx - ax) * v, ay + (by - ay) * v, t, id));
+                                d += period;
+                            }
+                        };
+                        let bl = left + text;
+                        if right > bl + 0.001 {
+                            dashed(&mut items, (bl, ly), (right, ly));
+                            if ends {
+                                let hook = if above { 0.8 } else { -0.8 };
+                                dashed(&mut items, (right, ly), (right, ly + hook));
+                            }
                         }
                         let mut o = Outside::new(pi, priority::OTTAVA, above, 0.0);
                         o.items = self.side(pi, above, 2.0, items);
