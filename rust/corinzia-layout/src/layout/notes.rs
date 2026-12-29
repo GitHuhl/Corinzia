@@ -369,16 +369,60 @@ impl<'a> Engraver<'a> {
                     }
                 }
                 if n.whole_bar && self.ms[n.measure].multi > 1 {
-                    // An H-bar on the middle line between serifs, the count above.
+                    // `Multi_measure_rest::symbol_stencil`: over `expand-limit`
+                    // (10) bars an H-bar across 0.7 of the bar's room; up to it,
+                    // church rests (`church_rest`), the count above.
                     let m = self.ms[n.measure].clone();
-                    let (a, b) = (m.x0 + 1.2, m.x1 - 1.2);
+                    let (x0, x1) = (m.x0, m.x1);
+                    let space = x1 - x0;
                     let mid = top + 2.0;
-                    let h = 0.5;
-                    self.push(Item::Quad { p: [pt(a, mid - h), pt(b, mid - h), pt(b, mid + h), pt(a, mid + h)], id: n.id });
-                    let t = self.font.defaults.thin_barline_thickness * 1.5;
-                    for xs in [a, b] {
-                        self.push(Item::line(xs, top + 1.0, xs, top + 3.0, t, n.id));
+                    let slt = self.font.defaults.staff_line_thickness;
+                    if m.multi > 10 {
+                        // `big_rest`: thick-thickness 6.6, hair-thickness 2.0.
+                        let padding = 0.15 * space;
+                        let (a, b) = (x0 + padding, x1 - padding);
+                        let y = slt * 6.6 / 2.0;
+                        let yt = 2.0 * slt;
+                        self.push(Item::Quad { p: [pt(a + yt, mid - y), pt(b - yt, mid - y), pt(b - yt, mid + y), pt(a + yt, mid + y)], id: n.id });
+                        for xs in [a + yt / 2.0, b - yt / 2.0] {
+                            self.push(Item::line(xs, mid - 1.0, xs, mid + 1.0, yt, n.id));
+                        }
+                    } else {
+                        // The bar's length in wholes picks the rest per bar
+                        // (`calc_measure_duration_log` over usable logs −3..0),
+                        // then the symbols from the longest down.
+                        let bar = m.len.num as f64 / m.len.den as f64 / m.multi as f64; // (len spans every bar it stands for)
+                        let mdl = (-3..=0).filter(|&l: &i32| bar >= 2f64.powi(-l)).min().unwrap_or(0);
+                        let mut left = m.multi as f64 * 2f64.powi(-mdl);
+                        let mut dl = -3;
+                        let mut syms: Vec<(Glyph, f32)> = Vec::new();
+                        while left > 0.0 && dl <= 0 {
+                            let d = 2f64.powi(-dl);
+                            if left < d {
+                                dl += 1;
+                                continue;
+                            }
+                            left -= d;
+                            // Whole rests hang from the fourth line; longer ones
+                            // stand on the middle line (`Rest::staff_position_internal`).
+                            let g = match dl { -3 => Glyph::RestMaxima, -2 => Glyph::RestLonga, -1 => Glyph::RestDoubleWhole, _ => Glyph::RestWhole };
+                            syms.push((g, if dl == 0 { top + 1.0 } else { mid }));
+                        }
+                        let widths: Vec<f32> = syms.iter().map(|(g, _)| self.width(*g)).collect();
+                        let total: f32 = widths.iter().sum();
+                        let count = syms.len() as f32;
+                        let mut inner = (space - total) / (2.0 * 1.5 + (count - 1.0));
+                        if inner < 0.0 {
+                            inner = 1.0;
+                        }
+                        inner = inner.min(8.0); // max-symbol-separation
+                        let mut x = x0 + (space - total - inner * (count - 1.0)) / 2.0;
+                        for ((g, y), w) in syms.into_iter().zip(widths) {
+                            self.push(Item::glyph(g, x, y, n.id));
+                            x += w + inner;
+                        }
                     }
+                    let (a, b) = (x0, x1);
                     let digits: Vec<Glyph> = m.multi.to_string().bytes().map(|c| Glyph::TimeSigDigit(c - b'0')).collect();
                     let w: f32 = digits.iter().map(|&g| self.width(g)).sum();
                     let mut dx = (a + b) / 2.0 - w / 2.0;
@@ -426,7 +470,6 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let (lo, hi) = (n.heads[0].pos, n.heads[n.heads.len() - 1].pos);
-            let mid = top + 2.0;
             let (stem_x, from, mut to) = if n.value.base == -1 {
                 // A longa: its stem at the square head's right edge, up or
                 // down (as modern editions print it).
@@ -439,13 +482,32 @@ impl<'a> Engraver<'a> {
                 let a = self.font.anchor(Glyph::NoteheadBlack, "stemDownNW").unwrap_or((0.0, -0.168));
                 (n.x + a.0 * s + st / 2.0, self.y(n.part, hi) - a.1 * s, self.y(n.part, lo) + 3.5 * s)
             };
-            // Stems of notes far outside the staff reach the middle line (not cues).
-            if s == 1.0 {
-                if n.stem_up { to = to.min(mid) } else { to = to.max(mid) }
+            // `Stem::internal_calc_stem_end_position` (in half spaces from
+            // the middle line): `details.lengths` by duration, shortened
+            // gradually for stems pointing out of the staff (`stem-shorten`),
+            // reaching the middle line at least.
+            if n.value.base != -1 && !n.beamed {
+                let durlog = (n.value.base.max(1) as f32).log2().round() as usize;
+                let lengths = [3.5f32, 3.5, 3.5, 4.25, 5.0, 6.0, 7.0, 8.0, 9.0];
+                let shortens = [1.0f32, 0.5, 0.25];
+                let dir = if n.stem_up { 1.0f32 } else { -1.0 };
+                let hp = if n.stem_up { hi as f32 } else { lo as f32 };
+                let mut length = 2.0 * lengths[durlog.saturating_sub(2).min(lengths.len() - 1)];
+                if dir * hp >= 0.0 {
+                    let shorten_property = 2.0 * shortens[durlog.saturating_sub(2).min(shortens.len() - 1)];
+                    let quarter = 2.0 * lengths[0];
+                    let staff_rad = 2.0; // (line-count − 1) / 2
+                    let step = (shorten_property / 6.0).clamp(0.25, 0.5);
+                    let which = (quarter - 2.0 * staff_rad - 2.0).min(1.0) + hp.abs();
+                    length -= (step * which).max(0.0).min(shorten_property);
+                }
+                length *= s; // length-fraction (cue and grace sizes)
+                let mut end = hp + dir * length;
+                if s == 1.0 && dir * end < 0.0 {
+                    end = 0.0; // no-stem-extend unset: to the middle line
+                }
+                to = self.y(n.part, 0) - end * 0.5;
             }
-            // Room for flags of short values.
-            let extra = n.beams().saturating_sub(2) as f32 * 0.75;
-            if n.stem_up { to -= extra } else { to += extra }
             self.notes[i].stem_x = stem_x;
             self.notes[i].stem_end = to;
             if n.beamed {

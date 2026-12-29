@@ -613,12 +613,13 @@ fn empty_bars_become_multi_bar_rests_in_parts() {
     s.marks = vec![Frac::int(6)];
     let opt = Options { multirest: true, ..Options::default() };
     let l = layout_line(&s, &opt);
-    // Two H-bars (5 bars, then 2 after the mark), counted above.
-    let hbars = l.items.iter().filter(|i| matches!(i, Item::Quad { p, .. } if (p[2].y - p[0].y - 1.0).abs() < 1e-4)).count();
-    assert_eq!(hbars, 2);
+    // Church rests, as LilyPond's up to ten bars: a longa and a whole rest
+    // for the five, a breve rest for the two after the mark; counted above.
+    assert_eq!(glyphs(&l, Glyph::RestLonga).len(), 1);
+    assert_eq!(glyphs(&l, Glyph::RestDoubleWhole).len(), 1);
+    assert_eq!(glyphs(&l, Glyph::RestWhole).len(), 1);
     assert_eq!(glyphs(&l, Glyph::TimeSigDigit(5)).len(), 1);
     assert_eq!(glyphs(&l, Glyph::TimeSigDigit(2)).len(), 1);
-    assert!(glyphs(&l, Glyph::RestWhole).is_empty());
     // Without the option: seven whole-bar rests.
     let full = layout_line(&s, &Options::default());
     assert_eq!(glyphs(&full, Glyph::RestWhole).len(), 7);
@@ -1482,7 +1483,8 @@ fn let_ring_ties_cresc_in_words_and_rit_lines() {
     let ties: Vec<(f32, f32)> = l.items.iter().filter_map(|i| match i { Item::Crescent { from, to, id, .. } if *id == lv => Some((from.x, to.x)), _ => None }).collect();
     assert_eq!(ties.len(), 1);
     let len = ties[0].1 - ties[0].0;
-    assert!((1.2 - 0.05..=2.2 + 0.05).contains(&len), "{ties:?}");
+    // LilyPond: 1.75 for c''4 (from the head's middle to 1.5 past it, less the gaps).
+    assert!((len - 1.75).abs() < 0.1, "{ties:?}");
     // cresc. in words and dashes: no wedge.
     let texts = |id: u64| l.items.iter().filter_map(|i| match i { Item::Text { text, italic: true, id: tid, .. } if *tid == id => Some(text.clone()), _ => None }).collect::<Vec<_>>();
     assert_eq!(texts(hp), ["cresc."]);
@@ -1900,7 +1902,8 @@ fn voices_on_one_note_merge_or_move_apart_as_lilypond_does() {
 #[test]
 fn barlines_do_not_cut_through_lyrics() {
     // Two bracketed voices with words, then two bracketed strings: the
-    // singers' barlines stop at each staff, the strings' join.
+    // barlines join each group's staves (LilyPond's StaffGroup span bars),
+    // through the singers' words, which the spacing keeps clear of them.
     let mut s = score(&[("treble", &["c''4\\ly=All d''\\ly=the e''\\ly=earth f''\\ly=sing"]), ("bass", &["c4\\ly=All d\\ly=the e\\ly=earth f\\ly=sing"]), ("treble", &["c''1"]), ("bass", &["c1"])], (4, 4), 0);
     for (k, p) in s.parts.iter_mut().enumerate() {
         p.group = if k < 2 { 1 } else { 2 };
@@ -1916,8 +1919,21 @@ fn barlines_do_not_cut_through_lyrics() {
         _ => None,
     }).collect();
     let reaches = |staff: usize| bars.iter().any(|b| (b.0 - tops[staff]).abs() < 0.1 && b.1 > tops[staff + 1] - 0.1);
-    assert!(!reaches(0), "the sopranos' barline stops above their words");
+    assert!(reaches(0), "the singers' barline runs through their words");
     assert!(reaches(2), "the strings' barline joins their staves");
+    let xs: Vec<f32> = l.items.iter().filter_map(|i| match i {
+        Item::Line { from, to, .. } if (from.x - to.x).abs() < 1e-4 && from.x > left && (from.y.min(to.y) - tops[0]).abs() < 0.1 && from.y.max(to.y) > tops[1] - 0.1 => Some(from.x),
+        _ => None,
+    }).collect();
+    let font = corinzia_layout::font::Font::bravura();
+    for i in &l.items {
+        if let Item::Text { .. } = i {
+            let b = i.bounds(font);
+            if b[1] > tops[0] + 4.0 && b[3] < tops[1] {
+                assert!(xs.iter().all(|&x| x < b[0] - 0.05 || x > b[2] + 0.05), "a word clear of the barline: {b:?} {xs:?}");
+            }
+        }
+    }
 }
 
 #[test]

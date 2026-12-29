@@ -206,22 +206,50 @@ impl<'a> Engraver<'a> {
                             _ => Glyph::QuindicesimaBassa,
                         };
                         let b = self.font.bbox(g);
-                        // OttavaBracket: staff-padding 2.0 from the staff.
+                        // `Ottava_bracket::print`: from the heads' left edge
+                        // less `shorten-pair` (−0.8 . −0.6) to the last heads'
+                        // right edge; the sign, then the bracket from 0.3 past
+                        // it, on the sign's middle; `edge-height` (0 . 0.8)
+                        // towards the staff; dashed (`dash-fraction` 0.3,
+                        // `dash-period` 1), line-thickness 0.1.
                         let y = 0.0;
-                        let sx = x0 - 0.3;
-                        let mut items = vec![Item::glyph(g, sx, y, id)];
-                        // The dashed line at the sign's middle.
-                        let ly = y - (b.ne.1 + b.sw.1) / 2.0;
-                        let t = 0.12;
-                        let mut x = sx + b.width() + 0.3;
-                        while x < x1 {
-                            let e = (x + 0.6).min(x1);
-                            items.push(Item::line(x, ly, e, ly, t, id));
-                            x += 1.0;
+                        let left = if starts { x0 - 0.8 } else { x0 };
+                        let right = if ends { x1 + 0.6 } else { x1 };
+                        let text = if starts { b.width() + 0.3 } else { 0.0 };
+                        let left = left.min(right - text - 0.3); // minimum-length
+                        let mut items = Vec::new();
+                        if starts {
+                            items.push(Item::glyph(g, left, y, id));
                         }
-                        if ends {
-                            let hook = if above { 0.9 } else { -0.9 };
-                            items.push(Item::line(x1, ly, x1, ly + hook, t, id));
+                        let ly = y - (b.ne.1 + b.sw.1) / 2.0;
+                        let t = self.font.defaults.staff_line_thickness;
+                        // `Line_interface::line`: dashes begin and end the line.
+                        let dashed = |items: &mut Vec<Item>, (ax, ay): (f32, f32), (bx, by): (f32, f32)| {
+                            let len = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt();
+                            if len <= 0.0 {
+                                return;
+                            }
+                            let (fraction, mut period) = (0.3f32, 1.0f32);
+                            let n = ((len - period * fraction) / period).round_ties_even().max(0.0);
+                            if n > 0.0 {
+                                period = len / (fraction + n);
+                            }
+                            let on = fraction * period;
+                            let mut d = 0.0;
+                            while d < len - 1e-4 {
+                                let e = (d + on).min(len);
+                                let (u, v) = (d / len, e / len);
+                                items.push(Item::line(ax + (bx - ax) * u, ay + (by - ay) * u, ax + (bx - ax) * v, ay + (by - ay) * v, t, id));
+                                d += period;
+                            }
+                        };
+                        let bl = left + text;
+                        if right > bl + 0.001 {
+                            dashed(&mut items, (bl, ly), (right, ly));
+                            if ends {
+                                let hook = if above { 0.8 } else { -0.8 };
+                                dashed(&mut items, (right, ly), (right, ly + hook));
+                            }
                         }
                         let mut o = Outside::new(pi, priority::OTTAVA, above, 0.0);
                         o.items = self.side(pi, above, 2.0, items);
@@ -425,12 +453,30 @@ impl<'a> Engraver<'a> {
         let d = self.font.defaults;
         // Endings.
         let (r0, r1) = self.range;
-        for e in self.score.endings.clone() {
+        let mut spanner: Option<(_, Vec<Item>)> = None;
+        let mut endings = self.score.endings.clone();
+        endings.sort_by_key(|e| e.from);
+        for e in endings {
             if e.to <= r0 || e.from >= r1 {
                 continue;
             }
             let starts_here = e.from >= r0;
-            let (x0, x1) = (self.bar_x(e.from.max(r0)) + if starts_here { 0.3 } else { 0.0 }, self.bar_x(e.to.min(r1)) - 0.3);
+            // `ly:volta-bracket::calc-shorten-pair`: the bracket's outer
+            // edges flush with the barlines' facing edges (half its 1.6
+            // line-thickness in from them); after a line's prefatory matter
+            // its start as LilyPond's ad-hoc 1 further out; ends at the line's end
+            // as the bar's.
+            let half = d.repeat_ending_line_thickness / 2.0;
+            let bar_index = |t: Frac| self.ms.iter().position(|m| m.start == t).filter(|&i| i > 0);
+            let x0 = match bar_index(e.from).filter(|_| starts_here) {
+                Some(i) => self.bar_x(e.from) + self.bar_extent(i - 1).1 + half,
+                // At a line's start: from the end of the prefatory matter.
+                None => self.ms.first().map_or(self.left, |m| m.x0),
+            };
+            let x1 = match bar_index(e.to).filter(|_| e.to < r1) {
+                Some(i) => self.bar_x(e.to) - self.bar_extent(i - 1).0 + half,
+                None => self.bar_x(e.to.min(r1)) - half,
+            };
             if x1 <= x0 {
                 continue;
             }
@@ -453,10 +499,32 @@ impl<'a> Engraver<'a> {
                 items.push(Item::line(x1, y, x1, y + 2.0, w, 0));
             }
             if starts_here {
-                items.push(Item::Text { text: label, at: pt(x0 + 0.4, y + 1.6), size: lily_text_size(-2.0), italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
+                // `volta-number-offset` (1.0 . −0.5): the number's top half a
+                // space under the line, 1 in from the bracket's left edge.
+                let t = Item::Text { text: label, at: pt(x0 - half + 1.0, y), size: lily_text_size(-2.0), italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 };
+                let top = t.bounds(self.font)[1];
+                items.push(t.translated(0.0, y + 0.5 - top));
             }
+            // Consecutive brackets share one VoltaBracketSpanner
+            // (`volta-engraver.cc`), placed as a whole.
+            match spanner.as_mut() {
+                Some((end, its)) if *end == e.from => {
+                    its.extend(items);
+                    *end = e.to;
+                }
+                _ => {
+                    if let Some((_, its)) = spanner.take() {
+                        let mut o = Outside::new(0, priority::VOLTA, true, 0.0);
+                        o.items = self.side(0, true, 1.0, its);
+                        self.outside(o);
+                    }
+                    spanner = Some((e.to, items));
+                }
+            }
+        }
+        if let Some((_, its)) = spanner.take() {
             let mut o = Outside::new(0, priority::VOLTA, true, 0.0);
-            o.items = self.side(0, true, 1.0, items);
+            o.items = self.side(0, true, 1.0, its);
             self.outside(o);
         }
         // Rehearsal marks: boxed letters at their barline.
@@ -519,10 +587,12 @@ impl<'a> Engraver<'a> {
                 k => {
                     let text = k.text();
                     let w = text_width(text, TEXT_SIZE, false);
-                    // The sign after "To Coda" is the words' size.
-                    const SIGN: f32 = 0.7;
+                    // `\markup { "To Coda" \musicglyph "scripts.coda" }`:
+                    // the sign at the music font's size (TextMark font-size 0),
+                    // `word-space` 0.6 after the words, on their baseline.
+                    const SIGN: f32 = 1.0;
                     let coda = if k == Nav::ToCoda { self.font.bbox(Glyph::Coda) } else { Default::default() };
-                    let cw = if k == Nav::ToCoda { coda.width() * SIGN + 0.3 } else { 0.0 };
+                    let cw = if k == Nav::ToCoda { coda.width() * SIGN + 0.6 } else { 0.0 };
                     let x1 = x - 0.2;
                     let x0 = x1 - w - cw;
                     // JumpScript: padding 0.8, horizontal padding 0.2 (above,
@@ -530,8 +600,7 @@ impl<'a> Engraver<'a> {
                     let y = 0.0;
                     let mut items = vec![Item::Text { text: text.into(), at: pt(x0, y), size: TEXT_SIZE, italic: true, bold: false, anchor: 0, id: n.id, angle: 0.0 }];
                     if k == Nav::ToCoda {
-                        // Centred on the words' middle.
-                        let yg = y - 0.6 + (coda.ne.1 + coda.sw.1) / 2.0 * SIGN;
+                        let yg = y;
                         items.push(Item::glyph_scaled(Glyph::Coda, x1 - coda.width() * SIGN, yg, SIGN, n.id));
                     }
                     let mut o = Outside::new(0, priority::JUMP, true, 0.2);

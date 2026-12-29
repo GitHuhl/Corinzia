@@ -35,13 +35,17 @@ pub(super) fn decoration_width(score: &Score) -> f32 {
 }
 
 /// Barlines run on from staff `pi` to the next: a grand staff, or a family
-/// under one bracket, but not through the words under a staff with lyrics
-/// (as LilyPond's ChoirStaff has no span bars: the barlines would cut the
-/// syllables).
+/// under one bracket (LilyPond's StaffGroup span bars), through the words
+/// under a staff with lyrics too; the spacing keeps the words clear of them
+/// (`SpanBarStub`, see `Engraver::space`).
 pub(super) fn joined_to_next(score: &Score, pi: usize) -> bool {
     let (Some(a), Some(b)) = (score.parts.get(pi), score.parts.get(pi + 1)) else { return false };
-    let sung = a.voices.iter().any(|v| v.events.iter().any(|e| !e.lyrics.is_empty()));
-    a.brace || a.group != 0 && a.group == b.group && !sung
+    a.brace || a.group != 0 && a.group == b.group
+}
+
+/// Staff `pi` has words under it that a span bar runs through.
+pub(super) fn lyrics_crossed(score: &Score, pi: usize) -> bool {
+    joined_to_next(score, pi) && score.parts[pi].voices.iter().any(|v| v.events.iter().any(|e| !e.lyrics.is_empty()))
 }
 
 /// A brace from `top` to `bottom` whose right edge is at `right`: two

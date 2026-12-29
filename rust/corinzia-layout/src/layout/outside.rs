@@ -89,6 +89,7 @@ impl<'a> Engraver<'a> {
         let pairs: Vec<SkyPair> = all.iter().map(|o| SkyPair::merge_all(o.items.iter().map(|i| item_pair(i, font)).collect())).collect();
         let extent = |o: &Outside| o.items.iter().map(|i| i.bounds(font)).filter(|r| r.iter().all(|v| v.is_finite())).fold((f32::INFINITY, f32::NEG_INFINITY), |a, r| (a.0.min(r[0]), a.1.max(r[2])));
         let extents: Vec<(f32, f32)> = all.iter().map(extent).collect();
+        let boxes: Vec<[f32; 4]> = all.iter().map(|o| o.items.iter().map(|i| i.bounds(font)).filter(|r| r.iter().all(|v| v.is_finite())).fold([f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY], |a, r| [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])])).collect();
         let mut order: Vec<usize> = (0..all.len()).collect();
         order.sort_by(|&a, &b| (all[a].part, all[a].priority).partial_cmp(&(all[b].part, all[b].priority)).unwrap().then(extents[a].0.total_cmp(&extents[b].0)));
         let mut i = 0;
@@ -136,7 +137,8 @@ impl<'a> Engraver<'a> {
                         let mut padded: Vec<(f64, crate::contour::Contour, crate::contour::Contour)> = Vec::new();
                         let f: Vec<(f32, f32)> = placed[side]
                             .iter()
-                            .filter_map(|(other, op, oh)| {
+                            .enumerate()
+                            .filter_map(|(n, (other, op, oh))| {
                                 let (p, h) = (pad.max(*op), hp.max(*oh));
                                 let k = match padded.iter().position(|q| q.0 == h) {
                                     Some(k) => k,
@@ -145,9 +147,22 @@ impl<'a> Engraver<'a> {
                                         padded.len() - 1
                                     }
                                 };
+                                // Over a line of chord names the mark clears
+                                // that line as a whole: it is stacked as a box
+                                // above the line's skyline, not nested in it.
+                                if n == 0 && self.above_line {
+                                    let b = boxes[e];
+                                    let bx = SkyPair::from_box(b);
+                                    let up = bx.down.padded(h).distance(&other.up, 0.0) + p;
+                                    return up.is_finite().then_some((f32::NEG_INFINITY, up as f32));
+                                }
                                 let up = padded[k].1.distance(&other.up, 0.0) + p;
                                 let down = padded[k].2.distance(&other.down, 0.0) + p;
-                                (up.is_finite() && down.is_finite()).then_some((-down as f32, up as f32))
+                                // A Score mark on a line of its own above the staff's
+                                // (chord names): it sits wholly above what is there.
+                                let low = if n == 0 && self.above_line { if o.up { f32::NEG_INFINITY } else { -down as f32 } } else { -down as f32 };
+                                let high = if n == 0 && self.above_line && !o.up { f32::INFINITY } else { up as f32 };
+                                (up.is_finite() && down.is_finite()).then_some((low, high))
                             })
                             .collect();
                         let rise = nearest_free(f, o.up);

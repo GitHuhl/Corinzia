@@ -317,6 +317,8 @@ struct Engraver<'a> {
     first_system: bool,                      // full instrument names (else abbreviations)
     width: Option<f32>,                      // justify the system to this width
     range: (Frac, Frac),                     // written span of this system
+    ragged: bool,                            // the only system: not stretched
+    above_line: bool,                        // placing Score marks over a chord-names line
     tops: Vec<f32>,                          // y of each staff's top line
     beam_of: Vec<usize>,                     // per note: its beam group + 1 (0: none)
     /// The next system's first bar, when it changes the key or the time:
@@ -443,6 +445,8 @@ impl<'a> Engraver<'a> {
             first_system,
             width,
             range,
+            ragged: false,
+            above_line: false,
             tops: (0..score.parts.len()).map(|p| p as f32 * opt.staff_distance).collect(),
             beam_of: vec![],
             courtesy: None,
@@ -496,10 +500,28 @@ impl<'a> Engraver<'a> {
         self.draw_lines(true);
         self.draw_texts(false);
         self.draw_tempo_marks_endings();
-        self.place_outside();
         // Chord names and lyrics are contexts of their own in LilyPond,
-        // outside the staff's marks.
+        // outside the staff's marks. The Score's marks (tempo, rehearsal
+        // and segno marks, voltas, bar numbers) go on the topmost line,
+        // which is the chord names' when the top staff has them: there
+        // they stack over the chord names.
+        let top_chords = self.score.parts.first().is_some_and(|p| p.chords.iter().any(|c| c.at >= self.range.0 && c.at < self.range.1));
+        let score_level = |o: &outside::Outside| o.part == 0 && o.up && [outside::priority::VOLTA, outside::priority::METRONOME, outside::priority::REHEARSAL, outside::priority::SEGNO_CODA, outside::priority::JUMP].contains(&o.priority);
+        let later: Vec<outside::Outside> = if top_chords {
+            let (later, now): (Vec<_>, Vec<_>) = std::mem::take(&mut self.outside).into_iter().partition(|o| score_level(o));
+            self.outside = now;
+            later
+        } else {
+            Vec::new()
+        };
+        self.place_outside();
         self.draw_chord_symbols();
+        if !later.is_empty() {
+            self.outside = later;
+            self.above_line = true;
+            self.place_outside();
+            self.above_line = false;
+        }
         self.draw_lyrics();
         self.draw_symbols_below();
         let staves = self.score.parts.len().max(1);

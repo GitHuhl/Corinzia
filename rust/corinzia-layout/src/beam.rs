@@ -135,9 +135,30 @@ impl Problem {
             ideal = ideal.max(0.0);
             ideal = ideal.max(-1.0 - bt + height_of_beams);
         }
+        // `Beam::calc_stem_shorten`: forced stems shorten the beam.
+        ideal -= self.stem_shorten();
         let minimum_length = BEAMED_EXTREME_MINIMUM_FREE_LENGTHS[bc.min(2) - 1] + height_of_beams - 0.5 * bt;
         let at = s.middle - self.base_length(s);
         StemInfo { ideal: ideal * dir + at, shortest: (note_start + minimum_length) * dir + at }
+    }
+
+    /// `Beam::calc_stem_shorten`: `beamed-stem-shorten` (1.0 0.5 0.25) by
+    /// beam count, times the share of stems against their default direction
+    /// (`forced_stem_count`, by `Stem::calc_default_direction`); none in a knee.
+    fn stem_shorten(&self) -> f32 {
+        if self.knee || self.stems.is_empty() {
+            return 0.0;
+        }
+        let forced = self
+            .stems
+            .iter()
+            .filter(|s| {
+                let default = -((s.low + s.high).signum()) as f32;
+                self.close_far(s).0 != 0 && default != 0.0 && self.dir_of(s) != default
+            })
+            .count();
+        let bc = self.beam_count.max(1) as usize;
+        [1.0f32, 0.5, 0.25][bc.min(3) - 1] * forced as f32 / self.stems.len() as f32
     }
 
     /// `calc_concaveness`.
