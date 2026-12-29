@@ -426,6 +426,14 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
                 // (and ties: a note held over several bars draws each tie
                 // under its head's id).
                 let single = matches!(class, "Tie" | "NoteHead" | "Rest" | "Stem" | "Slur" | "LyricText" | "LyricHyphen" | "Accidental" | "Flag" | "Script" | "Fingering" | "Dots" | "SustainPedal");
+                // A pedal sign's glyphs, set edge to edge, are one
+                // SustainPedal ("*Ped.").
+                if class == "SustainPedal" {
+                    if let Some(o) = groups.iter_mut().rev().take(8).find(|o| o.class == "SustainPedal" && o.id == id && o.system == sys && (o.bx[2] - bx[0]).abs() < 0.02) {
+                        o.bx = union(o.bx, bx);
+                        continue;
+                    }
+                }
                 // A head's dots are one object (LilyPond's Dots).
                 if class == "Dots" {
                     if let Some(o) = groups.iter_mut().rev().take(8).find(|o| o.class == "Dots" && o.id == id && o.system == sys && (o.bx[1] - bx[1]).abs() < 0.1 && touches(o.bx, bx, 0.5)) {
