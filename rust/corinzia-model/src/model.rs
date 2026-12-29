@@ -279,7 +279,7 @@ pub struct Lane {
     pub division: u8,
 }
 
-/// A section divided over `[from, to)` (from and to at bar starts): into
+/// A section divided over `[from, to)` (at any beat): into
 /// `parts` divisions, the first on the main staff, each other on its
 /// division staff, or all on the main staff as voices (`one_staff`, the
 /// divisions' music written up and down). "div." where it starts, "unis."

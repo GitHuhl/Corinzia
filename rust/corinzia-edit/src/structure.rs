@@ -1115,6 +1115,15 @@ pub fn insert_span(m: &mut Movement, at: Frac, length: Frac) {
                 x.to = x.to + length;
             }
         }
+        // A divisi moves with its music; bars inserted inside it widen it.
+        for d in l.divisi.iter_mut() {
+            if d.from >= at {
+                d.from = d.from + length;
+            }
+            if d.to > at {
+                d.to = d.to + length;
+            }
+        }
     }
     m.length = m.length + length;
 }
@@ -1168,6 +1177,13 @@ pub fn delete_span(m: &mut Movement, from: Frac, to: Frac) {
             x.to = cut(x.to);
         }
         l.lines.retain(|x| x.from < x.to);
+        // A divisi loses the deleted bars; one wholly inside them goes.
+        for d in l.divisi.iter_mut() {
+            d.from = cut(d.from);
+            d.to = cut(d.to);
+        }
+        l.divisi.retain(|d| d.from < d.to);
+        // (Two that now meet stay two: "unis." and "div." at one place.)
     }
     m.length = m.length - gap;
 }

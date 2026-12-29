@@ -267,3 +267,99 @@ fn divisi_comes_back() {
     assert_eq!(lanes[1].division, 2);
     assert_eq!(lanes[0].divisi.iter().map(|d| (d.from, d.to, d.parts, d.one_staff)).collect::<Vec<_>>(), vec![(bar(1), bar(3), 2, false), (bar(4), bar(5), 2, true)]);
 }
+
+/// Violins and violas; the violins divided (a division staff under them)
+/// over `staves`, and on one staff as voices over `one`.
+fn divided(staves: (Frac, Frac), one: (Frac, Frac)) -> corinzia_model::Project {
+    use corinzia_model::DivisiSpan;
+    let ly_in = r#"\score { <<
+        \new Staff \with { instrumentName = "Violins" } { c''4 d'' e'' f'' | g''4 a'' b'' a'' | a''4 g'' f'' e'' | g''2 e''2 | c''4 d'' e'' f'' | c''1 }
+        \new Staff \with { instrumentName = "Violas" } { c'1 | d'1 | e'1 | f'1 | e'1 | c'1 }
+    >> }"#;
+    let mut p = lilypond_str(ly_in).expect("imports");
+    let m = &mut p.movements[0];
+    let mut div = m.lanes[0].clone();
+    div.division = 2;
+    let mut events: Vec<_> = (*m.lanes[0].voices[0].events).clone();
+    for (i, e) in events.iter_mut().enumerate() {
+        e.id = 9000 + i as u64;
+        for (k, h) in e.heads.iter_mut().enumerate() {
+            h.id = 9500 + 10 * i as u64 + k as u64;
+            h.pitch.octave -= 1;
+        }
+        let inside = |(a, b): (Frac, Frac)| e.start >= a && e.start < b;
+        if !(inside(staves) || inside(one)) {
+            e.heads.clear();
+        }
+    }
+    div.voices = vec![corinzia_model::Voice { id: 8999, index: 1, events: std::sync::Arc::new(events), tuplets: vec![] }];
+    div.texts.clear();
+    m.lanes[0].divisi = vec![
+        DivisiSpan { id: 8001, from: staves.0, to: staves.1, parts: 2, one_staff: false },
+        DivisiSpan { id: 8002, from: one.0, to: one.1, parts: 2, one_staff: true },
+    ];
+    m.lanes.insert(1, div);
+    p
+}
+
+fn spans(p: &corinzia_model::Project) -> Vec<(Frac, Frac, u8, bool)> {
+    p.movements[0].lanes[0].divisi.iter().map(|d| (d.from, d.to, d.parts, d.one_staff)).collect()
+}
+
+/// A divisi starting and ending inside bars (beat 3 of bar 1 to beat 2
+/// of bar 3; beat 2 to beat 4 of bar 5) comes back where it was.
+#[test]
+fn divisi_at_any_beat_comes_back() {
+    let q = |n: i64| Frac::new(n, 4);
+    let p = divided((q(2), q(9)), (q(17), q(19)));
+    let s = corinzia_model::notation::score(&p, &p.movements[0]);
+    let texts: Vec<_> = s.parts[0].texts.iter().map(|t| (t.at, t.text.clone())).collect();
+    assert!(texts.contains(&(q(2), "div.".into())) && texts.contains(&(q(9), "unis.".into())) && texts.contains(&(q(19), "unis.".into())), "{texts:?}");
+    round_trip("divisi-any-beat", &s);
+    let back = lilypond_str(&ly(&s, &Options::default())).unwrap();
+    assert_eq!(spans(&back), spans(&p));
+}
+
+/// Through MusicXML: the division staff (a part named "2.") comes back as
+/// the violins' division, not a player of its own, with both divisi; a
+/// part with "div." and "unis." words over two voices is divided on one
+/// staff.
+#[test]
+fn divisi_comes_back_through_musicxml() {
+    let p = divided((Frac::new(1, 1), Frac::new(3, 1)), (Frac::new(4, 1), Frac::new(5, 1)));
+    let xml = corinzia_perform::musicxml(&p, &p.movements[0]).unwrap();
+    let back = musicxml_str(&xml).unwrap();
+    let lanes = &back.movements[0].lanes;
+    assert_eq!(lanes.len(), 3);
+    assert_eq!((lanes[1].division, lanes[1].player == lanes[0].player), (2, true));
+    assert_eq!(back.players.len(), 2);
+    assert_eq!(spans(&back), spans(&p));
+    let words = r#"<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Violin I</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure>
+<measure number="2"><direction placement="above"><direction-type><words>div.</words></direction-type></direction>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note><backup><duration>4</duration></backup>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>2</voice><type>whole</type></note></measure>
+<measure number="3"><direction placement="above"><direction-type><words>unis.</words></direction-type></direction>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note></measure></part></score-partwise>"#;
+    let p = musicxml_str(words).unwrap();
+    assert_eq!(spans(&p), vec![(Frac::new(1, 1), Frac::new(2, 1), 2, true)]);
+    assert!(p.movements[0].lanes[0].texts.iter().all(|t| t.text != "div." && t.text != "unis."));
+}
+
+/// Bars inserted before a divisi move it; inside it, widen it; deleted
+/// inside it, narrow it; a divisi wholly deleted goes.
+#[test]
+fn divisi_follows_inserted_and_deleted_bars() {
+    let bar = |n: i64| Frac::new(n, 1);
+    let mut p = divided((bar(1), bar(3)), (bar(4), bar(5)));
+    let m = &mut p.movements[0];
+    corinzia_edit::insert_span(m, bar(0), bar(1));
+    assert_eq!(m.lanes[0].divisi.iter().map(|d| (d.from, d.to)).collect::<Vec<_>>(), vec![(bar(2), bar(4)), (bar(5), bar(6))]);
+    corinzia_edit::insert_span(m, bar(3), bar(2));
+    assert_eq!(m.lanes[0].divisi.iter().map(|d| (d.from, d.to)).collect::<Vec<_>>(), vec![(bar(2), bar(6)), (bar(7), bar(8))]);
+    corinzia_edit::delete_span(m, bar(3), bar(5));
+    assert_eq!(m.lanes[0].divisi.iter().map(|d| (d.from, d.to)).collect::<Vec<_>>(), vec![(bar(2), bar(4)), (bar(5), bar(6))]);
+    corinzia_edit::delete_span(m, bar(5), bar(6));
+    assert_eq!(m.lanes[0].divisi.iter().map(|d| (d.from, d.to)).collect::<Vec<_>>(), vec![(bar(2), bar(4))]);
+}
