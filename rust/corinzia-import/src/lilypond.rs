@@ -2366,6 +2366,20 @@ fn staff_music(st: &mut StaffRead, p: &mut Project) -> StaffMusic {
             m.lines.push(LineSpan { id: p.allocate_id(), from, to: length, kind });
         }
     }
+    // LilyPond's percussion clef has middle C on the middle line; we draw
+    // percussion staves as treble ones, so each note moves six steps up to
+    // keep its line (the export's inverse).
+    if m.clef.as_deref() == Some("percussion") {
+        for v in &mut st.voices {
+            for e in &mut v.events {
+                for h in &mut e.heads {
+                    let n = h.pitch.step as i32 + 7 * h.pitch.octave as i32 + 6;
+                    h.pitch.step = n.rem_euclid(7) as i8;
+                    h.pitch.octave = n.div_euclid(7) as i8;
+                }
+            }
+        }
+    }
     let mut k = 0;
     for v in std::mem::take(&mut st.voices) {
         // Voices with no notes or rests (spacers and commands) are not voices.
