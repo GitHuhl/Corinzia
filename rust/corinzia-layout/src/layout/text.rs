@@ -91,7 +91,8 @@ impl<'a> Engraver<'a> {
     pub(super) fn draw_lines(&mut self, pedal: bool) {
         let (r0, r1) = self.range;
         for (pi, part) in self.score.parts.iter().enumerate() {
-            for l in part.lines.iter().filter(|l| (l.kind == LineKind::Pedal) == pedal && l.from < r1 && l.to > r0) {
+            // (A pedal released at the system's first moment draws its "*" there.)
+            for l in part.lines.iter().filter(|l| (l.kind == LineKind::Pedal) == pedal && l.from < r1 && (l.to > r0 || (l.kind == LineKind::Pedal && l.to == r0 && r0 > Frac::ZERO))) {
                 let notes: Vec<&Note> = self.notes.iter().filter(|n| n.part == pi && n.start >= l.from && n.start < l.to && !n.whole_bar).collect();
                 let starts = l.from >= r0;
                 let ends = l.to <= r1;
@@ -103,21 +104,39 @@ impl<'a> Engraver<'a> {
                     // Drawn in place of the bars' rests (see `draw_notes`).
                     LineKind::BarRepeat(_) | LineKind::Slash => {}
                     LineKind::Pedal => {
-                        let (ped, up) = (self.font.bbox(Glyph::PedalPed), self.font.bbox(Glyph::PedalUp));
-                        // Released at its end: before the barline when it ends a bar.
-                        let on_bar = self.ms.iter().any(|m| m.start + m.len == l.to);
-                        let at_end = if on_bar { self.bar_x(l.to) - up.width() - 0.4 } else { self.col_x(l.to) - up.width() / 2.0 };
-                        let after_sign = if starts { x0 - 0.2 + ped.width() + 0.6 } else { x0 };
-                        let release = if ends { at_end.max(last_note - 0.2).max(after_sign) } else { x1 };
-                        // SustainPedalLineSpanner: staff-padding 1.2 below the staff.
-                        let y = ped.ne.1;
+                        // LilyPond's SustainPedal: each event's sign ("Ped."
+                        // as `pedal.Ped` and `pedal..`, "*", or "*Ped." where
+                        // one pedal ends as the next starts), its glyphs
+                        // joined edge to edge (`Sustain_pedal::print`) and
+                        // centred on its moment's column (`self-alignment-X`
+                        // CENTER, `aligned-on-x-parent`). Each pedal's signs
+                        // are a SustainPedalLineSpanner of their own: one
+                        // height for its "Ped." (or "*Ped.") and its "*".
+                        let pedals = || part.lines.iter().filter(|o| o.kind == LineKind::Pedal);
+                        let last_system = self.ms.last().is_some_and(|m| m.last);
+                        let base = self.font.bbox(Glyph::PedalPed).ne.1;
                         let mut items = Vec::new();
+                        let mut sign = |glyphs: &[Glyph], at: f32| {
+                            let w: f32 = glyphs.iter().map(|&g| self.font.bbox(g).ne.0).sum();
+                            let mut x = at - w / 2.0;
+                            for &g in glyphs {
+                                items.push(Item::glyph(g, x, base, id));
+                                x += self.font.bbox(g).ne.0;
+                            }
+                        };
                         if starts {
-                            items.push(Item::glyph(Glyph::PedalPed, x0 - 0.2, y, id));
+                            let glyphs: &[Glyph] = if pedals().any(|o| o.to == l.from) { &[Glyph::PedalUp, Glyph::PedalPed, Glyph::PedalDot] } else { &[Glyph::PedalPed, Glyph::PedalDot] };
+                            sign(glyphs, self.col_x(l.from));
                         }
-                        if ends {
-                            items.push(Item::glyph(Glyph::PedalUp, release, y, id));
+                        // Released here, by a "*" of its own unless the next
+                        // pedal's "*Ped." takes its place.
+                        let here = l.to < r1 || (l.to == r1 && last_system);
+                        if here && !(l.to < r1 && pedals().any(|o| o.from == l.to)) {
+                            let at = if l.to >= r1 { self.bar_x(l.to) } else { self.col_x(l.to) };
+                            sign(&[Glyph::PedalUp], at);
                         }
+                        let _ = (x1, last_note);
+                        // SustainPedalLineSpanner: staff-padding 1.2 below the staff.
                         let mut o = Outside::new(pi, priority::PEDAL, false, 0.0);
                         o.items = self.side(pi, false, 1.2, items);
                         self.outside(o);
