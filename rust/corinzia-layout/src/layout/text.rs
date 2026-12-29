@@ -461,7 +461,22 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let starts_here = e.from >= r0;
-            let (x0, x1) = (self.bar_x(e.from.max(r0)) + if starts_here { 0.3 } else { 0.0 }, self.bar_x(e.to.min(r1)) - 0.3);
+            // `ly:volta-bracket::calc-shorten-pair`: the bracket's outer
+            // edges flush with the barlines' facing edges (half its 1.6
+            // line-thickness in from them); after a line's prefatory matter
+            // its start as LilyPond's ad-hoc 1 further out; ends at the line's end
+            // as the bar's.
+            let half = d.repeat_ending_line_thickness / 2.0;
+            let bar_index = |t: Frac| self.ms.iter().position(|m| m.start == t).filter(|&i| i > 0);
+            let x0 = match bar_index(e.from).filter(|_| starts_here) {
+                Some(i) => self.bar_x(e.from) + self.bar_extent(i - 1).1 + half,
+                // At a line's start: from the end of the prefatory matter.
+                None => self.ms.first().map_or(self.left, |m| m.x0),
+            };
+            let x1 = match bar_index(e.to).filter(|_| e.to < r1) {
+                Some(i) => self.bar_x(e.to) - self.bar_extent(i - 1).0 + half,
+                None => self.bar_x(e.to.min(r1)) - half,
+            };
             if x1 <= x0 {
                 continue;
             }
@@ -484,7 +499,11 @@ impl<'a> Engraver<'a> {
                 items.push(Item::line(x1, y, x1, y + 2.0, w, 0));
             }
             if starts_here {
-                items.push(Item::Text { text: label, at: pt(x0 + 0.4, y + 1.6), size: lily_text_size(-2.0), italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
+                // `volta-number-offset` (1.0 . −0.5): the number's top half a
+                // space under the line, 1 in from the bracket's left edge.
+                let t = Item::Text { text: label, at: pt(x0 - half + 1.0, y), size: lily_text_size(-2.0), italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 };
+                let top = t.bounds(self.font)[1];
+                items.push(t.translated(0.0, y + 0.5 - top));
             }
             // Consecutive brackets share one VoltaBracketSpanner
             // (`volta-engraver.cc`), placed as a whole.
