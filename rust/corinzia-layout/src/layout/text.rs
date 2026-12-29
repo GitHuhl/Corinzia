@@ -425,7 +425,10 @@ impl<'a> Engraver<'a> {
         let d = self.font.defaults;
         // Endings.
         let (r0, r1) = self.range;
-        for e in self.score.endings.clone() {
+        let mut spanner: Option<(_, Vec<Item>)> = None;
+        let mut endings = self.score.endings.clone();
+        endings.sort_by_key(|e| e.from);
+        for e in endings {
             if e.to <= r0 || e.from >= r1 {
                 continue;
             }
@@ -455,8 +458,26 @@ impl<'a> Engraver<'a> {
             if starts_here {
                 items.push(Item::Text { text: label, at: pt(x0 + 0.4, y + 1.6), size: lily_text_size(-2.0), italic: false, bold: false, anchor: 0, id: 0, angle: 0.0 });
             }
+            // Consecutive brackets share one VoltaBracketSpanner
+            // (`volta-engraver.cc`), placed as a whole.
+            match spanner.as_mut() {
+                Some((end, its)) if *end == e.from => {
+                    its.extend(items);
+                    *end = e.to;
+                }
+                _ => {
+                    if let Some((_, its)) = spanner.take() {
+                        let mut o = Outside::new(0, priority::VOLTA, true, 0.0);
+                        o.items = self.side(0, true, 1.0, its);
+                        self.outside(o);
+                    }
+                    spanner = Some((e.to, items));
+                }
+            }
+        }
+        if let Some((_, its)) = spanner.take() {
             let mut o = Outside::new(0, priority::VOLTA, true, 0.0);
-            o.items = self.side(0, true, 1.0, items);
+            o.items = self.side(0, true, 1.0, its);
             self.outside(o);
         }
         // Rehearsal marks: boxed letters at their barline.
