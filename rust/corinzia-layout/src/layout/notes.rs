@@ -439,13 +439,32 @@ impl<'a> Engraver<'a> {
                 let a = self.font.anchor(Glyph::NoteheadBlack, "stemDownNW").unwrap_or((0.0, -0.168));
                 (n.x + a.0 * s + st / 2.0, self.y(n.part, hi) - a.1 * s, self.y(n.part, lo) + 3.5 * s)
             };
-            // Stems of notes far outside the staff reach the middle line (not cues).
-            if s == 1.0 {
-                if n.stem_up { to = to.min(mid) } else { to = to.max(mid) }
+            // `Stem::internal_calc_stem_end_position` (in half spaces from
+            // the middle line): `details.lengths` by duration, shortened
+            // gradually for stems pointing out of the staff (`stem-shorten`),
+            // reaching the middle line at least.
+            if n.value.base != -1 && !n.beamed {
+                let durlog = (n.value.base.max(1) as f32).log2().round() as usize;
+                let lengths = [3.5f32, 3.5, 3.5, 4.25, 5.0, 6.0, 7.0, 8.0, 9.0];
+                let shortens = [1.0f32, 0.5, 0.25];
+                let dir = if n.stem_up { 1.0f32 } else { -1.0 };
+                let hp = if n.stem_up { hi as f32 } else { lo as f32 };
+                let mut length = 2.0 * lengths[durlog.saturating_sub(2).min(lengths.len() - 1)];
+                if dir * hp >= 0.0 {
+                    let shorten_property = 2.0 * shortens[durlog.saturating_sub(2).min(shortens.len() - 1)];
+                    let quarter = 2.0 * lengths[0];
+                    let staff_rad = 2.0; // (line-count − 1) / 2
+                    let step = (shorten_property / 6.0).clamp(0.25, 0.5);
+                    let which = (quarter - 2.0 * staff_rad - 2.0).min(1.0) + hp.abs();
+                    length -= (step * which).max(0.0).min(shorten_property);
+                }
+                length *= s; // length-fraction (cue and grace sizes)
+                let mut end = hp + dir * length;
+                if s == 1.0 && dir * end < 0.0 {
+                    end = 0.0; // no-stem-extend unset: to the middle line
+                }
+                to = self.y(n.part, 0) - end * 0.5;
             }
-            // Room for flags of short values.
-            let extra = n.beams().saturating_sub(2) as f32 * 0.75;
-            if n.stem_up { to -= extra } else { to += extra }
             self.notes[i].stem_x = stem_x;
             self.notes[i].stem_end = to;
             if n.beamed {

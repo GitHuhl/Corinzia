@@ -7,4 +7,4 @@ NoteHead 0.00 0.00 0 0
 Stem 0.00 0.01 0 2
 TimeSignature 0.01 0.00 0 0
 TupletBracket 0.00 0.00 1 0
-TupletNumber 0.08 0.16 0 0
+TupletNumber 0.08 0.08 0 0

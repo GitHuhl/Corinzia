@@ -6,5 +6,5 @@ Clef 0.39 0.03 0 0
 InstrumentName 0.39 0.09 0 0
 KeySignature 0.34 0.01 0 0
 NoteHead 0.00 0.00 0 0
-Stem 0.00 0.06 0 0
+Stem 0.00 0.02 0 0
 TimeSignature 0.01 0.00 0 0
