@@ -578,7 +578,16 @@ impl Style {
             .collect();
         let profiles = project.instruments.iter().map(|i| (i.id, articulation::Profile::for_instrument(i.kind))).collect();
         let strums = project.instruments.iter().filter_map(|i| Some((i.id, knowledge::entry(i.kind?.id)?.strum.as_ref()?))).collect();
-        let fretted = project.instruments.iter().filter(|i| !i.tuning.is_empty()).map(|i| (i.id, (i.tuning.clone(), i.capo))).collect();
+        // A fretted instrument without a tuning of its own (no tablature
+        // shown) still plays on its kind's standard strings.
+        let fretted = project
+            .instruments
+            .iter()
+            .filter_map(|i| {
+                let tuning = if i.tuning.is_empty() { i.kind?.default_tuning() } else { i.tuning.clone() };
+                (!tuning.is_empty()).then_some((i.id, (tuning, i.capo)))
+            })
+            .collect();
         Style { phrasing: project.phrasing, feels, profiles, strums, fretted }
     }
 

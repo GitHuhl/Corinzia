@@ -222,7 +222,7 @@ mod tests {
         assert_eq!(cafe.layout.music_font, "MuseJazz");
         assert_eq!(names(5), ["violin", "violin", "viola", "cello"]);
         assert!(super::demo(6).unwrap().1 && super::demo(8).is_none());
-        assert_eq!(names(7), ["bass-guitar", "drum-set"]);
+        assert_eq!(names(7), ["electric-guitar", "bass-guitar", "drum-set"]);
         // The hymn: two verses of lyrics, under a repeat; the song's poem.
         let hymn = super::demo(1).unwrap().0;
         let lyrics: Vec<&corinzia_model::Lyric> = hymn.movements[0].lanes[0].voices[0].events.iter().flat_map(|e| e.lyrics.iter()).collect();
@@ -265,8 +265,8 @@ mod tests {
     #[test]
     fn the_rock_demo_plays_the_whole_kit_and_chokes_its_cymbals() {
         let p = super::demo(7).unwrap().0;
-        let perf = corinzia_perform::perform(&p.movements[0]);
-        let kit = &p.instruments[1];
+        let perf = corinzia_perform::perform_with(&p.movements[0], corinzia_perform::Style::of(&p));
+        let kit = &p.instruments[2];
         // Kick, snare, floor, low and high toms, ride, hi-hat open and
         // closed, crash and china (General MIDI keys), each played (at its
         // staff position).
@@ -276,10 +276,16 @@ mod tests {
         for d in &kit.drums {
             assert!(perf.notes.iter().any(|n| n.instrument == kit.id && n.key == d.position.midi_key()), "{} played", d.name);
         }
-        let chokes = p.movements[0].lanes[1].voices.iter().flat_map(|v| v.events.iter()).filter(|e| e.articulations & corinzia_score::score::art::CHOKE != 0).count();
+        let chokes = p.movements[0].lanes[2].voices.iter().flat_map(|v| v.events.iter()).filter(|e| e.articulations & corinzia_score::score::art::CHOKE != 0).count();
         assert_eq!(chokes, 3, "the intro hit, the chorus stop and the last hit choked");
         // The bass sounds an octave below its written notes: its low E is E1.
-        let bass = p.instruments[0].id;
+        // The guitar strums: each chord's notes on their own strings, a
+        // little apart.
+        let gtr = p.instruments[0].id;
+        let chord: Vec<_> = perf.notes.iter().filter(|n| n.instrument == gtr && n.on_q == 8.0).collect();
+        assert_eq!(chord.len(), 6);
+        assert!(chord.iter().all(|n| n.string.is_some()) && chord.iter().any(|n| n.roll_sec != chord[0].roll_sec));
+        let bass = p.instruments[1].id;
         assert_eq!(perf.notes.iter().filter(|n| n.instrument == bass).map(|n| n.key).min(), Some(28));
         // Its kit opens in the drum room.
         let ed = corinzia_editor::Editor::new(p);

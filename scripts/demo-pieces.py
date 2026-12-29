@@ -14,8 +14,8 @@ built-in instruments and voices do.
 - scherzino.musicxml: "Scherzino" for string quartet, written for Corinzia.
 - cafe-at-dusk.musicxml: "Café at Dusk", a bossa nova for flute, piano,
   bass and drums, written for Corinzia.
-- night-drive.musicxml: "Night Drive", a hard rock piece for electric bass
-  and drum kit, written for Corinzia: the kit's toms, ride, crashes (some
+- night-drive.musicxml: "Night Drive", a hard rock piece for electric guitar,
+  electric bass and drum kit, written for Corinzia: the kit's toms, ride, crashes (some
   choked) and china.
 
 The music written for Corinzia is dedicated to the public domain (CC0).
@@ -478,12 +478,41 @@ def night_drive():
     up.append([("crash+china", 4, "choke", "fff", ">"), ("r", 12)])
     down.append([("kick", 4), ("r", 12)])
     bass.append([("E2", 4, ">", "."), ("r", 12)])
+    # The guitar: open chords strummed in the verse (down, down-up, a
+    # missed down, up, down-up: the hand keeps swinging in eighths) and
+    # straight eighths in the chorus; power chords for the walks, the
+    # half-time break and the hits. Written an octave above its sound.
+    def up8(p):
+        return p[:-1] + str(int(p[-1]) + 1)
+    def chord(*ps):
+        return "+".join(up8(p) for p in ps)
+    open_ = {"Em": chord("E2", "B2", "E3", "G3", "B3", "E4"), "C": chord("C3", "E3", "G3", "C4", "E4"), "D": chord("D3", "A3", "D4", "F#4"),
+             "G": chord("G2", "B2", "D3", "G3", "B3", "G4"), "B": chord("B2", "F#3", "B3", "D#4", "F#4")}
+    power = {r: chord(r, f"{n}{o}", r[:-1] + str(int(r[-1]) + 1)) for r, n, o in
+             (("E2", "B", 2), ("G2", "D", 3), ("A2", "E", 3), ("B2", "F#", 3), ("C3", "G", 3), ("A#2", "F", 3))}
+    gtr = []
+    gtr.append([(open_["Em"], 4, "f", "."), ("r", 8), (open_["Em"], 4, ">")])
+    gtr.append([(power[r], 4) for r in ("E2", "G2", "A2", "B2")])
+    for k, c in enumerate(verse):
+        x = open_[c]
+        gtr.append([(x, 4, *(("mf",) if k == 0 else ())), (x, 2), (x, 2), ("r", 2), (x, 2), (x, 2), (x, 2)])
+    for k, c in enumerate(chorus):
+        x = open_[c]
+        if k == 3:
+            gtr.append([(x, E)] * 6 + [(x, 4, ">", ".")])
+        else:
+            gtr.append([(x, E, *(("ff",) if k == 0 else ()))] + [(x, E)] * 7)
+    gtr.append([(power["E2"], 6, ">"), (power["E2"], 2), (power["G2"], 4), (power["A2"], 4)])
+    gtr.append([(power["C3"], 6, ">"), (power["C3"], 2), (power["B2"], 4), (power["A#2"], 4)])
+    gtr.append([(open_["B"], 4, "<"), (open_["B"], 4), (open_["B"], 4), (open_["B"], 4, "|")])
+    gtr.append([(open_["Em"], 4, "fff", ">", "."), ("r", 12)])
     parts = [
+        ("Electric guitar", "E. Gtr.", [("treble8", [gtr])], False),
         ("Electric bass", "E. Bass", [("bass", [bass])], False),
         ("Drum set", "Dr.", [("perc", [up, down])], True),
     ]
     piece("night-drive.musicxml", "Night Drive", "Corinzia", (4, 4), 1, {1: (138, "Hard rock")}, parts, rehearsal={3: "A", 9: "B", 13: "C"},
-          drum_set=ROCK_DRUMS, octave_down=("Electric bass",))
+          drum_set=ROCK_DRUMS, octave_down=("Electric guitar", "Electric bass"))
 
 
 old_hundredth()
