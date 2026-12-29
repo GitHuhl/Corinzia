@@ -23,9 +23,11 @@ pub(super) const BRACE_GAP: f32 = 0.3 + 0.16 / 2.0;
 /// the system's barline, and the room it takes with its serifs.
 pub(super) const BRACKET_THICK: f32 = 0.45;
 
-pub(super) const BRACKET_GAP: f32 = 0.35;
+/// SystemStartBracket `padding` 0.8 from the system's barline (its left edge, half
+/// its 0.16 left of the line's x).
+pub(super) const BRACKET_GAP: f32 = 0.8 + 0.16 / 2.0;
 
-pub(super) const BRACKET_ROOM: f32 = 1.5;
+pub(super) const BRACKET_ROOM: f32 = BRACKET_GAP + BRACKET_THICK;
 
 /// Room left of the system's barline for braces and brackets.
 pub(super) fn decoration_width(score: &Score) -> f32 {
@@ -103,7 +105,10 @@ impl<'a> Engraver<'a> {
             let name = self.part_name(pi);
             if self.opt.names && !name.is_empty() && !second && !self.score.parts[pi].ossia {
                 let y = if braced { (top + self.top(pi + 1) + 4.0) / 2.0 + 0.7 } else { top + 2.7 };
-                let x = self.left - decoration_width(self.score) - 1.0;
+                // `system-start-text::calc-x-offset`: `padding` 0.3 left of
+                // the leftmost delimiter (LilyPond's measured: a centred name
+                // sits indent/2 + 0.3 left of the delimiters).
+                let x = self.left - decoration_width(self.score) - 0.3;
                 let st = self.opt.text.names;
                 let size = NAME_SIZE * st.scale;
                 // In the first system's indent: centred in it where it fits

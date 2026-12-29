@@ -268,6 +268,7 @@ fn class_of(item: &Item, name: &str, by_id: &BTreeMap<u64, &'static str>) -> Opt
                 return None; // ledger lines, grace slashes
             }
         }
+        Item::Quad { .. } if by_id.get(&(id | 1 << 63)) == Some(&"StemTremolo") => "StemTremolo",
         Item::Quad { .. } => "Beam",
         Item::Crescent { .. } => {
             if id == 0 {
@@ -311,6 +312,10 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
             for e in &v.events {
                 for q in e.pitches.iter().chain(e.graces.iter().flat_map(|g| &g.pitches)) {
                     by_id.insert(q.id, "Tie");
+                }
+                // A stem tremolo's strokes carry the note's id.
+                if e.art & corinzia_score::score::art::TREMOLO != 0 {
+                    by_id.insert(e.id | 1 << 63, "StemTremolo"); // (not the stem's, which has the same id)
                 }
             }
         }
