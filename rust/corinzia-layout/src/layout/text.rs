@@ -587,10 +587,12 @@ impl<'a> Engraver<'a> {
                 k => {
                     let text = k.text();
                     let w = text_width(text, TEXT_SIZE, false);
-                    // The sign after "To Coda" is the words' size.
-                    const SIGN: f32 = 0.7;
+                    // `\markup { "To Coda" \musicglyph "scripts.coda" }`:
+                    // the sign at the music font's size (TextMark font-size 0),
+                    // `word-space` 0.6 after the words, on their baseline.
+                    const SIGN: f32 = 1.0;
                     let coda = if k == Nav::ToCoda { self.font.bbox(Glyph::Coda) } else { Default::default() };
-                    let cw = if k == Nav::ToCoda { coda.width() * SIGN + 0.3 } else { 0.0 };
+                    let cw = if k == Nav::ToCoda { coda.width() * SIGN + 0.6 } else { 0.0 };
                     let x1 = x - 0.2;
                     let x0 = x1 - w - cw;
                     // JumpScript: padding 0.8, horizontal padding 0.2 (above,
@@ -598,8 +600,7 @@ impl<'a> Engraver<'a> {
                     let y = 0.0;
                     let mut items = vec![Item::Text { text: text.into(), at: pt(x0, y), size: TEXT_SIZE, italic: true, bold: false, anchor: 0, id: n.id, angle: 0.0 }];
                     if k == Nav::ToCoda {
-                        // Centred on the words' middle.
-                        let yg = y - 0.6 + (coda.ne.1 + coda.sw.1) / 2.0 * SIGN;
+                        let yg = y;
                         items.push(Item::glyph_scaled(Glyph::Coda, x1 - coda.width() * SIGN, yg, SIGN, n.id));
                     }
                     let mut o = Outside::new(0, priority::JUMP, true, 0.2);

@@ -30,7 +30,7 @@ Stem 0.02 0.04 0 0
 SustainPedal 1.93 0.39 1 2
 SystemStartBar 0.33 0.71 0 0
 SystemStartBrace 0.28 0.00 0 0
-TextMark 1.30 2.40 0 0
+TextMark 0.82 0.98 0 0
 TextScript 0.00 0.05 0 0
 TimeSignature 0.02 0.00 0 0
 TrillSpanner 0.28 0.75 0 0
