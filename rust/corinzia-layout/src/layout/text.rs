@@ -135,10 +135,25 @@ impl<'a> Engraver<'a> {
                             let at = if l.to >= r1 { self.bar_x(l.to) } else { self.col_x(l.to) };
                             sign(&[Glyph::PedalUp], at);
                         }
-                        let _ = (x1, last_note);
-                        // SustainPedalLineSpanner: staff-padding 1.2 below the staff.
+                        let _ = last_note;
+                        // SustainPedalLineSpanner: `staff-padding` 1.2 below
+                        // the staff, `padding` 1.2 below its support (the
+                        // music under the whole spanner, here as far as
+                        // this system takes it).
+                        let span_end = if l.to < r1 { self.col_x(l.to) } else { x1 };
+                        let below = {
+                            let down = &self.sky[pi].pair().down;
+                            let mut lo = f32::NEG_INFINITY;
+                            let mut x = x0;
+                            while x <= span_end {
+                                lo = lo.max(down.height(x as f64) as f32);
+                                x += 0.25;
+                            }
+                            lo
+                        };
+                        let gap = 1.2 + (below - (self.top(pi) + 4.0)).max(0.0);
                         let mut o = Outside::new(pi, priority::PEDAL, false, 0.0);
-                        o.items = self.side(pi, false, 1.2, items);
+                        o.items = self.side(pi, false, gap, items);
                         self.outside(o);
                     }
                     LineKind::Cue if part.audio => {
