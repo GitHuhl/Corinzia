@@ -322,8 +322,15 @@ impl<'a> Engraver<'a> {
     /// LilyPond's optical stem correction between two neighbouring columns
     /// (the largest over the staves).
     pub(super) fn stem_correction(&self, a: &[&Note], b: &[&Note]) -> f32 {
+        // One spacing wish per staff with music in both columns, their
+        // springs averaged (`merge_springs`): staves with no correction
+        // count too.
         let sb = self.stems(b);
-        self.stems(a)
+        let mut staves: Vec<usize> = a.iter().filter(|n| b.iter().any(|m| m.part == n.part)).map(|n| n.part).collect();
+        staves.sort();
+        staves.dedup();
+        let sum: f32 = self
+            .stems(a)
             .into_iter()
             .filter_map(|x| {
                 let y = sb.iter().find(|s| s.part == x.part)?;
@@ -336,8 +343,8 @@ impl<'a> Engraver<'a> {
                     }
                 })
             })
-            .reduce(f32::max)
-            .unwrap_or(0.0)
+            .sum();
+        sum / staves.len().max(1) as f32
     }
 
     pub(super) fn space(&mut self) {
@@ -625,13 +632,15 @@ impl<'a> Engraver<'a> {
             // `space-to-barline`): the last column's spring, corrected for
             // the side its stems are on; the barline's x is past its width.
             let tlast = *cols.last().unwrap();
+            // (Each staff's spring, averaged by `merge_springs`.)
+            let bar_staves = prev_here.iter().map(|n| n.part).collect::<std::collections::BTreeSet<_>>().len().max(1);
             let bar_corr = self
                 .stems(&prev_here)
                 .iter()
                 .filter(|s| !s.flag)
                 .map(|s| STEM_BEFORE_BAR * s.in_staff() / STEM_LENGTH * if s.up { 1.0 } else { -1.0 })
-                .reduce(f32::max)
-                .unwrap_or(0.0);
+                .sum::<f32>()
+                / bar_staves as f32;
             let bar_left = self.bar_extent(mi).0;
             let (spring, k) = ideal(tlast, end - tlast, &prev_here).map(|(s, k)| (s + bar_corr + bar_left, k)).unwrap_or((0.0, 0.0));
             stretch += k;
