@@ -867,6 +867,13 @@ fn build_with(project: &Project, sample_rate: f64, generation: u64, movements: &
                 let on = at(on_sec);
                 let chord = (n.on_q - last_on).abs() < 1e-9;
                 last_on = n.on_q;
+                // The string it is played on (the tablature's), for an
+                // instrument that places notes on strings itself: its key,
+                // then its string, before the note.
+                if let Some(string) = n.string {
+                    cc(&mut notes, on - 6, corinzia_ensemble::STRING_KEY_CC, n.key.clamp(0, 127) as f32 / 127.0);
+                    cc(&mut notes, on - 6, corinzia_ensemble::STRING_CC, string.min(127) as f32 / 127.0);
+                }
                 // The dynamic is what the note settles to; an accent or an
                 // sfz is in the velocity, the attack.
                 let (d0, d1) = (n.sustain, last.end_velocity);
