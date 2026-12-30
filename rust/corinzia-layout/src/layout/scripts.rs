@@ -377,9 +377,21 @@ impl<'a> Engraver<'a> {
     pub(super) fn draw_ornaments(&mut self) {
         for i in 0..self.notes.len() {
             let n = self.notes[i].clone();
-            if !n.first || n.rest {
+            // A rest takes its scripts too (LilyPond's Script_engraver
+            // reads articulations on any rhythmic event): only the
+            // fermata is written on rests, centred over the rest drawn.
+            if !n.first || (n.rest && n.art & art::FERMATA == 0) {
                 continue;
             }
+            let rest_mid = if n.rest {
+                let drawn = self.out.items.iter().filter(|it| it.id() == n.id).map(|it| it.bounds(self.font)).find(|b| b[0] <= n.x + 0.5 && b[2] >= n.x - 0.5);
+                match drawn {
+                    Some(b) => Some((b[0] + b[2]) / 2.0),
+                    None => continue,
+                }
+            } else {
+                None
+            };
             // LilyPond's script-priority order outwards (turn and mordent
             // 0, trill 150, fermata 175, bowings 180), each `padding` above
             // what is there (0.4 for the fermata, 0.2 for the rest) and
@@ -401,7 +413,7 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let b = self.font.bbox(g);
-                let x = self.head_mid(&n) - (b.sw.0 + b.ne.0) / 2.0;
+                let x = rest_mid.unwrap_or_else(|| self.head_mid(&n)) - (b.sw.0 + b.ne.0) / 2.0;
                 // Side position (`side-position-interface.cc`
                 // `aligned_side`): `staff-padding` above the staff, then
                 // `padding` clear of the support's skylines (everything
