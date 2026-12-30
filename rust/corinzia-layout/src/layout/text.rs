@@ -428,7 +428,12 @@ impl<'a> Engraver<'a> {
                     let right = left + w;
                     let item = Item::Text { text: l.text.clone(), at: pt(left + w / 2.0, y), size: LYRIC_SIZE * st.scale, italic: st.italic, bold: st.bold, anchor: 1, id: ids::lyric(n.id, l.verse), angle: 0.0 };
                     boxes.push(item.bounds(self.font));
-                    self.sky[pi].add_pair(crate::shape::item_pair(&item, self.font));
+                    let pair = crate::shape::item_pair(&item, self.font);
+                    match &mut self.sky[pi].lyrics {
+                        Some(l) => l.merge(&pair),
+                        None => self.sky[pi].lyrics = Some(pair.clone()),
+                    }
+                    self.sky[pi].add_pair(pair);
                     self.out.items.push(item);
                     let next = syl.get(k + 1).filter(|(j, _)| self.notes[*j].voice == n.voice);
                     let next_left = next.map(|(j, nl)| self.lyric_left(&self.notes[*j], nl, text_width(&nl.text, LYRIC_SIZE * self.opt.text.lyrics.scale, self.opt.text.lyrics.bold)));

@@ -15,11 +15,14 @@ pub struct Skyline {
     /// merged when first asked for.
     pending: std::cell::RefCell<Vec<crate::shape::SkyPair>>,
     merged: std::cell::RefCell<Option<std::rc::Rc<crate::shape::SkyPair>>>,
+    /// The lyrics' skylines alone (also in `pair`): the staff below keeps
+    /// its `nonstaff-unrelatedstaff-spacing` from them.
+    pub lyrics: Option<crate::shape::SkyPair>,
 }
 
 impl Skyline {
     pub fn new(staff_top: f32) -> Self {
-        Skyline { staff_top, boxes: Vec::new(), staves: Vec::new(), pending: Default::default(), merged: Default::default() }
+        Skyline { staff_top, boxes: Vec::new(), staves: Vec::new(), pending: Default::default(), merged: Default::default(), lyrics: None }
     }
     /// Records the staff itself (its lines' extent).
     pub fn add_staff(&mut self, r: Rect) {
