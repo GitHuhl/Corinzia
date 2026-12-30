@@ -442,7 +442,11 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
                 // belongs to the staff below it (other scripts drawn as
                 // `…Above` can sit under a staff, over a low note).
                 let above = above || (class == "Script" && name.starts_with("fermata") && name.ends_with("Above"));
-                let sys = base + if above && first_of_system { below.unwrap().system as usize } else { system_at(y) };
+                // Lyrics hang below their staff (alignBelowContext), however
+                // near the next system stands.
+                let lyric = class.starts_with("Lyric");
+                let over = staves.iter().filter(|st| st.top < y).max_by(|a, b| a.top.total_cmp(&b.top));
+                let sys = base + if above && first_of_system { below.unwrap().system as usize } else if lyric && over.is_some() { over.unwrap().system as usize } else { system_at(y) };
                 let staff = side.staff_of(sys, (bx[1] + bx[3]) / 2.0);
                 // One object per item: noteheads, stems, beams and the like
                 // (and ties: a note held over several bars draws each tie
