@@ -10,7 +10,7 @@ Hairpin 0.01 0.06 0 0
 InstrumentName 0.06 0.09 0 0
 MetronomeMark 0.05 0.04 0 0
 NoteHead 0.00 0.00 1 1
-RehearsalMark 0.27 4.47 0 0
+RehearsalMark 0.24 0.06 0 0
 Rest 0.00 0.01 0 0
 Script 0.01 0.03 2 2
 Slur 0.04 0.03 0 0

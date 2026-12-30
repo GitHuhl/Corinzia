@@ -1034,7 +1034,7 @@ impl Writer<'_> {
             k = group_end;
         }
         // Notes across a barline are split there and tied, as ours are.
-        ly.push_str("  >>\n  \\layout { \\context { \\Voice \\remove Note_heads_engraver \\consists Completion_heads_engraver \\remove Rest_engraver \\consists Completion_rest_engraver } }\n}\n");
+        ly.push_str("  >>\n  \\layout { \\context { \\Score rehearsalMarkFormatter = #format-mark-box-letters } \\context { \\Voice \\remove Note_heads_engraver \\consists Completion_heads_engraver \\remove Rest_engraver \\consists Completion_rest_engraver } }\n}\n");
         ly
     }
 }
