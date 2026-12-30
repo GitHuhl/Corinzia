@@ -1,15 +1,15 @@
-# beethoven-op18-1 against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.
-Accidental 0.03 0.02 25 26
+# beethoven-op18-1 against LilyPond, per class: mean |dx| |dy| (staff spaces, placement free of glyph sizes), LilyPond's we lack, ours it lacks.
+Accidental 0.03 0.04 25 26
 BarLine 0.06 0.01 0 0
 BarNumber 0.15 0.05 1 19
 Beam 0.18 0.07 2 51
-Clef 0.12 0.08 4 4
+Clef 0.05 0.04 4 4
 Dots 0.27 0.00 1 1
 DynamicText 0.22 0.27 1 11
-Flag 0.06 0.06 12 23
+Flag 0.05 0.04 12 23
 Hairpin 0.07 0.15 0 4
 InstrumentName 0.11 0.09 4 4
-KeySignature 0.10 0.04 4 4
+KeySignature 0.02 0.05 4 4
 MetronomeMark 0.02 0.02 0 0
 NoteHead 0.00 0.00 0 0
 Rest 0.02 0.01 4 4

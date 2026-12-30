@@ -9,6 +9,28 @@ much is not yet.
 The glyphs are always the chosen music font's own, unscaled (Bravura by
 default): only the rules are LilyPond's, never its font's shapes or sizes.
 
+## How the comparison judges placement
+
+The tests compare each LilyPond object with ours (reports in
+`rust/target/tmp/engraving/*-vs-lilypond.txt`, records in
+`tests/data/lilypond/`). So that the font does not count as an engraving
+error, placement (`dx`, `dy`, which the records hold) is measured free of
+the glyphs' sizes:
+
+- A glyph or word is compared at LilyPond's reference point (the grob's
+  origin, as the same fraction of each box), not at its box's edges, so a
+  narrower or taller glyph does not shift it.
+- A prefatory item (clef, key and time signatures, barlines) is measured
+  from the edge of the one before it, or the staff's start, as
+  break-alignment sets it, so a glyph's width is not counted again in the
+  items after it. Other objects are measured from their own column.
+- Glyph size differences (`dw`, `dh`) are reported apart and are not
+  counted; so are the boxes' raw edges (raw `dx`, `dy`).
+
+Different fonts can still need different engraving, since the rules
+measure the glyphs; the comparison only keeps a glyph's own size out of
+the score.
+
 ## Status
 
 - **Ported**: LilyPond's algorithm and its default values, from the source
@@ -96,6 +118,7 @@ by their own code (scripts against LilyPond's skylines by `aligned_side`; finger
 | Stacking outside the staff: side position from the staff (`staff-padding`, `padding`), then by `outside-staff-priority` and from the left, moved the least way out to be `outside-staff-padding` (0.46) clear of the staff's contents (the staff lines with their thickness) and the marks before, widened by `outside-staff-horizontal-padding`; `left-to-right-polite` | Partly ported | `axis-group-interface.cc` `skyline_spacing`, `add_grobs_of_one_priority`, `avoid_outside_staff_collisions`; `side-position-interface.cc`; priorities and paddings in `define-grobs.scm` | Used by fermatas (75), dynamics with their hairpins (DynamicLineSpanner 250), text, tempo (and rit.), rehearsal, segno, coda, jumps, bar numbers above, voltas, ottavas, trills, pedals, cue lines. Not yet: other scripts; side position is from the staff only (LilyPond's note support is covered by the stacking's 0.46); skylines as LilyPond's (see Skylines below) |
 | Skylines: each object's skylines built from its stencil's outline. Glyph and text outlines are cut into straight segments: a cubic curve into chord/0.2 pieces (at least 2), a quadratic one replaced by its chord. Sloped lines are widened by their thickness, beams use their polygon's edges, and slurs and ties use their curves cut by control-polygon length / 0.2 (`QUANTIZATION_UNIT`). Each side is the envelope of those segments, and distances use horizontal padding (`Skyline::padded`). These drive outside-staff stacking, lyric lines and staff-to-staff spacing | Ported | `stencil-integral.cc` (`add_draw_bezier_segments`, `add_glyph_string_segments`, `add_named_glyph_segments`), `freetype.cc` (`ly_FT_add_outline_to_skyline`), `lazy-skyline-pair.hh`, `skyline.cc` (`src/contour.rs`, `src/shape.rs`) | Glyph and character skylines are cached and moved into place, and a staff's are merged once, when asked. Straight lines (stems, barlines, staff and ledger lines) are boxes, as LilyPond's are. Slur thickness is not added. Fingering, chord names and dynamics' own clearance still measure boxes, and so do system-to-system distances on pages |
 | Breath marks and caesuras | Partly ported | `breathing-sign.cc` (`offset_callback`: the glyph's origin on the top line), BreathingSign `space-alist` (before a barline, `minimum-space` 1.5 from its left edge to the barline's; else `first-note` `fixed-space` 1.0), `break-align-orders` | Stress breath dx 1.38 → 0.03, dy 1.01 → 0.51. The rest of dy is the glyph: our Emmentaler's comma (0.47 × 1.27, from its baseline) is not LilyPond's `scripts.rcomma` (0.52 × 1.01, centred lower). Not yet: the breath's own column reserving room in the spacing |
+| Fermatas over rests | Ported | `script-engraver.cc` (articulations on any rhythmic event), `script.scm` fermata | Centred over the rest drawn, stacked as over a note. Festival Prelude's 14 missing fermatas are drawn |
 | Rehearsal marks: the box | Ported | `format-mark-box-letters` (`translation-functions.scm`), `\box` and `box-stencil` (`define-markup-commands.scm`, `stencil.scm`) | `box-padding` 0.2 scaled by the font size, then a frame one line thickness wide outside it. Our LilyPond export now asks for boxed marks too, since LilyPond's default letters are unboxed. RehearsalMark dy: Scherzino 4.47 → 0.06, Festival Prelude 1.00 → 0.35, stress 1.04 → 0.59 |
 | Segno and coda at barlines | Partly ported | `scm/define-grobs.scm` SegnoMark, CodaMark | The font's own glyphs, centred on the barline |
 | Glissando ends (0.5 from the head or its dots, to the next head or its accidental) | Ported, checked | Glissando `bound-details` in `define-grobs.scm` | The "gliss." words are our own |
@@ -151,7 +174,7 @@ page, and its row moves to the tables above when it matches.
 | Parenthesized and cautionary accidentals | Not ported | `accidental.cc` (`print`, parentheses), `enclosing-bracket.cc` | Not drawn |
 | Tuplet numbers on kneed beams and without brackets | Partly ported | `tuplet-number.cc` | The number follows the bracket rule |
 | Barline drawing, clef changes, brackets, instrument names, breath marks, segno and coda, grace slurs, scripts, dynamics | Partly ported or measured | See the tables above | See the notes there |
-| Glyph widths at other staff sizes (LilyPond's Emmentaler comes in optical sizes: at 18 pt its key signature sharps are 0.11 wider than ours) | Not ported | `scm/font.scm` (`emmentaler-` design sizes 11–26) | We have one design; Festival Prelude's key signatures are 0.22 narrower, which moves later systems' first notes 0.1–0.5 |
+| Glyph widths at other staff sizes (LilyPond's Emmentaler comes in optical sizes: at 18 pt its key signature sharps are 0.11 wider than ours) | Not ported | `scm/font.scm` (`emmentaler-` design sizes 11–26) | We have one design; Festival Prelude's key signatures are 0.22 narrower, which moves later systems' first notes 0.1–0.5. The comparison no longer counts this (see above) |
 | Title block heights | Our own | `scm/titling-init.ly` `bookTitleMarkup`, `scm/define-markup-commands.scm` | Title, composer and the like are set by our own sizes |
 | Not supported in Corinzia at all: percent repeats, clusters, balloons, ambitus, grid lines, figured bass (as LilyPond draws it), ancient notation and ligatures, footnotes | Not ported | `percent-repeat-interface.cc`, `cluster.cc`, `balloon.cc`, `ambitus` engraver, `grid-line-interface.cc`, `figured-bass-continuation.cc`, `*-ligature.cc` | The notation itself is missing |
 

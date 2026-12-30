@@ -34,12 +34,17 @@ pub struct Obj {
     pub when: f64,
     pub grace: bool,
     pub col: f32,
+    /// LilyPond's: where its reference point (origin) stands in its box,
+    /// as fractions of the width and height from the left and bottom.
+    pub refpoint: Option<[f32; 2]>,
 }
 
 pub struct Side {
     pub objs: Vec<Obj>,
     /// Staff centres by system, top to bottom (y up).
     pub staves: Vec<Vec<f32>>,
+    /// Where each system's staves start (x).
+    pub starts: Vec<f32>,
     /// Musical columns: (system, whole notes, x).
     pub columns: Vec<(usize, f64, f32)>,
     /// Bar ends: (system, whole notes, x).
@@ -130,7 +135,7 @@ pub fn run(ly: &str, png: Option<&std::path::Path>) -> Option<(String, Vec<Strin
 
 /// LilyPond's side from its report.
 pub fn lilypond_side(text: &str) -> Side {
-    let mut side = Side { objs: vec![], staves: vec![], columns: vec![], bars: vec![] };
+    let mut side = Side { objs: vec![], staves: vec![], starts: vec![], columns: vec![], bars: vec![] };
     for l in text.lines() {
         let f: Vec<&str> = l.split(' ').collect();
         let num = |i: usize| f[i].parse::<f32>().unwrap_or(0.0);
@@ -148,7 +153,15 @@ pub fn lilypond_side(text: &str) -> Side {
                 let (pid, eid): (u64, u64) = (f[11].parse().unwrap_or(0), f[12].parse().unwrap_or(0));
                 let id = if matches!(class.as_str(), "NoteHead" | "Accidental" | "Tie") && pid != 0 { pid } else { eid };
                 let text = f[13..].join(" ").replace('_', " ");
-                side.objs.push(Obj { class, system: f[1].parse::<usize>().unwrap() - 1, bx: [num(7), num(9), num(8), num(10)], id, text, when, grace: f[5] == "1", col: num(6) });
+                side.objs.push(Obj { class, system: f[1].parse::<usize>().unwrap() - 1, bx: [num(7), num(9), num(8), num(10)], id, text, when, grace: f[5] == "1", col: num(6), refpoint: None });
+            }
+            // Only for glyphs and words, whose sizes are the font's: a
+            // line's or a curve's origin says nothing about its shape.
+            "REF" if f.len() >= 3 => {
+                if let Some(o) = side.objs.last_mut().filter(|o| GLYPHS.contains(&o.class.as_str())) {
+                    let frac = |v: f32, a: f32, b: f32| if b - a > 1e-3 { ((v - a) / (b - a)).clamp(0.0, 1.0) } else { 0.5 };
+                    o.refpoint = Some([frac(num(1), o.bx[0], o.bx[2]), frac(num(2), o.bx[1], o.bx[3])]);
+                }
             }
             _ => {}
         }
@@ -175,6 +188,12 @@ pub fn lilypond_side(text: &str) -> Side {
     // Not compared: the staves themselves, ledger lines (LilyPond draws a
     // staff's as one object), span bars (ours are the barlines'), and the
     // spacer voices' empty chords.
+    for o in side.objs.iter().filter(|o| o.class == "StaffSymbol") {
+        if side.starts.len() <= o.system {
+            side.starts.resize(o.system + 1, f32::MAX);
+        }
+        side.starts[o.system] = side.starts[o.system].min(o.bx[0]);
+    }
     side.objs.retain(|o| !matches!(o.class.as_str(), "StaffSymbol" | "LedgerLineSpanner" | "VerticalAxisGroup" | "SpanBar"));
     // A clef's 8 is part of ours.
     let (modifiers, mut objs): (Vec<Obj>, Vec<Obj>) = std::mem::take(&mut side.objs).into_iter().partition(|o| o.class == "ClefModifier");
@@ -336,15 +355,18 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
             },
         );
     }
-    let mut side = Side { objs: vec![], staves: vec![], columns: vec![], bars: vec![] };
+    let mut side = Side { objs: vec![], staves: vec![], starts: vec![], columns: vec![], bars: vec![] };
     let mut base = 0;
     for p in pages {
         let systems = p.staves.iter().map(|st| st.system as usize + 1).max().unwrap_or(0);
         side.staves.resize(base + systems, vec![]);
         let mut staves: Vec<_> = p.staves.iter().filter(|st| !st.single).collect();
         staves.sort_by(|a, b| a.top.total_cmp(&b.top));
+        side.starts.resize(base + systems, f32::MAX);
         for st in &staves {
             side.staves[base + st.system as usize].push(-(st.top + st.height() / 2.0));
+            let k = base + st.system as usize;
+            side.starts[k] = side.starts[k].min(st.left);
         }
         for c in &p.columns {
             side.columns.push((base + c.system as usize, c.quarter / 4.0, c.x));
@@ -457,7 +479,7 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
                         continue;
                     }
                 }
-                groups.push(Obj { class: class.into(), system: sys, bx, id, text: text.clone(), when: 0.0, grace: false, col: 0.0 });
+                groups.push(Obj { class: class.into(), system: sys, bx, id, text: text.clone(), when: 0.0, grace: false, col: 0.0, refpoint: None });
             }
         }
         // Loose lines: a mark's box or a volta's bracket.
@@ -495,7 +517,13 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
 pub struct Pair {
     pub class: String,
     pub what: String,
+    /// How far ours stands, measured free of the glyphs' sizes: at
+    /// LilyPond's reference point (the same fraction of each box), and a
+    /// prefatory item from the edge of the one before it.
     pub dx: f32,
+    /// The boxes' left edges, sizes and all.
+    pub raw_dx: f32,
+    pub raw_dy: f32,
     /// Top and bottom from the staff's centre (LilyPond's, ours).
     pub ly_y: [f32; 2],
     pub our_y: [f32; 2],
@@ -578,7 +606,7 @@ impl Comparison {
         let path = dir.join(format!("{name}.txt"));
         let now = self.standing();
         let write = |now: &BTreeMap<String, Standing>| {
-            let mut t = format!("# {name} against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.\n");
+            let mut t = format!("# {name} against LilyPond, per class: mean |dx| |dy| (staff spaces, placement free of glyph sizes), LilyPond's we lack, ours it lacks.\n");
             for (c, s) in now {
                 t += &format!("{c} {:.2} {:.2} {} {}\n", s.dx, s.dy, s.missing, s.extra);
             }
@@ -651,6 +679,30 @@ pub struct Standing {
     pub extra: usize,
 }
 
+/// Classes drawn as glyphs or words, measured at LilyPond's reference point.
+const GLYPHS: [&str; 23] = [
+    "Clef", "KeySignature", "KeyCancellation", "TimeSignature", "NoteHead", "Rest", "MultiMeasureRest", "Accidental", "Dots", "Flag", "Script", "DynamicText", "RehearsalMark", "TextScript", "BarNumber", "InstrumentName", "LyricText", "Fingering", "BreathingSign", "SustainPedal", "TextMark", "SegnoMark", "CodaMark",
+];
+
+/// Classes set by break-alignment, each from the edge of the one before.
+const PREFATORY: [&str; 5] = ["Clef", "KeySignature", "KeyCancellation", "TimeSignature", "BarLine"];
+
+/// A side's prefatory items: (system, staff, x0, x1).
+fn prefatory(side: &Side) -> Vec<(usize, usize, f32, f32)> {
+    side.objs.iter().filter(|o| PREFATORY.contains(&o.class.as_str())).map(|o| (o.system, side.staff_of(o.system, (o.bx[1] + o.bx[3]) / 2.0), o.bx[0], o.bx[2])).collect()
+}
+
+/// For a prefatory item, the right edge of the prefatory item just before
+/// it on its staff (within 4 spaces), or the staff's start.
+fn prefatory_before(side: &Side, pre: &[(usize, usize, f32, f32)], o: &Obj, staff: usize) -> Option<f32> {
+    if !PREFATORY.contains(&o.class.as_str()) {
+        return None;
+    }
+    let before = pre.iter().filter(|p| p.0 == o.system && p.1 == staff && p.3 <= o.bx[0] + 0.05 && p.3 > o.bx[0] - 4.0 && p.2 < o.bx[0] - 0.01).map(|p| p.3).max_by(f32::total_cmp);
+    // The first at a system's start: from where the staff starts.
+    before.or_else(|| side.starts.get(o.system).copied().filter(|&x| x < f32::MAX && o.bx[0] - x < 5.0 && o.bx[0] >= x - 0.5))
+}
+
 /// Pairs LilyPond's objects with ours.
 fn pair_up(ly: &Side, us: &Side) -> Comparison {
     let rel = |side: &Side, o: &Obj, staff: usize, col: f32| -> [f32; 4] {
@@ -682,6 +734,7 @@ fn pair_up(ly: &Side, us: &Side) -> Comparison {
         }
     }
     cands.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (ly_pre, us_pre) = (prefatory(ly), prefatory(us));
     let (mut lu, mut ou) = (vec![false; ly.objs.len()], vec![false; us.objs.len()]);
     let mut pairs = Vec::new();
     for (_, i, j) in cands {
@@ -697,8 +750,24 @@ fn pair_up(ly: &Side, us: &Side) -> Comparison {
         pairs.push(Pair {
             class: l.class.clone(),
             what: format!("system {} staff {} {}", l.system + 1, staff + 1, describe(l)),
-            dx: or[0] - lr[0],
-            dy: (or[1] + or[3]) / 2.0 - (lr[1] + lr[3]) / 2.0,
+            dx: {
+                let f = l.refpoint.map_or(0.0, |r| r[0]);
+                // A prefatory item is set from the one before it
+                // (break-alignment, edge to edge): measured from that
+                // edge, a wider glyph before it is not counted again.
+                let (lp, op) = (prefatory_before(ly, &ly_pre, l, staff), prefatory_before(us, &us_pre, o, staff));
+                let (lref, oref) = match (lp, op) {
+                    (Some(a), Some(b)) => (a, b),
+                    _ => (lc, oc),
+                };
+                (o.bx[0] - oref + f * (o.bx[2] - o.bx[0])) - (l.bx[0] - lref + f * (l.bx[2] - l.bx[0]))
+            },
+            dy: {
+                let f = l.refpoint.map_or(0.5, |r| r[1]);
+                (or[1] + f * (or[3] - or[1])) - (lr[1] + f * (lr[3] - lr[1]))
+            },
+            raw_dx: or[0] - lr[0],
+            raw_dy: (or[1] + or[3]) / 2.0 - (lr[1] + lr[3]) / 2.0,
             dw: (or[2] - or[0]) - (lr[2] - lr[0]),
             dh: (or[3] - or[1]) - (lr[3] - lr[1]),
             ly_y: [lr[1], lr[3]],
@@ -787,9 +856,21 @@ fn report(name: &str, c: &Comparison, ly: &Side, us: &Side) -> String {
             r += &format!("  system {} staff {}: {:6.2} {:6.2}\n", sys + 1, k + 1, us.staves[sys][0] - us.staves[sys][k], ly.staves[sys][0] - ly.staves[sys][k]);
         }
     }
-    r += "\nBy class (pairs; mean |dx| |dy| |dw| |dh|):\n";
+    // dx and dy are where the rules put things, free of the glyphs' sizes
+    // (measured at LilyPond's reference point, prefatory items from the
+    // one before); dw and dh are the font's, not counted; raw are the
+    // boxes' edges, sizes and all.
+    r += "\nBy class (pairs; mean |dx| |dy| placement, |dw| |dh| glyph size (not counted), raw |dx| |dy|):\n";
+    let raw: BTreeMap<String, (f32, f32)> = {
+        let mut m: BTreeMap<String, Vec<&Pair>> = BTreeMap::new();
+        for p in &c.pairs {
+            m.entry(p.class.clone()).or_default().push(p);
+        }
+        m.into_iter().map(|(k, ps)| { let n = ps.len() as f32; (k, (ps.iter().map(|p| p.raw_dx.abs()).sum::<f32>() / n, ps.iter().map(|p| p.raw_dy.abs()).sum::<f32>() / n)) }).collect()
+    };
     for (cl, (n, dx, dy, dw, dh)) in c.by_class() {
-        r += &format!("  {cl:<20} {n:>4}  {dx:5.2} {dy:5.2} {dw:5.2} {dh:5.2}\n");
+        let (rx, ry) = raw.get(&cl).copied().unwrap_or_default();
+        r += &format!("  {cl:<20} {n:>4}  {dx:5.2} {dy:5.2} {dw:5.2} {dh:5.2}  {rx:5.2} {ry:5.2}\n");
     }
     r += "\nPairs off by more than half a space:\n";
     let mut off: Vec<&Pair> = c.pairs.iter().filter(|p| p.dx.abs() > 0.5 || p.dy.abs() > 0.5).collect();
