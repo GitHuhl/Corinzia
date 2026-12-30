@@ -6,6 +6,8 @@ use super::*;
 pub(super) const NAME_SIZE: f32 = super::text::lily_text_size(0.0); // InstrumentName
 
 pub(super) const CLEF_CHANGE_SCALE: f32 = 0.8;
+/// The Clef's `space-alist`: (staff-bar . (extra-space . 0.7)).
+pub(super) const CLEF_BEFORE_BAR: f32 = 0.7;
 
 /// Bar numbers at system starts (LilyPond's font-size -2).
 pub(super) const BAR_NUMBER_SIZE: f32 = super::text::lily_text_size(-2.0); // BarNumber font-size -2
@@ -346,7 +348,11 @@ impl<'a> Engraver<'a> {
     pub(super) fn draw_clef_changes(&mut self) {
         for (part, at, clef) in self.clef_changes.clone() {
             let here: Vec<&Note> = self.notes.iter().filter(|n| n.part == part && n.start == at && !n.whole_bar).collect();
-            let x = if here.is_empty() {
+            let bar = self.ms.iter().position(|m| m.start == at).filter(|&i| i > 0 && at > self.range.0 && at < self.range.1);
+            let x = if let Some(i) = bar {
+                // At a barline: before it, in its column.
+                self.bar_x(at) - self.bar_extent(i - 1).0 - CLEF_BEFORE_BAR - self.clef_change_width()
+            } else if here.is_empty() {
                 // Inside a held note (no note of its own starts there): at
                 // that time's column, as LilyPond places it.
                 if at <= self.range.0 || at >= self.range.1 || self.ms.iter().any(|m| m.start == at) {

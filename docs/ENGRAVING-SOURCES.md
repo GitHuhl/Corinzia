@@ -137,7 +137,7 @@ by their own code (scripts against LilyPond's skylines by `aligned_side`; finger
 | Part | Status | LilyPond source | Notes |
 |---|---|---|---|
 | Barline drawing | Our own drawing, with the font's engraving defaults | `bar-line.cc` | |
-| Clef changes (size, placement before the column) | Partly ported | font-size −2 for clef changes; `break-alignment-interface.cc` | Placement padding is measured |
+| Clef changes (size, placement before the column) | Partly ported | font-size −2 for clef changes; `break-alignment-interface.cc`; `break-align-orders` and the Clef's `space-alist` (`define-grobs.scm`) | A change at a barline stands before it, in the barline's column (order clef, staff-bar; extra-space 0.7), and the bar's spring reaches its left edge (features: Clef dx 0.44 → 0.05, BarLine 0.54 → 0.05). Inside a bar, the padding before the note is still measured; the cautionary clef at a line's end is not drawn |
 | Key and time signatures aligned across staves | Ported | `break-alignment-interface.cc` | |
 | Time signatures only where the meter changes (a restated meter is no change, so a hidden one stays hidden through its restatements); gaps in a staff's first voice written as rests, split on the beats (and as `r`/`R` in the .ly export, not `s`) | Ported | `time-signature-engraver.cc` (prints on a changed `timeSignatureFraction`); `rest.cc` | |
 | Braces: gap to the system's barline (SystemStartBrace `padding` 0.3 from SystemStartBar, 1.6 line thicknesses) | Ported | `define-grobs.scm`, `side-position-interface.cc` | The brace's shape is our own drawing, not the font's brace glyph (LilyPond picks an Emmentaler brace by height) |
