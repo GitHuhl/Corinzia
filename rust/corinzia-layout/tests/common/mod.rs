@@ -426,6 +426,14 @@ pub fn our_side(s: &Score, pages: &[DisplayList], font: &Font) -> Side {
                 // (and ties: a note held over several bars draws each tie
                 // under its head's id).
                 let single = matches!(class, "Tie" | "NoteHead" | "Rest" | "Stem" | "Slur" | "LyricText" | "LyricHyphen" | "Accidental" | "Flag" | "Script" | "Fingering" | "Dots" | "SustainPedal");
+                // A pedal sign's glyphs, set edge to edge, are one
+                // SustainPedal ("*Ped.").
+                if class == "SustainPedal" {
+                    if let Some(o) = groups.iter_mut().rev().take(8).find(|o| o.class == "SustainPedal" && o.id == id && o.system == sys && (o.bx[2] - bx[0]).abs() < 0.02) {
+                        o.bx = union(o.bx, bx);
+                        continue;
+                    }
+                }
                 // A head's dots are one object (LilyPond's Dots).
                 if class == "Dots" {
                     if let Some(o) = groups.iter_mut().rev().take(8).find(|o| o.class == "Dots" && o.id == id && o.system == sys && (o.bx[1] - bx[1]).abs() < 0.1 && touches(o.bx, bx, 0.5)) {
@@ -793,7 +801,7 @@ fn report(name: &str, c: &Comparison, ly: &Side, us: &Side) -> String {
     if let Ok(classes) = std::env::var("CORINZIA_REPORT_CLASSES") {
         r += &format!("\nAll pairs of {classes}:\n");
         for p in c.pairs.iter().filter(|p| classes.split(',').any(|k| k.trim() == p.class)) {
-            r += &format!("  {:<18} {:<44} dx {:+6.2} dy {:+6.2}  y ours {:+.2}..{:+.2} LilyPond {:+.2}..{:+.2}\n", p.class, p.what, p.dx, p.dy, p.our_y[0], p.our_y[1], p.ly_y[0], p.ly_y[1]);
+            r += &format!("  {:<18} {:<44} dx {:+6.2} dy {:+6.2} dw {:+5.2} dh {:+5.2}  y ours {:+.2}..{:+.2} LilyPond {:+.2}..{:+.2}\n", p.class, p.what, p.dx, p.dy, p.dw, p.dh, p.our_y[0], p.our_y[1], p.ly_y[0], p.ly_y[1]);
         }
     }
     r += &format!("\nLilyPond draws, we do not ({}):\n", c.missing.len());

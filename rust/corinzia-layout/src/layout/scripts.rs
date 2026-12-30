@@ -314,14 +314,22 @@ impl<'a> Engraver<'a> {
                 }
                 if n.art & (art::BREATH | art::CAESURA) != 0 {
                     let g = if n.art & art::BREATH != 0 { Glyph::BreathMark } else { Glyph::Caesura };
-                    // As LilyPond: at the note's end, just before what
-                    // comes next (the next column, or the barline).
+                    // As LilyPond's BreathingSign, break-aligned at the
+                    // note's end: before a barline there, its left edge
+                    // `minimum-space` 1.5 before the barline's; else in a
+                    // column of its own, `first-note` `fixed-space` 1.0
+                    // from its right edge to the next note.
                     let after = n.x + HEAD_W + 0.6 + n.value.dots as f32 * 0.5;
                     let end = n.start + n.dur;
-                    let at_bar = end >= self.range.1 || self.ms.iter().any(|m| m.start == end);
-                    let next = if at_bar { self.bar_x(end) - 0.3 } else { self.col_x(end) - 0.6 };
-                    let x = (next - self.font.bbox(g).width()).max(after);
-                    let y = if g == Glyph::BreathMark { top - 0.5 } else { top + 1.0 };
+                    let w = self.font.bbox(g).width();
+                    let bar = self.ms.iter().position(|m| m.start + m.len == end);
+                    let x = match bar {
+                        Some(mi) => self.bar_x(end) - self.bar_extent(mi).0 - w.max(1.5),
+                        None => self.col_x(end) - 1.0 - w,
+                    }
+                    .max(after);
+                    // `offset-callback`: on the top line (its glyph's origin).
+                    let y = if g == Glyph::BreathMark { top } else { top + 1.0 };
                     self.push(Item::glyph(g, x, y, n.id));
                 }
             }

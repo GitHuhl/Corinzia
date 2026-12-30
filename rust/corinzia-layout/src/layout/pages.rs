@@ -330,7 +330,7 @@ fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
 
 pub fn layout_pages(score: &Score, opt: &Options, page: &PageSpec) -> Vec<DisplayList> {
     // LilyPond's `indent` (15 mm) before the first system.
-    let opt = &Options { indent: first_system_indent(page), ..opt.clone() };
+    let opt = &Options { indent: first_system_indent(page), space_pt: if opt.space_pt > 0.0 { opt.space_pt } else if page.space_pt > 0.0 { page.space_pt } else { mm_per_space(page) * 72.27 / 25.4 }, ..opt.clone() };
     let (ms, notes) = prepared(score, opt);
     if ms.is_empty() {
         return vec![];

@@ -257,15 +257,15 @@ impl<'a> Engraver<'a> {
         let thin = d.thin_barline_thickness / 2.0;
         let left = match (kind, m.last) {
             (Some(BarKind::Final), _) | (None, true) => d.thick_barline_thickness + d.barline_separation + 2.0 * thin,
-            (Some(BarKind::RepeatEnd | BarKind::RepeatBoth), _) => d.thick_barline_thickness + d.barline_separation + dots,
-            (Some(BarKind::Double), _) if on_line => d.barline_separation + thin,
-            (Some(BarKind::Double), _) => d.barline_separation + 2.0 * thin,
+            (Some(BarKind::RepeatEnd | BarKind::RepeatBoth), _) => d.thick_barline_thickness + d.barline_separation + 2.0 * thin + dots,
+            (Some(BarKind::Double), _) if on_line => d.barline_separation + 3.0 * thin,
+            (Some(BarKind::Double), _) => d.barline_separation + 4.0 * thin,
             (Some(BarKind::RepeatStart), _) if on_line => d.thick_barline_thickness,
             _ if on_line => thin,
             _ => 2.0 * thin,
         };
         let right = match kind {
-            Some(BarKind::RepeatStart | BarKind::RepeatBoth) if on_line => d.barline_separation + dots,
+            Some(BarKind::RepeatStart | BarKind::RepeatBoth) if on_line => d.barline_separation + 2.0 * thin + dots,
             Some(BarKind::Final | BarKind::RepeatEnd) => 0.0,
             _ if on_line => thin,
             _ => 0.0,
@@ -282,7 +282,7 @@ impl<'a> Engraver<'a> {
             .barlines
             .iter()
             .any(|b| b.at == m.start && matches!(b.kind, BarKind::RepeatStart | BarKind::RepeatBoth))
-            .then(|| d.thick_barline_thickness / 2.0 + d.barline_separation + d.repeat_barline_dot_separation + self.width(Glyph::RepeatDot))
+            .then(|| d.thick_barline_thickness / 2.0 + d.barline_separation + d.thin_barline_thickness + d.repeat_barline_dot_separation + self.width(Glyph::RepeatDot))
     }
 
     /// Width of the widest head (or rest) in a column.
@@ -468,7 +468,22 @@ impl<'a> Engraver<'a> {
                     // `fills_measure`: a lone note over half its bar, before a
                     // barline; not after the line's start.
                     let fills = mi > 0 && cols.len() == 1 && !here.is_empty() && here.iter().any(|n| n.dur + n.dur > m.len);
-                    let main: Vec<ColBox> = boxes.iter().filter(|b| !b.grace).copied().collect();
+                    let mut main: Vec<ColBox> = boxes.iter().filter(|b| !b.grace).copied().collect();
+                    // A span bar through a staff's words: the syllables are
+                    // in the column's horizontal skylines, so the least
+                    // distance from the barline (`Paper_column::minimum_distance`)
+                    // reaches them too.
+                    if mi > 0 {
+                        for n in &here {
+                            if !super::staff::lyrics_crossed(self.score, n.part) {
+                                continue;
+                            }
+                            for l in &n.lyrics {
+                                let lead = if l.extend { 0.0 } else { lyric_width(&l.text) / 2.0 - HEAD_W / 2.0 };
+                                main.push(ColBox { part: n.part, x0: -lead, x1: -lead, y0: 0.0, y1: 0.0, grace: false });
+                            }
+                        }
+                    }
                     // (ideal, stretchability, compressibility, least
                     // distance) from the column's prefatory items.
                     let opening = |pre: &Prefatory, mid_line: bool, fills: bool| -> (f32, f32, f32, f32) {

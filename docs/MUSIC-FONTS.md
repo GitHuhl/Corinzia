@@ -8,15 +8,15 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 
 | Font | Glyphs of its own (of those used) | Drawn from Bravura |
 |---|---|---|
-| Leland | 130 | 14 |
-| Emmentaler | 100 | 44 |
-| Gootville | 102 | 42 |
-| Finale Maestro | 135 | 9 |
-| Petaluma | 140 | 4 |
-| MuseJazz | 121 | 23 |
-| Finale Broadway | 108 | 36 |
-| Finale Jazz | 112 | 32 |
-| Finale Ash | 108 | 36 |
+| Leland | 131 | 14 |
+| Emmentaler | 101 | 44 |
+| Gootville | 102 | 43 |
+| Finale Maestro | 136 | 9 |
+| Petaluma | 141 | 4 |
+| MuseJazz | 122 | 23 |
+| Finale Broadway | 109 | 36 |
+| Finale Jazz | 113 | 32 |
+| Finale Ash | 108 | 37 |
 
 ## Leland
 
@@ -101,6 +101,7 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 | `ottavaAlta` | U+E511 | Ottava |
 | `ottavaBassaVb` | U+E51C | OttavaBassa |
 | `quindicesimaBassaMb` | U+E51D | QuindicesimaBassa |
+| `keyboardPedalDot` | U+E654 | PedalDot |
 | `harpPedalRaised` | U+E680 | HarpPedalRaised |
 | `harpPedalCentered` | U+E681 | HarpPedalCentered |
 | `harpPedalLowered` | U+E682 | HarpPedalLowered |
@@ -283,6 +284,7 @@ These are the gaps. If you would like to draw any of them in a font's style and 
 | `flag32ndDown` | U+E245 | Flag32ndDown |
 | `flag64thUp` | U+E246 | Flag64thUp |
 | `flag64thDown` | U+E247 | Flag64thDown |
+| `keyboardPedalDot` | U+E654 | PedalDot |
 | `harpPedalRaised` | U+E680 | HarpPedalRaised |
 | `harpPedalCentered` | U+E681 | HarpPedalCentered |
 | `harpPedalLowered` | U+E682 | HarpPedalLowered |

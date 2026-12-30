@@ -1,5 +1,5 @@
 # corpus-compound-meter against LilyPond, per class: mean |dx| |dy| (staff spaces), LilyPond's we lack, ours it lacks.
-BarLine 0.07 0.00 0 1
+BarLine 0.00 0.00 0 1
 Beam 0.00 0.00 0 0
 Clef 0.09 0.03 0 0
 Dots 0.20 0.00 0 0
