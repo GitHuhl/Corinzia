@@ -425,7 +425,10 @@ impl<'a> Engraver<'a> {
         let names_w = if opt.names { score.parts.iter().map(|p| text_width(&name(p), NAME_SIZE * opt.text.names.scale, opt.text.names.bold)).fold(0.0f32, f32::max) } else { 0.0 };
         // The first system starts at its indent (LilyPond's `indent`: its
         // names may run into the margin), the others after their names.
-        let left = if first_system && opt.indent > 0.0 { opt.margin + opt.indent } else { opt.margin + if names_w > 0.0 { names_w + 1.5 } else { 0.0 } + decoration_width(score) };
+        // On pages, as LilyPond: the first system indented by `indent`, the
+        // rest by `short-indent` (0), their names and delimiters hanging
+        // into the margin.
+        let left = if first_system && opt.indent > 0.0 { opt.margin + opt.indent } else if opt.indent > 0.0 { opt.margin } else { opt.margin + if names_w > 0.0 { names_w + 1.5 } else { 0.0 } + decoration_width(score) };
         let mut clef_changes: Vec<(usize, Frac, String)> = score
             .parts
             .iter()
