@@ -571,20 +571,22 @@ impl<'a> Engraver<'a> {
             let w = text_width(&letter, size, true);
             // (Opening a line: after the key signature, as LilyPond sets it.)
             let x = if *at == r0 { self.line_start_mark_x() + w / 2.0 + 0.4 } else { self.bar_x(*at) };
-            let (bx0, bx1) = (x - w / 2.0 - 0.4, x + w / 2.0 + 0.4);
+            // LilyPond's `format-mark-box-letters` (`\box`, `box-stencil`):
+            // `box-padding` 0.2 (scaled by the font size) round the
+            // letters, then a frame a line thickness wide outside it.
+            let pad = 0.2 * 2f32.powf(2.0 / 6.0);
+            let t = self.font.defaults.staff_line_thickness;
+            let (bx0, bx1) = (x - w / 2.0 - pad - t, x + w / 2.0 + pad + t);
             // RehearsalMark: padding 0.8 above the staff, then stacked
             // (outside-staff-horizontal-padding 0.2).
-            let bottom = 0.0;
+            let base = 0.0;
+            let (bottom, top) = (base + pad + t, base - 0.72 * size - pad - t);
             let mut items = Vec::new();
-            let top = bottom - 0.72 * size - 0.8;
-            let t = 0.16;
-            // (The top and bottom run half a stroke past the sides: square
-            // corners, with no notch where the strokes meet.)
             let h = t / 2.0;
-            for (a, b) in [((bx0 - h, top), (bx1 + h, top)), ((bx1, top), (bx1, bottom)), ((bx1 + h, bottom), (bx0 - h, bottom)), ((bx0, bottom), (bx0, top))] {
+            for (a, b) in [((bx0, top + h), (bx1, top + h)), ((bx1 - h, top), (bx1 - h, bottom)), ((bx1, bottom - h), (bx0, bottom - h)), ((bx0 + h, bottom), (bx0 + h, top))] {
                 items.push(Item::line(a.0, a.1, b.0, b.1, t, 0));
             }
-            items.push(Item::Text { text: letter, at: pt(x, bottom - 0.4), size, italic: false, bold: true, anchor: 1, id: 0, angle: 0.0 });
+            items.push(Item::Text { text: letter, at: pt(x, base), size, italic: false, bold: true, anchor: 1, id: 0, angle: 0.0 });
             let mut o = Outside::new(0, priority::REHEARSAL, true, 0.2);
             o.items = self.side(0, true, 0.8, items);
             self.outside(o);
@@ -643,10 +645,9 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
-        // Tempo marks: words (bold) and a metronome mark; repeated only when they change.
+        // Tempo marks: words (bold) and a metronome mark.
         let mut tempo = self.score.tempo.clone();
         tempo.sort_by_key(|a| a.at);
-        let mut printed = -1i64;
         for (k, t) in tempo.clone().into_iter().enumerate() {
             // A gradual change in words (rit., accel.): the words in
             // italics, then a dashed line to where it arrives (the next
@@ -659,9 +660,6 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             if t.at < r0 || t.at >= r1 {
-                if t.at < r0 && !t.hidden {
-                    printed = t.bpm.round() as i64;
-                }
                 continue;
             }
             if t.hidden {
@@ -671,11 +669,9 @@ impl<'a> Engraver<'a> {
                 self.out.signposts.push(Item::glyph_scaled(Glyph::MetNoteQuarterUp, x, self.top(0) - 1.2, 0.45, t.id));
                 continue;
             }
+            // Every tempo event is printed, as LilyPond's
+            // Metronome_mark_engraver prints each `\tempo`.
             let bpm = t.bpm.round() as i64;
-            if t.text.is_empty() && bpm == printed {
-                continue;
-            }
-            printed = bpm;
             // Where it stands (Metronome_mark_engraver,
             // self-aligned-on-breakable, self-alignment-X LEFT): its left
             // edge over a time signature's at this moment (Gardner Read),

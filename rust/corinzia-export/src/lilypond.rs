@@ -55,9 +55,11 @@ pub struct Page {
 /// STAFF <system> <y0> <y1>
 /// SYSPOS <system> <page number> <its offset on the page: y up from the printable top>
 /// GROB <system> <class> <when num> <when den> <grace> <column x> <x0> <x1> <y0> <y1> <head id> <object id> <text>
+/// REF <x> <y>
 /// ```
 ///
-/// in staff spaces relative to the system (y up); `when` in whole notes; the
+/// (REF: the grob's reference point, its origin), in staff spaces relative
+/// to the system (y up); `when` in whole notes; the
 /// ids those of the export (0 for none). Spanners also give the notes they
 /// run between, and slurs and ties their control points:
 ///
@@ -118,6 +120,7 @@ pub const REPORT: &str = r#"#(define cz-system 0)
                               (numerator m) (denominator m) (if (< gr 0) 1 0) cx
                               (car xe) (cdr xe) (car ye) (cdr ye) (car ids) (cdr ids)
                               (string-map (lambda (c) (if (char-whitespace? c) #\_ c)) (cz-text g)))
+                      (format #t "REF ~,3f ~,3f\n" (ly:grob-relative-coordinate g sys X) (ly:grob-relative-coordinate g sys Y))
                       (if (ly:spanner? g)
                           (let ((l (cz-ids (ly:spanner-bound g LEFT) 0)) (r (cz-ids (ly:spanner-bound g RIGHT) 0)))
                             (format #t "SPAN ~a ~a ~a ~a ~a ~a ~,3f ~,3f ~,3f ~,3f\n" cz-system (grob::name g)
@@ -1034,7 +1037,7 @@ impl Writer<'_> {
             k = group_end;
         }
         // Notes across a barline are split there and tied, as ours are.
-        ly.push_str("  >>\n  \\layout { \\context { \\Voice \\remove Note_heads_engraver \\consists Completion_heads_engraver \\remove Rest_engraver \\consists Completion_rest_engraver } }\n}\n");
+        ly.push_str("  >>\n  \\layout { \\context { \\Score rehearsalMarkFormatter = #format-mark-box-letters } \\context { \\Voice \\remove Note_heads_engraver \\consists Completion_heads_engraver \\remove Rest_engraver \\consists Completion_rest_engraver } }\n}\n");
         ly
     }
 }
