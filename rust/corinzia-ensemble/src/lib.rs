@@ -73,6 +73,11 @@ pub fn slide_value(seconds: f64) -> u8 {
 /// note; and the next note's share of its vibrato (0..127).
 pub const BOW_CC: u8 = 90;
 pub const VIBRATO_CC: u8 = 91;
+/// The string a coming note is played on, as a score's tablature has it:
+/// `STRING_KEY_CC` names the note's key, then `STRING_CC` its string (1:
+/// the highest; 0: the instrument's own choice). The note takes it.
+pub const STRING_KEY_CC: u8 = 92;
+pub const STRING_CC: u8 = 93;
 
 /// A bow's pace (0.5..2) as [`BOW_CC`]'s value.
 pub fn pace_value(pace: f64) -> u8 {
@@ -143,11 +148,15 @@ struct Channel {
     /// note) and the next note's vibrato (`VIBRATO_CC`).
     bow: f32,
     vibrato: f32,
+    /// The key named by the last `STRING_KEY_CC`, and each coming note's
+    /// string by its key (`STRING_CC`; 0: none).
+    string_key: u8,
+    strings: [u8; 128],
 }
 
 impl Default for Channel {
     fn default() -> Self {
-        Channel { program: 0, bank_msb: 0, bank_lsb: 0, patch: patches::patch_for(0, 0), dynamic: None, technique: 0, articulation: 0, down_bow: true, legato: false, expression: 1.0, volume: 1.0, bend: 0.0, pedals: [0; 3], players: 0, slide: None, bow: 1.0, vibrato: 1.0 }
+        Channel { program: 0, bank_msb: 0, bank_lsb: 0, patch: patches::patch_for(0, 0), dynamic: None, technique: 0, articulation: 0, down_bow: true, legato: false, expression: 1.0, volume: 1.0, bend: 0.0, pedals: [0; 3], players: 0, slide: None, bow: 1.0, vibrato: 1.0, string_key: 0, strings: [0; 128] }
     }
 }
 
@@ -229,7 +238,15 @@ impl Synth {
             match b.and_then(|b| self.basses.of(b, ch16)) {
                 Some(inst) => {
                     inst.pitch_bend(c.bend / 2.0);
-                    inst.note_on(key as i32, bass::velocity(velocity));
+                    // On the string the score gives (1: the highest), else
+                    // where GatorBass places it.
+                    let string = std::mem::take(&mut self.channels[ch].strings[(key as usize).min(127)]);
+                    let count = (0..6).take_while(|&i| inst.open_note(i) > 0).count() as i32;
+                    if string > 0 && (string as i32) <= count {
+                        inst.note_on_string(key as i32, bass::velocity(velocity), count - string as i32);
+                    } else {
+                        inst.note_on(key as i32, bass::velocity(velocity));
+                    }
                 }
                 None => self.voices[i].active = false,
             }
@@ -367,6 +384,8 @@ impl Synth {
             SLIDE_CC => c.slide = slide_seconds(value),
             BOW_CC => c.bow = pace_of(value),
             VIBRATO_CC => c.vibrato = value as f32 / 127.0,
+            STRING_KEY_CC => c.string_key = value.min(127),
+            STRING_CC => c.strings[c.string_key as usize] = value,
             64 | 66 | 67 => {
                 c.pedals[match cc { 64 => 0, 66 => 1, _ => 2 }] = value;
                 if let Some(p) = self.pianos.on(ch as i16) {
@@ -407,6 +426,7 @@ impl Synth {
                 c.down_bow = true;
                 c.legato = false;
                 c.slide = None;
+                c.strings = [0; 128];
                 (c.bow, c.vibrato) = (1.0, 1.0);
                 c.expression = 1.0;
                 c.bend = 0.0;
@@ -973,6 +993,25 @@ mod tests {
         let tail = render(s, 3.0);
         assert!(db(&tail[tail.len() - 4800..]) < db(&x) - 40.0, "stopped on release");
         assert!(s.voices.iter().all(|v| !v.active), "the note has ended");
+    }
+
+    #[test]
+    fn the_electric_bass_plays_a_note_on_the_string_the_score_gives() {
+        let s = synth();
+        s.program(3, 33);
+        // A1 (33): GatorBass's own choice is the open A string; the score
+        // puts it on the E string (the 4th from the top), at the 5th fret.
+        s.control(3, STRING_KEY_CC, 33);
+        s.control(3, STRING_CC, 4);
+        s.note_on(1, 0, 3, 33, 0.7);
+        let b = s.voices.iter().find(|v| v.active).and_then(|v| v.bass).unwrap();
+        let inst = s.basses.of(b, 3).unwrap();
+        assert!(inst.s[0].note == 33 && inst.s[0].key_down, "on the E string");
+        assert_eq!(s.channels[3].strings[33], 0, "taken by the note");
+        // With nothing said, GatorBass places it.
+        s.note_on(2, 0, 3, 38, 0.7);
+        let inst = s.basses.of(b, 3).unwrap();
+        assert!(inst.s.iter().any(|x| x.note == 38 && x.key_down));
     }
 
     #[test]

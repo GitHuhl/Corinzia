@@ -1514,7 +1514,7 @@ dependencies = [
 [[package]]
 name = "gatorbass-dsp"
 version = "0.1.0"
-source = "git+https://github.com/GitHuhl/gatorbass?rev=6ad5d012c0b167f9a6e6d8a8733c5f66f5f582c6#6ad5d012c0b167f9a6e6d8a8733c5f66f5f582c6"
+source = "git+https://github.com/GitHuhl/gatorbass?rev=878eb0b626f0896fe5b68683a9e7773a07aa2902#878eb0b626f0896fe5b68683a9e7773a07aa2902"
 
 [[package]]
 name = "gethostname"

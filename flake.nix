@@ -52,7 +52,7 @@
       chimeraHashes = {
         "chimera-0.2.4" = "sha256-kN3KauHwzku3ZwhG5MzVHfhw9ZjZYzCmSAg5w533+5M=";
         "piano-core-0.2.1" = "sha256-M2JJ9C9huh/Z8VCjfJUocDu4HWvi9Jj7mi4yAn9/1aI=";
-        "gatorbass-dsp-0.1.0" = "sha256-XBFAVj3xXCTlumhZOd0S30Q5Vv0cXbnh4SbbcijTMDs=";
+        "gatorbass-dsp-0.1.0" = "sha256-0JOjTLz2PwA7QgrAdLwM+DHYNNg7VRmbvLHip3Ux3S4=";
         "struckkit-dsp-0.1.0" = "sha256-d/88KrSWkU+cr003JQrINRWzK6Imba0Eftw2P4mm5oU=";
       };
 
