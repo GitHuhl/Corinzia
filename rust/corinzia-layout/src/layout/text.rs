@@ -645,10 +645,9 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
-        // Tempo marks: words (bold) and a metronome mark; repeated only when they change.
+        // Tempo marks: words (bold) and a metronome mark.
         let mut tempo = self.score.tempo.clone();
         tempo.sort_by_key(|a| a.at);
-        let mut printed = -1i64;
         for (k, t) in tempo.clone().into_iter().enumerate() {
             // A gradual change in words (rit., accel.): the words in
             // italics, then a dashed line to where it arrives (the next
@@ -661,9 +660,6 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             if t.at < r0 || t.at >= r1 {
-                if t.at < r0 && !t.hidden {
-                    printed = t.bpm.round() as i64;
-                }
                 continue;
             }
             if t.hidden {
@@ -673,11 +669,9 @@ impl<'a> Engraver<'a> {
                 self.out.signposts.push(Item::glyph_scaled(Glyph::MetNoteQuarterUp, x, self.top(0) - 1.2, 0.45, t.id));
                 continue;
             }
+            // Every tempo event is printed, as LilyPond's
+            // Metronome_mark_engraver prints each `\tempo`.
             let bpm = t.bpm.round() as i64;
-            if t.text.is_empty() && bpm == printed {
-                continue;
-            }
-            printed = bpm;
             // Where it stands (Metronome_mark_engraver,
             // self-aligned-on-breakable, self-alignment-X LEFT): its left
             // edge over a time signature's at this moment (Gardner Read),
