@@ -463,7 +463,7 @@ impl<'a> Engraver<'a> {
                 let mut boxes = self.column_boxes(&here);
                 // A clef change before the column (its own column in
                 // LilyPond): its width and padding before the staff's music.
-                for c in self.clef_changes.iter().filter(|c| c.1 == t) {
+                for c in self.clef_changes.iter().filter(|c| c.1 == t && !self.ms.iter().any(|m| m.start == t)) {
                     let x = boxes.iter().filter(|b| b.part == c.0).map(|b| b.x0).fold(-DEFAULT_EXTRA_SPACING, f32::min);
                     boxes.push(ColBox { part: c.0, x0: x - self.clef_change_width() - 0.5, x1: x, y0: -2.5, y1: 2.5, grace: false });
                 }
@@ -641,7 +641,7 @@ impl<'a> Engraver<'a> {
                 .map(|s| STEM_BEFORE_BAR * s.in_staff() / STEM_LENGTH * if s.up { 1.0 } else { -1.0 })
                 .sum::<f32>()
                 / bar_staves as f32;
-            let bar_left = self.bar_extent(mi).0;
+            let bar_left = self.bar_extent(mi).0 + self.clef_before_bar(mi);
             let (spring, k) = ideal(tlast, end - tlast, &prev_here).map(|(s, k)| (s + bar_corr + bar_left, k)).unwrap_or((0.0, 0.0));
             stretch += k;
             squeeze += k;
@@ -780,6 +780,18 @@ impl<'a> Engraver<'a> {
             }
         }
         self.out.width = x + tail + self.opt.margin;
+    }
+
+    /// A clef changed where the next bar starts stands before its barline,
+    /// in the barline's column (`break-align-orders`: clef, then
+    /// staff-bar; the Clef's `space-alist` staff-bar extra-space 0.7):
+    /// how much it adds left of the barline.
+    pub(super) fn clef_before_bar(&self, mi: usize) -> f32 {
+        let end = self.ms[mi].start + self.ms[mi].len;
+        if mi + 1 >= self.ms.len() || !self.clef_changes.iter().any(|c| c.1 == end) {
+            return 0.0;
+        }
+        self.clef_change_width() + CLEF_BEFORE_BAR
     }
 
     pub(super) fn clef_change_width(&self) -> f32 {

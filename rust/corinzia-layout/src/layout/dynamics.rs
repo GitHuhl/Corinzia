@@ -148,21 +148,19 @@ impl<'a> Engraver<'a> {
             // line its dynamics are centred on.
             // The skyline is the wedge's own outline, so the narrow end may
             // tuck in under a stem the wide end must clear.
+            // (`aligned_side` with skylines: the wedge's outline against
+            // the staff's, the staff's lines included.)
+            let support = self.sky[part].pair();
             let base = placed[k..end]
                 .iter()
                 .map(|p| {
-                    let cresc = p.sp.kind == SpanKind::Cresc;
-                    let half = |x: f32| {
-                        let f = ((x - p.x0) / (p.x1 - p.x0)).clamp(0.0, 1.0);
-                        2.0 / 3.0 * if cresc { f } else { 1.0 - f }
-                    };
-                    let edge = d.hairpin_thickness / 2.0;
-                    let staff = self.top(part) + 4.0 + DYN_PAD + 2.0 / 3.0 + edge;
-                    self.sky[part]
-                        .objects_over(p.x0, p.x1)
-                        .map(|b| b[3] + DYN_PAD + half(if cresc { b[2] } else { b[0] }) + edge)
-                        .fold(staff, f32::max)
-                        + DYN_CENTRE
+                    let open = if p.sp.kind == SpanKind::Cresc { (0.0, 2.0 / 3.0) } else { (2.0 / 3.0, 0.0) };
+                    let w = d.hairpin_thickness;
+                    let wedge = crate::shape::SkyPair::merge_all(vec![
+                        crate::shape::item_pair(&Item::line(p.x0, -open.0, p.x1, -open.1, w, 0), self.font),
+                        crate::shape::item_pair(&Item::line(p.x0, open.0, p.x1, open.1, w, 0), self.font),
+                    ]);
+                    (wedge.up.distance(&support.down, 0.0) as f32 + DYN_PAD) + DYN_CENTRE
                 })
                 .fold(f32::MIN, f32::max);
             // The dynamics at the hairpins' ends are on the same line
@@ -175,9 +173,7 @@ impl<'a> Engraver<'a> {
                 .filter_map(|i| {
                     let n = &self.notes[i];
                     let t = n.dynamic.as_ref().filter(|_| n.first)?;
-                    let (x, w) = (dyn_left(self, n, t), dyn_width(self, t));
-                    let ascent = Self::dynamic_glyphs(t).iter().map(|g| self.font.bbox(*g).ne.1).fold(0.0f32, f32::max);
-                    Some(self.dynamic_clearance(part, x - 0.2, x + w + 0.2) + ascent)
+                    Some(self.dynamic_baseline(part, t, dyn_left(self, n, t)))
                 })
                 .fold(base, f32::max);
             spanners.push((part, Vec::new()));
@@ -236,11 +232,9 @@ impl<'a> Engraver<'a> {
             if !n.first {
                 continue;
             }
-            let w = dyn_width(self, &text);
             let mut x = dyn_left(self, &n, &text);
-            // Its top clear of the staff and the notes by padding 0.6.
-            let ascent = Self::dynamic_glyphs(&text).iter().map(|g| self.font.bbox(*g).ne.1).fold(0.0f32, f32::max);
-            let own = self.dynamic_clearance(n.part, x - 0.2, x + w + 0.2) + ascent;
+            // Its outline clear of the staff and the notes by padding 0.6.
+            let own = self.dynamic_baseline(n.part, &text, x);
             let y = baseline_for.get(&i).map_or(own, |&b| b.max(own));
             let at = match spanner_of.get(&i) {
                 Some(&a) => a,
@@ -273,10 +267,22 @@ impl<'a> Engraver<'a> {
         self.font.advance(g).unwrap_or_else(|| self.width(g) - 0.05)
     }
 
-    pub(super) fn dynamic_clearance(&self, part: usize, x0: f32, x1: f32) -> f32 {
-        // The staff joins the support as its minimum height, and `padding`
-        // applies to it as to the rest: staff-padding never comes into play.
-        let staff = self.top(part) + 4.0;
-        self.sky[part].lowest_object(x0, x1).unwrap_or(staff).max(staff) + DYN_PAD
+    /// Where a dynamic starting at `x` under staff `part` has its
+    /// baseline: LilyPond's DynamicLineSpanner `padding` 0.6 between its
+    /// letters' outline and the skylines of the staff and what hangs below
+    /// it (`aligned_side` with skylines; the staff's lines are part of the
+    /// support, so `staff-padding` never comes into play).
+    pub(super) fn dynamic_baseline(&self, part: usize, text: &str, x: f32) -> f32 {
+        let mut at = x;
+        let pairs = Self::dynamic_glyphs(text)
+            .into_iter()
+            .map(|g| {
+                let p = crate::shape::item_pair(&Item::glyph(g, at, 0.0, 0), self.font);
+                at += self.dyn_advance(g);
+                p
+            })
+            .collect();
+        let me = crate::shape::SkyPair::merge_all(pairs);
+        me.up.distance(&self.sky[part].pair().down, 0.0) as f32 + DYN_PAD
     }
 }

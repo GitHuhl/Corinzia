@@ -84,6 +84,9 @@ pub(super) fn engrave_spaced(score: &Score, opt: &Options, ms: Vec<Measure>, not
     engrave_with(score, opt, ms, notes, first, width, &Extra::default()).list
 }
 
+/// Lyrics' `nonstaff-unrelatedstaff-spacing` padding (engraver-init.ly).
+const LYRICS_UNRELATED_PADDING: f32 = 1.5;
+
 /// Engraves with the staves the given distances apart (their basic
 /// distances by default), but where the music of neighbouring staves would
 /// come closer than the spec's padding (lyrics, chord symbols, high or low
@@ -128,6 +131,13 @@ pub(super) fn engrave_with(score: &Score, opt: &Options, ms: Vec<Measure>, notes
             up.raise(lower.staff_top as f64);
             let (_, min, padding, _) = specs[p - 1];
             need[p] = ((up.distance(&down, 0.0) as f32) + padding).max(min);
+            // Lyrics above (a Lyrics line's `nonstaff-unrelatedstaff-spacing`,
+            // padding 1.5) keep further from the staff below.
+            if let Some(l) = &upper.lyrics {
+                let mut ld = l.down.clone();
+                ld.raise(-(upper.staff_top as f64));
+                need[p] = need[p].max(up.distance(&ld, 0.0) as f32 + LYRICS_UNRELATED_PADDING);
+            }
             want[p] = want[p - 1] + need[p].max(target(p)).max(tops[p] - tops[p - 1]);
         }
         if round == 3 || want.iter().zip(&tops).all(|(w, t)| (w - t).abs() < 0.01) {
