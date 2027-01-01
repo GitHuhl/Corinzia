@@ -61,7 +61,7 @@ licences, as their files say:
 | HDS effect (file in `hds/src/fx`) | Ported from | Licence |
 |---|---|---|
 | Ensemble, StereoChorus, StereoDoubler, TapeDelay2 (`fx_airwindows_mod.c`); CreamCoat, Density3, PointyGuitar, GuitarConditioner, Cabs2 (`fx_airwindows_tone.c`) | Airwindows, https://github.com/airwindows/airwindows (Copyright (c) 2018 Chris Johnson) | MIT |
-| FetComp (`fx_compressors.c`) | fetcomp-dsp, https://github.com/Paulllux/fetcomp-dsp (MIT, as HDS records it; the repository was not reachable to confirm) | MIT |
+| FetComp (`fx_compressors.c`) | fetcomp-dsp, https://github.com/Paulllux/fetcomp-dsp (MIT, as HDS records it; that repository has since been taken down, and neither HDS nor its history kept its copyright line) | MIT |
 | FairKid67 (`fx_compressors.c`) | PHU-FAIR-KID-67, https://github.com/huberp/phu-fair-kid-67 (its README says MIT), and phu-audio-lib, https://github.com/huberp/phu-audio-lib (Copyright (c) 2025 huberp) | MIT |
 | OptoComp (`fx_compressors.c`) | 4a2a, https://github.com/aim-qmul/4a2a (so `fx_compressors.c` is also under the MPL-2.0; its files carry no "Incompatible With Secondary Licenses" notice, so it combines with the AGPL) | MPL-2.0 |
 | PeakMax (`fx_limiters.c`) | JClones_L2, https://github.com/JClones/JSFXClones (Copyright (c) 2026 JClones) | MIT |
