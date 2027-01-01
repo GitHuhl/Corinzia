@@ -208,6 +208,16 @@ fn effect(p: &mut Project, id: Id, plugin: &str, params: &[f64]) {
     p.plugin_state.insert(id, Arc::new(state));
 }
 
+/// An HDS effect (its state: "CZH1", then its values, Mix last).
+fn hds_effect(p: &mut Project, id: Id, plugin: &str, params: &[f64]) {
+    p.nodes.push(AudioNode { id, kind: NodeKind::Plugin, name: plugin.into(), bundle: host::BUILTIN.into(), plugin_id: plugin.into(), bypassed: false });
+    let mut state = b"CZH1".to_vec();
+    for v in params {
+        state.extend_from_slice(&v.to_le_bytes());
+    }
+    p.plugin_state.insert(id, Arc::new(state));
+}
+
 fn render(p: &Project, frames: usize) -> Vec<f32> {
     let mut pool = PluginPool::new(SR, 256);
     let (mut ui, mut eng) = engine::new(SR, 256);
@@ -1225,6 +1235,42 @@ fn a_sections_effects_are_its_direct_microphones_only() {
     let (open, _) = render_stereo(&p, 48_000);
     assert!(rms(&open) > 1e-4, "heard in the room");
     effect(&mut p, 500, "org.corinzia.gain", &[-60.0, 0.0]);
+    p.tracks[0].inserts = vec![500];
+    let (through, _) = render_stereo(&p, 48_000);
+    assert!((rms(&through) / rms(&open) - 1.0).abs() < 0.01, "{} against {}", rms(&through), rms(&open));
+}
+
+/// HDS's effects go on a track like any insert: heard on its direct
+/// output, and (a section in the room) never in the tree microphones.
+#[test]
+fn hds_effects_are_inserts() {
+    let mut p = project();
+    let (dry, _) = render_stereo(&p, 48_000);
+    // A reverb (FDNVerb: decay, size at 0.8) on the flute.
+    hds_effect(&mut p, 500, "org.corinzia.hds.fdnverb", &[0.8, 0.8]);
+    p.tracks[0].inserts = vec![500];
+    let (wet, _) = render_stereo(&p, 48_000);
+    assert!(wet.iter().all(|v| v.is_finite()));
+    assert!(rms(&wet) > 1e-4, "heard");
+    let diff: f32 = wet.iter().zip(&dry).map(|(a, b)| (a - b).abs()).sum();
+    assert!(diff > 1.0, "the effect changes the track's sound");
+    // A section in the room: the tree hears it as without the effect.
+    let mut p = project();
+    p.tracks[0].program = None;
+    p.tracks[0].name = "Violins".into();
+    p.instruments[0].kind = corinzia_model::catalog::kind("violin");
+    p.instruments[0].players = Some(12);
+    p.instruments[0].clef = "treble".into();
+    let mut room = Room::of_kind(1);
+    for (k, (name, pan)) in [("Tree L", -1.0), ("Tree C", 0.0), ("Tree R", 1.0)].into_iter().enumerate() {
+        let id = 900 + k as Id;
+        p.buses.push(Bus { id, name: name.into(), inserts: vec![], gain_db: 0.0, pan, mute: false, solo: false, output: None });
+        room.mics[k] = id;
+    }
+    p.room = Some(room);
+    p.tracks[0].gain_db = -200.0;
+    let (open, _) = render_stereo(&p, 48_000);
+    hds_effect(&mut p, 500, "org.corinzia.hds.pointyguitar", &[1.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 1.0]);
     p.tracks[0].inserts = vec![500];
     let (through, _) = render_stereo(&p, 48_000);
     assert!((rms(&through) / rms(&open) - 1.0).abs() < 0.01, "{} against {}", rms(&through), rms(&open));
