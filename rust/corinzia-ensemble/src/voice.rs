@@ -1873,9 +1873,20 @@ pub fn measure_at(patch: usize, sample_rate: f64, pool: Option<&mut PlayerPool>,
     let p = &PATCHES[patch];
     let sr = sample_rate as f32;
     if let Model::ElectricBass(style) = p.model {
-        let mut buf = vec![0.0f32; (0.1 * sr) as usize];
-        crate::bass::render_note(style, sample_rate, key, d, &mut buf);
-        return weighted_rms(&buf, 0, sr);
+        // A bass is judged by how loud it sounds, not by its pluck through
+        // the 200 Hz weighting: its loudness (BS.1770, the first 400 ms)
+        // against the piano's at the piano's own reference note, in the
+        // piano's units, so a bass and a piano at the same level sound
+        // equally loud.
+        let window = (0.4 * sr) as usize;
+        let mut note = vec![0.0f32; window];
+        crate::bass::render_note(style, sample_rate, key, d, &mut note);
+        let mut piano = vec![0.0f32; window];
+        crate::piano::render_note(sample_rate, PIANO_REF_KEY, d, &mut piano);
+        let mut piano_short = vec![0.0f32; (0.1 * sr) as usize];
+        crate::piano::render_note(sample_rate, PIANO_REF_KEY, d, &mut piano_short);
+        let (kb, kp) = (k_weighted_rms(&note, sr), k_weighted_rms(&piano, sr));
+        return weighted_rms(&piano_short, 0, sr) * kb / kp.max(1e-9);
     }
     if p.model == Model::Piano {
         let mut buf = vec![0.0f32; (0.1 * sr) as usize];
@@ -1908,6 +1919,44 @@ pub fn measure_at(patch: usize, sample_rate: f64, pool: Option<&mut PlayerPool>,
         v.render_with(chunk, 0.0, &ones, pool);
     }
     weighted_rms(&buf, (from * sr) as usize, sr)
+}
+
+/// The piano's reference note (its patch's `ref_key`).
+const PIANO_REF_KEY: i16 = 60;
+
+/// RMS through the BS.1770 K-weighting (its high-shelf and high-pass,
+/// designed for `sr` as the standard's reference implementation does).
+pub fn k_weighted_rms(buf: &[f32], sr: f32) -> f32 {
+    use std::f64::consts::PI;
+    let fs = sr as f64;
+    // Stage 1: the head's high shelf.
+    let (f0, g, q) = (1681.974450955533, 3.999843853973347, 0.7071752369554196);
+    let k = (PI * f0 / fs).tan();
+    let vh = 10f64.powf(g / 20.0);
+    let vb = vh.powf(0.4996667741545416);
+    let a0 = 1.0 + k / q + k * k;
+    let s1 = ([(vh + vb * k / q + k * k) / a0, 2.0 * (k * k - vh) / a0, (vh - vb * k / q + k * k) / a0], [2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0]);
+    // Stage 2: the high-pass.
+    let (f0, q) = (38.13547087602444, 0.5003270373238773);
+    let k = (PI * f0 / fs).tan();
+    let a0 = 1.0 + k / q + k * k;
+    let s2 = ([1.0, -2.0, 1.0], [2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0]);
+    let mut st = [[0.0f64; 4]; 2];
+    let mut sum = 0.0f64;
+    for &x in buf {
+        let mut v = x as f64;
+        for (j, (b, a)) in [s1, s2].iter().enumerate() {
+            let z = &mut st[j];
+            let y = b[0] * v + b[1] * z[0] + b[2] * z[1] - a[0] * z[2] - a[1] * z[3];
+            z[1] = z[0];
+            z[0] = v;
+            z[3] = z[2];
+            z[2] = y;
+            v = y;
+        }
+        sum += v * v;
+    }
+    (sum / buf.len().max(1) as f64).sqrt() as f32
 }
 
 /// RMS from sample `start` on, the bass weighed less (a first-order

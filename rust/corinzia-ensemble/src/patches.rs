@@ -228,10 +228,10 @@ pub static PATCHES: [Patch; COUNT] = [
     timing(tone(base("Synth pad", Model::Pad, -4.0, 24.0, 60), 1.5, 6.0), 0.15, 0.4, 2.0),
     timing(tone(base("Sine", Model::Pad, -6.0, 24.0, 60), 1.0, 1.0), 0.006, 0.15, 2.0),
     // 47..=50: electric basses (GatorBass)
-    base("Electric bass (finger)", Model::ElectricBass(Style::Finger), -4.0, 24.0, 40),
-    base("Electric bass (pick)", Model::ElectricBass(Style::Pick), -4.0, 24.0, 40),
-    base("Slap bass", Model::ElectricBass(Style::Slap), -3.0, 26.0, 40),
-    base("Fretless bass", Model::ElectricBass(Style::Fretless), -5.0, 24.0, 40),
+    base("Electric bass (finger)", Model::ElectricBass(Style::Finger), 0.0, 24.0, 40),
+    base("Electric bass (pick)", Model::ElectricBass(Style::Pick), 0.0, 24.0, 40),
+    base("Slap bass", Model::ElectricBass(Style::Slap), 0.0, 26.0, 40),
+    base("Fretless bass", Model::ElectricBass(Style::Fretless), 0.0, 24.0, 40),
 ];
 
 pub const COUNT: usize = 51;
