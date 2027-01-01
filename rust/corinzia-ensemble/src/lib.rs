@@ -37,6 +37,7 @@ pub mod kit;
 pub mod piano;
 pub mod dsp;
 pub mod effects;
+pub mod hds_fx;
 pub mod patches;
 pub mod body;
 pub mod bowed;
@@ -849,7 +850,7 @@ pub unsafe fn set_gain(p: *const clap_plugin, gain: f32) {
 
 // ------------------------------------------------------- factory and entry --
 unsafe extern "C" fn factory_count(_f: *const clap_plugin_factory) -> u32 {
-    7
+    7 + hds_fx::EFFECTS.len() as u32
 }
 unsafe extern "C" fn factory_descriptor(_f: *const clap_plugin_factory, index: u32) -> *const clap_plugin_descriptor {
     match index {
@@ -860,7 +861,7 @@ unsafe extern "C" fn factory_descriptor(_f: *const clap_plugin_factory, index: u
         4 => &effects::LIMITER_DESCRIPTOR.0,
         5 => &effects::COMPRESSOR_DESCRIPTOR.0,
         6 => &effects::GATE_DESCRIPTOR.0,
-        _ => ptr::null(),
+        i => hds_fx::DESCRIPTORS.0.get(i as usize - 7).map_or(ptr::null(), |d| d as *const _),
     }
 }
 unsafe extern "C" fn factory_create(_f: *const clap_plugin_factory, host: *const clap_host, id: *const c_char) -> *const clap_plugin {
@@ -869,7 +870,8 @@ unsafe extern "C" fn factory_create(_f: *const clap_plugin_factory, host: *const
     }
     let wanted = CStr::from_ptr(id);
     if wanted != PLUGIN_ID && wanted != OLD_PLUGIN_ID {
-        return effects::create(host, wanted);
+        let p = effects::create(host, wanted);
+        return if p.is_null() { hds_fx::create(host, wanted) } else { p };
     }
     let synth = Box::into_raw(Box::new(Synth {
         plugin: clap_plugin {

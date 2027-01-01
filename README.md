@@ -35,6 +35,10 @@ Built-in instruments come from these projects:
 * Drums: [StruckKit](https://github.com/GitHuhl/StruckKit) by Eric Kampman (MIT)
 * Voices: [CHIMERA](https://github.com/jamesondh/chimera-vocal-synth) by Jameson Hodge (MIT)
 
+Built-in effects also include HDS's effect collection (compressors, EQs,
+filters, delays, reverbs, amp and cabinet tones, pitch correction) from
+[HDS](https://github.com/GitHuhl/HDS).
+
 Wind and brass timbres were measured from the University of Iowa Musical
 Instrument Samples.
 
