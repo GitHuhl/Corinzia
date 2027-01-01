@@ -430,7 +430,7 @@ fn strip<'a>(p: &'a Project, play: &'a Playback, t: &'a corinzia_model::Track, s
     let number = p.tracks.iter().position(|x| x.id == t.id).map(|i| i + 1);
     let mut body = column![rack(p, t.id, Some(instrument), &t.inserts, fx), output_pick(outputs, out, move |o| MixMsg::Output(track, o))];
     if p.buses.iter().any(|b| !is_mic(p, b.id)) {
-        body = body.push(sends_block(p, t));
+        body = body.push(sends_block(p, t, selected));
     }
     body = body.push(fader_block(play, t.id, t.gain_db, Some(t.pan), Some(t.mute), Some(t.solo))).push(nameplate(number, &t.name, track_color(p, t.id), selected, t.id));
     frame(body, selected)
@@ -452,7 +452,7 @@ fn audio_strip<'a>(p: &'a Project, play: &'a Playback, t: &'a corinzia_model::Tr
     let number = p.tracks.iter().position(|x| x.id == t.id).map(|i| i + 1);
     let mut body = column![rack(p, t.id, Some(head), &t.inserts, fx), output_pick(outputs, out, move |o| MixMsg::Output(track, o))];
     if p.buses.iter().any(|b| !is_mic(p, b.id)) {
-        body = body.push(sends_block(p, t));
+        body = body.push(sends_block(p, t, selected));
     }
     body = body.push(fader_block(play, t.id, t.gain_db, Some(t.pan), Some(t.mute), Some(t.solo))).push(nameplate(number, &t.name, track_color(p, t.id), selected, t.id));
     frame(body, selected)
@@ -541,13 +541,19 @@ fn clip_panel<'a>(p: &'a Project, c: &'a corinzia_model::AudioClip, follow: Foll
     col.push(follow_row).into()
 }
 
-/// A track's sends: a button per bus (on: it sends there), and for each
-/// send its level and whether it is taken before the fader.
-fn sends_block<'a>(p: &'a Project, t: &'a corinzia_model::Track) -> Element<'a, MixMsg> {
+/// A track's sends. On the selected strip: a button per bus (on: it sends
+/// there), and for each send its level and whether it is taken before the
+/// fader. On the others only the sends the track has, so a mixer with many
+/// buses stays uncluttered; select a strip to add one.
+fn sends_block<'a>(p: &'a Project, t: &'a corinzia_model::Track, selected: bool) -> Element<'a, MixMsg> {
     let track = t.id;
-    let mut sends = column![text("Sends").size(10).style(crate::theme::faint)].spacing(2);
+    let head = if selected || !t.sends.is_empty() { "Sends" } else { "No sends" };
+    let mut sends = column![crate::panels::tip(text(head).size(10).style(crate::theme::faint), "Select the strip to add or remove sends")].spacing(2);
     for b in p.buses.iter().filter(|b| !is_mic(p, b.id)) {
         let at = t.sends.iter().position(|s| s.bus == b.id);
+        if at.is_none() && !selected {
+            continue;
+        }
         sends = sends.push(crate::panels::tip(button(text(format!("→ {}", b.name)).size(11)).width(Length::Fill).padding([2, 5]).style(crate::theme::tool(at.is_some())).on_press(MixMsg::ToggleSend(t.id, b.id)), "A send to this bus (click again to remove it)"));
         if let Some(i) = at {
             let s = &t.sends[i];
