@@ -308,6 +308,8 @@ fn rack<'a>(p: &'a Project, owner: Id, head: Option<Element<'a, MixMsg>>, list: 
 
 /// The rack's height: about five slots, then it scrolls.
 const RACK: f32 = 104.0;
+/// The height of a track strip's sends: room for about two (more scroll).
+const SENDS_H: f32 = 76.0;
 
 /// A strip's width.
 const STRIP_W: f32 = 92.0;
@@ -554,14 +556,22 @@ fn sends_block<'a>(p: &'a Project, t: &'a corinzia_model::Track, selected: bool)
         if at.is_none() && !selected {
             continue;
         }
-        sends = sends.push(crate::panels::tip(button(text(format!("→ {}", b.name)).size(11)).width(Length::Fill).padding([2, 5]).style(crate::theme::tool(at.is_some())).on_press(MixMsg::ToggleSend(t.id, b.id)), "A send to this bus (click again to remove it)"));
-        if let Some(i) = at {
-            let s = &t.sends[i];
-            sends = sends.push(row![slider(MIN_DB..=6.0, s.gain_db, move |v| MixMsg::SendLevel(track, i, (v * 2.0).round() / 2.0)).step(0.5).on_release(MixMsg::Released), text(db_label(s.gain_db)).size(10).width(40)].spacing(4).align_y(Alignment::Center));
-            sends = sends.push(crate::panels::tip(button(text(if s.pre { "Pre-fader" } else { "Post-fader" }).size(10)).padding([1, 5]).style(crate::theme::tool(s.pre)).on_press(MixMsg::SendPre(track, i)), "Pre-fader: the send ignores the track's fader and pan (a monitor mix)"));
-        }
+        let bus = crate::panels::tip(button(text(format!("→ {}", b.name)).size(11).wrapping(text::Wrapping::None)).width(Length::Fill).padding([2, 5]).style(crate::theme::tool(at.is_some())).on_press(MixMsg::ToggleSend(t.id, b.id)), "A send to this bus (click again to remove it)");
+        let Some(i) = at else {
+            sends = sends.push(bus);
+            continue;
+        };
+        let s = &t.sends[i];
+        let pre = crate::panels::tip(button(text("Pre").size(9)).padding([2, 3]).style(crate::theme::tool(s.pre)).on_press(MixMsg::SendPre(track, i)), "Pre-fader (lit): the send ignores the track's fader and pan (a monitor mix); otherwise post-fader");
+        sends = sends.push(row![bus, pre].spacing(2).align_y(Alignment::Center));
+        sends = sends.push(row![
+            slider(MIN_DB..=6.0, s.gain_db, move |v| MixMsg::SendLevel(track, i, (v * 2.0).round() / 2.0)).step(0.5).on_release(MixMsg::Released),
+            text(db_label(s.gain_db)).size(9).width(38).wrapping(text::Wrapping::None),
+        ].spacing(3).align_y(Alignment::Center));
     }
-    sends.into()
+    // A fixed height (scrolling past two sends), so every track strip is
+    // as tall as the next and none loses its fader or name plate.
+    container(scrollable(sends).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(3).scroller_width(3).spacing(2))).height(SENDS_H)).into()
 }
 
 /// The track whose instrument instance `t` plays through, if any.
@@ -705,8 +715,9 @@ fn effect_panel<'a>(p: &'a Project, play: &'a Playback, node: Id, ps: &Presets<'
 pub fn view<'a>(p: &'a Project, play: &'a Playback, selected: Option<Id>, fx: Option<Id>, ps: Presets<'a>, shown: &std::collections::HashMap<Id, corinzia_model::AutoTarget>, clip: Option<(Id, Id)>, layout: crate::prefs::Layout, follow: FollowOptions, movement: Option<&corinzia_model::Movement>) -> Element<'a, MixMsg> {
     let shown_lane = shown;
     // The faders take what the panel's height leaves after the strips'
-    // controls.
-    let fader = (layout.mixer_height - STRIP_CONTROLS).clamp(60.0, 900.0);
+    // controls, and the sends' fixed box where there are buses to send to.
+    let sends = if p.buses.iter().any(|b| !is_mic(p, b.id)) { SENDS_H + 5.0 } else { 0.0 };
+    let fader = (layout.mixer_height - STRIP_CONTROLS - sends).clamp(60.0, 900.0);
     FADER.with(|f| f.set(fader));
     // The master first, then the tracks and buses; the
     // space after them adds a track on a double-click.
