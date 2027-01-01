@@ -8,6 +8,10 @@ license.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[build-dependencies]
+# Builds HDS's effects (hds/, C): see build.rs.
+cc = "1"
+
 [dependencies]
 clap-sys = "0.5"
 # GatorBass, the electric bass (see src/bass.rs): its own repository, where

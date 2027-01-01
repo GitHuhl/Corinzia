@@ -895,6 +895,7 @@ dependencies = [
 name = "corinzia-ensemble"
 version = "0.3.62"
 dependencies = [
+ "cc",
  "clap-sys",
  "gatorbass-dsp",
  "piano-core",

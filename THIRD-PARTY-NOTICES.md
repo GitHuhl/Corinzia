@@ -51,6 +51,22 @@ the text is in `licenses/GPL-3.0.txt`). Section 13 of both licences lets
 it be combined with Corinzia, which is under the AGPL-3.0; its code stays
 under its own licence. Its model is maintained there, not in Corinzia.
 
+**HDS's effects** (`rust/corinzia-ensemble/hds/src`, C) are copied
+verbatim from HDS, https://github.com/GitHuhl/HDS (see
+`rust/corinzia-ensemble/hds/README.md` for the commit). HDS itself has no
+licence; its author licenses these copies under the AGPL-3.0 as part of
+Corinzia only. Several of the effects are ports that keep their own
+licences, as their files say:
+
+| HDS effect (file in `hds/src/fx`) | Ported from | Licence |
+|---|---|---|
+| Ensemble, StereoChorus, StereoDoubler, TapeDelay2 (`fx_airwindows_mod.c`); CreamCoat, Density3, PointyGuitar, GuitarConditioner, Cabs2 (`fx_airwindows_tone.c`) | Airwindows, https://github.com/airwindows/airwindows | MIT |
+| FetComp (`fx_compressors.c`) | fetcomp-dsp, https://github.com/Paulllux/fetcomp-dsp | MIT |
+| FairKid67 (`fx_compressors.c`) | PHU-FAIR-KID-67, https://github.com/huberp/phu-fair-kid-67, and phu-audio-lib, https://github.com/huberp/phu-audio-lib | MIT |
+| OptoComp (`fx_compressors.c`) | 4a2a, https://github.com/aim-qmul/4a2a | MPL-2.0 |
+| PeakMax (`fx_limiters.c`) | JClones_L2, https://github.com/JClones/JSFXClones | MIT |
+| FDNVerb (`fx_reverb_delay.c`) | MAI_verb, https://github.com/ninuxi/MAI_verb | MIT |
+
 The singing voice, CHIMERA, and its dictionaries are listed with their
 licences in `assets/chimera/` and `docs/CHIMERA.md`.
 

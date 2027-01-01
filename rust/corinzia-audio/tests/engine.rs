@@ -54,7 +54,11 @@ fn builtin_instrument_is_a_clap_plugin() {
     let lib = Library::builtin();
     let infos = lib.plugins();
     let ids: Vec<&str> = infos.iter().map(|i| i.id.as_str()).collect();
-    assert_eq!(ids, ["org.corinzia.ensemble", "org.corinzia.gain", "org.corinzia.reverb", "org.corinzia.eq", "org.corinzia.limiter", "org.corinzia.compressor", "org.corinzia.gate"]);
+    assert_eq!(ids[..7], ["org.corinzia.ensemble", "org.corinzia.gain", "org.corinzia.reverb", "org.corinzia.eq", "org.corinzia.limiter", "org.corinzia.compressor", "org.corinzia.gate"]);
+    // Then HDS's effects (all but its broadcast delay and NAM).
+    assert_eq!(ids.len(), 7 + 23);
+    assert!(ids[7..].iter().all(|id| id.starts_with("org.corinzia.hds.")));
+    assert!(!ids.iter().any(|id| id.contains("broadcast") || id.contains("nam")));
     assert!(infos[0].is_instrument() && !infos[1].is_instrument());
     // Projects saved with Corinzia Sine get the ensemble.
     assert_eq!(Plugin::create(&lib, "org.corinzia.sine").unwrap().info.id, "org.corinzia.ensemble");
