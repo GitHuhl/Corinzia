@@ -135,12 +135,19 @@ impl Widget<ArrangeEvent, Theme, Renderer> for ArrangeCanvas<'_> {
                         renderer.draw_geometry(g);
                     }
                 });
-                for g in layers.fixed {
-                    renderer.draw_geometry(g);
-                }
-                for g in layers.above {
-                    renderer.draw_geometry(g);
-                }
+            });
+            // The headers in a layer of their own: within one layer the
+            // renderer draws all shapes first and all text after them, so
+            // the lanes' text (clip names, bar numbers) would show through.
+            renderer.with_layer(bounds, |renderer| {
+                renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
+                    for g in layers.fixed {
+                        renderer.draw_geometry(g);
+                    }
+                    for g in layers.above {
+                        renderer.draw_geometry(g);
+                    }
+                });
             });
         });
     }
