@@ -226,6 +226,11 @@ impl PartSlurs {
         for mark in self.marks {
             let (at, voice, note, start, number, _) = mark.clone();
             if start {
+                // A number reused in the same voice before its stop means
+                // the earlier start was never closed: drop it, or a stray
+                // stop far later would catch it (a 90-bar slur in the
+                // Beethoven demo's second violin).
+                open.retain(|o| !(o.4 == number && o.1 == voice));
                 open.push(mark);
                 continue;
             }

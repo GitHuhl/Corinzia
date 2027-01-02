@@ -376,6 +376,28 @@ fn a_slur_side_chosen_by_hand_survives_a_round_trip() {
 }
 
 #[test]
+fn a_slur_number_restarted_before_its_stop_drops_the_unclosed_start() {
+    // Bar 1 starts slur 1 on C and never stops it, then starts 1 again on D
+    // and stops it on E; a stray stop in bar 2 must not catch the C (the
+    // Beethoven demo's second violin drew a 90-bar slur this way).
+    let n = |step: &str, mark: &str| format!("<note><pitch><step>{step}</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notations>{mark}</notations></note>");
+    let bar1 = [n("C", r#"<slur type="start" number="1"/>"#), n("D", r#"<slur type="start" number="1"/>"#), n("E", r#"<slur type="stop" number="1"/>"#), n("F", "")].join("");
+    let bar2 = [n("G", ""), n("A", ""), n("B", r#"<slur type="stop" number="1"/>"#), n("C", "")].join("");
+    let xml = format!(
+        r#"<?xml version="1.0"?>
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+{bar1}</measure><measure number="2">{bar2}</measure></part></score-partwise>"#
+    );
+    let p = musicxml(xml.as_bytes()).unwrap();
+    let m = &p.movements[0];
+    let ev = &m.lanes[0].voices[0].events;
+    let at = |id| ev.iter().position(|e| e.id == id).unwrap();
+    let got: Vec<(usize, usize)> = m.slurs.iter().map(|s| (at(s.from), at(s.to))).collect();
+    assert_eq!(got, [(1, 2)]);
+}
+
+#[test]
 fn nested_overlapping_and_cross_voice_slurs() {
     let n = |step: &str, voice: u8, mark: &str| format!("<note><pitch><step>{step}</step><octave>{}</octave></pitch><duration>1</duration><voice>{voice}</voice><type>quarter</type><notations>{mark}</notations></note>", if voice == 1 { 5 } else { 4 });
     let start = |k: u8| format!("<slur type=\"start\" number=\"{k}\"/>");
