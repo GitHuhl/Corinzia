@@ -844,10 +844,34 @@ impl App {
         let ed = &self.editor;
         let (Some(m), Some((_, at))) = (ed.movement(), ed.structure_target()) else { return };
         if self.tab == Tab::Score {
-            let track_of = |i| ed.project.instrument(i).and_then(|i| i.track);
-            let mut tracks: std::collections::HashSet<corinzia_model::Id> = Default::default();
-            let mut from = quarters(at);
-            if let (true, Some(r)) = (self.prefs.play_selection_only, ed.range) {
+            let from = match (self.prefs.play_selection_only, ed.range) {
+                (true, Some(r)) => quarters(r.from),
+                _ => quarters(at),
+            };
+            let tracks = self.soloed_tracks();
+            if !tracks.is_empty() {
+                let id = m.id;
+                self.playback.play_only(&self.editor.project, tracks, id, from);
+                return;
+            }
+            let id = m.id;
+            self.playback.play_from(id, from);
+            return;
+        }
+        self.playback.play_from(m.id, quarters(at));
+    }
+
+    /// The tracks soloed in the score: a passage selected over more than
+    /// one bar (the preference, on by default) solos its staves' tracks
+    /// totally; else, in a player's part, that player's (another, also on
+    /// by default). Empty: everything plays.
+    pub(crate) fn soloed_tracks(&self) -> std::collections::HashSet<corinzia_model::Id> {
+        let ed = &self.editor;
+        let mut tracks = std::collections::HashSet::new();
+        let Some(m) = ed.movement() else { return tracks };
+        let track_of = |i| ed.project.instrument(i).and_then(|i| i.track);
+        if let (true, Some(r)) = (self.prefs.play_selection_only, ed.range) {
+            if crosses_bar(m, r.from, r.to) {
                 tracks = m
                     .lanes
                     .iter()
@@ -856,27 +880,28 @@ impl App {
                     .flat_map(|(_, l)| l.changes.iter().filter(|c| c.at < r.to).map(|c| c.instrument))
                     .filter_map(track_of)
                     .collect();
-                from = quarters(r.from);
-            }
-            if tracks.is_empty() && self.prefs.play_part_only {
-                if let Some(player) = self.score.part.and_then(|p| ed.project.players.iter().find(|x| x.id == p)) {
-                    tracks = player.instruments.iter().filter_map(|&i| track_of(i)).collect();
-                }
-            }
-            if !tracks.is_empty() {
-                let id = m.id;
-                self.playback.play_only(&self.editor.project, tracks, id, from);
-                return;
             }
         }
-        self.playback.play_from(m.id, quarters(at));
+        if tracks.is_empty() && self.prefs.play_part_only {
+            if let Some(player) = self.score.part.and_then(|p| ed.project.players.iter().find(|x| x.id == p)) {
+                tracks = player.instruments.iter().filter_map(|&i| track_of(i)).collect();
+            }
+        }
+        tracks
     }
 
-    /// Playing some tracks alone: every track sounds again once playback
-    /// stops.
+    /// While playing in the score, the solo follows the selection (lifted
+    /// when it is cleared); every track sounds again once playback stops.
     pub(crate) fn watch_selection_play(&mut self) {
-        if self.playback.playing_only() && !self.playback.is_playing() {
-            self.playback.release_only(&self.editor.project);
+        if !self.playback.is_playing() {
+            if self.playback.playing_only() {
+                self.playback.release_only(&self.editor.project);
+            }
+            return;
+        }
+        if self.tab == Tab::Score && self.editor.chant.is_none() {
+            let tracks = self.soloed_tracks();
+            self.playback.follow_only(&self.editor.project, tracks);
         }
     }
 
@@ -995,4 +1020,9 @@ impl App {
         let q = super::quarters(self.editor.caret) as f32;
         self.mix.arrange_scroll = crate::arrange::clamp_scroll(q * self.mix.arrange_ppq - 40.0, &self.mix.arrange, self.mix.arrange_ppq);
     }
+}
+
+/// Whether a passage spans more than one bar: a bar line falls inside it.
+pub(crate) fn crosses_bar(m: &corinzia_model::Movement, from: corinzia_score::Frac, to: corinzia_score::Frac) -> bool {
+    corinzia_edit::bar_starts(m).into_iter().any(|b| b > from && b < to)
 }

@@ -275,6 +275,16 @@ impl Playback {
         self.play_from(movement, from);
     }
 
+    /// While playing: solo these tracks (none: lift the solo). Sends the
+    /// mix only when the solo changes.
+    pub fn follow_only(&mut self, project: &Project, tracks: std::collections::HashSet<Id>) {
+        let next = (!tracks.is_empty()).then_some(tracks);
+        if next != self.only {
+            self.only = next;
+            self.send_mix(project);
+        }
+    }
+
     /// After playing the selection or a part: every track sounds again.
     pub fn release_only(&mut self, project: &Project) {
         if self.only.take().is_some() {
