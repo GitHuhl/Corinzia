@@ -195,7 +195,6 @@ impl Playback {
         } else if self.mixed != Some(revision) {
             self.mixed = Some(revision);
             self.send_mix(project);
-            self.send_levels(project);
             // Effects switched in or out: at once, playback goes on.
             self.pool.apply_bypass(project);
         }
@@ -254,15 +253,19 @@ impl Playback {
         }
     }
 
-    /// Every track's gain, pan and whether it sounds (only the selection's
-    /// while playing it alone).
+    /// Every track's gain, pan and whether it sounds. While playing the
+    /// selection or a part alone, that is a total solo over the mixer's
+    /// own: its tracks sound (muted or soloed out there or not, their
+    /// buses too) and nothing else does, in the room neither. The mixer's
+    /// settings are left as they are and hold again after.
     fn send_mix(&mut self, project: &Project) {
         for (track, gain, pan, audible, direct) in snapshot::mix(project) {
             if let Some(node) = self.node_tracks.iter().position(|t| *t == track) {
-                let audible = audible && self.only.as_ref().is_none_or(|o| o.contains(&track));
-                let _ = self.handle.send(Command::Mix { node: node as u32, gain, pan, audible, direct });
+                let (audible, direct, room) = heard(self.only.as_ref(), track, audible, direct);
+                let _ = self.handle.send(Command::Mix { node: node as u32, gain, pan, audible, direct, room });
             }
         }
+        self.send_levels(project);
     }
 
     /// Plays only these tracks from a written position (until stopped).
@@ -287,6 +290,8 @@ impl Playback {
     /// Buses, sends and the master: their levels, live.
     fn send_levels(&mut self, project: &Project) {
         for (bus, gain, pan, audible) in snapshot::bus_mix(project) {
+            // A soloed selection is heard through every bus.
+            let audible = audible || self.only.is_some();
             if let Some(i) = self.plan_buses.iter().position(|b| *b == bus) {
                 let _ = self.handle.send(Command::MixBus { bus: i as u32, gain, pan, audible });
             }
@@ -306,8 +311,11 @@ impl Playback {
 
     /// A live mixer value while a slider moves (committed separately).
     pub fn live_mix(&mut self, project: &Project, track: Id) {
-        if let (Some(node), Some((_, gain, pan, audible, direct))) = (self.node_tracks.iter().position(|t| *t == track), snapshot::mix(project).into_iter().find(|m| m.0 == track)) {
-            let _ = self.handle.send(Command::Mix { node: node as u32, gain, pan, audible, direct });
+        if self.only.is_some() {
+            // Moving a control while a selection is soloed keeps the solo.
+            self.send_mix(project);
+        } else if let (Some(node), Some((_, gain, pan, audible, direct))) = (self.node_tracks.iter().position(|t| *t == track), snapshot::mix(project).into_iter().find(|m| m.0 == track)) {
+            let _ = self.handle.send(Command::Mix { node: node as u32, gain, pan, audible, direct, room: true });
         }
     }
 
@@ -561,5 +569,30 @@ impl Playback {
     /// The plugin name a track plays through.
     pub fn plugin_name(&self, track: Id) -> String {
         self.pool.plugin_of_track(track).map(|p| p.info.name.clone()).unwrap_or_else(|| "—".into())
+    }
+}
+
+/// A track's (audible, direct, in the room) under the mixer's own mute
+/// and solo, or under a soloed selection (`only`), which overrides them.
+fn heard(only: Option<&std::collections::HashSet<Id>>, track: Id, audible: bool, direct: bool) -> (bool, bool, bool) {
+    match only {
+        Some(o) => (o.contains(&track), true, o.contains(&track)),
+        None => (audible, direct, true),
+    }
+}
+
+#[cfg(test)]
+mod solo_tests {
+    use super::heard;
+
+    #[test]
+    fn a_soloed_selection_overrides_the_mixer_and_empties_the_room() {
+        let only: std::collections::HashSet<_> = [1].into_iter().collect();
+        // Selected but muted (or soloed out) in the mixer: heard anyway.
+        assert_eq!(heard(Some(&only), 1, false, false), (true, true, true));
+        // Not selected, soloed in the mixer: silent, in the room too.
+        assert_eq!(heard(Some(&only), 2, true, true), (false, true, false));
+        // No selection: the mixer decides, and the room hears everyone.
+        assert_eq!(heard(None, 2, false, true), (false, true, true));
     }
 }

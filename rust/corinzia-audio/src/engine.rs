@@ -30,7 +30,9 @@ pub enum Command {
     Seek(i64),
     /// Live mixer change for a node: gain (linear), pan, audible, and
     /// whether its own output is heard (see `snapshot::mix`).
-    Mix { node: u32, gain: f32, pan: f32, audible: bool, direct: bool },
+    /// `room`: whether it is heard in the room (always, but while a
+    /// selection is soloed: only the selection's players).
+    Mix { node: u32, gain: f32, pan: f32, audible: bool, direct: bool, room: bool },
     /// Live change of a bus: gain (linear), pan, audible.
     MixBus { bus: u32, gain: f32, pan: f32, audible: bool },
     /// Live change of a node's send (by its index in the node's sends).
@@ -220,6 +222,8 @@ struct NodeState {
     pan: f32,
     audible: bool,
     direct: bool,
+    /// Heard in the room (off only while a selection is soloed).
+    room: bool,
     /// A guest of another node's instance (see `snapshot::Node::host`),
     /// and its MIDI channel there.
     host: Option<u32>,
@@ -381,7 +385,8 @@ unsafe fn render_node(ctx: *const (), i: usize, worker: usize) {
 unsafe fn place_in_room(node: &crate::snapshot::Node, ns: &mut NodeState, j: &NodeJobs, worker: usize) {
     let k = node.drum as usize;
     let Some(p) = &node.room else { return };
-    if !j.heard[k] {
+    // Soloing a selection takes everyone else out of the room too.
+    if !j.heard[k] || !ns.room {
         return;
     }
     let frames = j.frames;
@@ -641,7 +646,7 @@ pub fn with_workers(sample_rate: f64, max_frames: u32, workers: Workers) -> (Eng
     let shared = Arc::new(Shared::default());
     let nodes = (0..MAX_NODES)
         .map(|_| {
-            NodeState { events: input_events(), left: vec![0.0; max_frames as usize], right: vec![0.0; max_frames as usize], ptrs: [std::ptr::null_mut(); 2], gain: 1.0, pan: 0.0, audible: true, direct: true, host: None, channel: 0, midi: false, applied: None, main_applied: None, sends: [0.0; MAX_SENDS], send_applied: [None; MAX_SENDS], voice: None, ran: false, src: vec![0.0; corinzia_ensemble::SOURCES * max_frames as usize], src_ptrs: [std::ptr::null_mut(); corinzia_ensemble::SOURCES], spread: false }
+            NodeState { events: input_events(), left: vec![0.0; max_frames as usize], right: vec![0.0; max_frames as usize], ptrs: [std::ptr::null_mut(); 2], gain: 1.0, pan: 0.0, audible: true, direct: true, room: true, host: None, channel: 0, midi: false, applied: None, main_applied: None, sends: [0.0; MAX_SENDS], send_applied: [None; MAX_SENDS], voice: None, ran: false, src: vec![0.0; corinzia_ensemble::SOURCES * max_frames as usize], src_ptrs: [std::ptr::null_mut(); corinzia_ensemble::SOURCES], spread: false }
         })
         .collect();
     let buses = (0..MAX_BUSES).map(|_| BusState { left: vec![0.0; max_frames as usize], right: vec![0.0; max_frames as usize], gain: 1.0, pan: 0.0, audible: true, applied: None }).collect();
@@ -755,6 +760,7 @@ impl Engine {
                         self.nodes[i].pan = n.pan;
                         self.nodes[i].audible = n.audible;
                         self.nodes[i].direct = n.direct;
+                        self.nodes[i].room = true;
                         self.nodes[i].host = n.host;
                         self.nodes[i].channel = n.channel;
                         self.nodes[i].midi = n.plugin.as_ref().is_some_and(|p| p.midi_dialect);
@@ -802,8 +808,9 @@ impl Engine {
                     self.reset_cursor();
                     self.chase();
                 }
-                Command::Mix { node, gain, pan, audible, direct } => {
+                Command::Mix { node, gain, pan, audible, direct, room } => {
                     if let Some(n) = self.nodes.get_mut(node as usize) {
+                        n.room = room;
                         n.gain = gain;
                         n.pan = pan;
                         n.audible = audible;
