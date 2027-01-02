@@ -215,9 +215,25 @@ fn play_sounds_only_the_selected_passage_and_plays_on_until_stopped() {
     let m = a.editor.movement().unwrap().clone();
     let track_of = |a: &App, lane: usize| a.editor.project.instrument(m.lanes[lane].instrument_at(at).unwrap()).unwrap().track.unwrap();
     let (low_track, high_track) = (track_of(&a, low_lane), track_of(&a, high_lane));
-    // The bar on the upper staff only.
+    // One bar on the upper staff: from it, everything (a solo takes more
+    // than one bar).
     a.editor.select_bar(high_lane, at, false);
+    let _ = a.update(Message::Act(Action::PlayStop));
+    render(&mut a, 256);
+    let _ = a.update(Message::Frame);
+    assert!(a.playback.is_playing() && !a.playback.playing_only(), "one bar solos nothing");
+    let _ = a.update(Message::Act(Action::PlayStop));
+    render(&mut a, 9600);
+    // Two bars on the upper staff, its track muted in the mixer and the
+    // other soloed there: the selection overrides both.
     let r = a.editor.range.unwrap();
+    a.editor.select_bar(high_lane, r.to, true);
+    let r = a.editor.range.unwrap();
+    a.editor.project.tracks.iter_mut().for_each(|t| {
+        t.mute = t.id == high_track;
+        t.solo = t.id == low_track;
+    });
+    a.sync();
     let _ = a.update(Message::Act(Action::PlayStop));
     assert!(a.playback.playing_only());
     for _ in 0..20 {
@@ -236,12 +252,22 @@ fn play_sounds_only_the_selected_passage_and_plays_on_until_stopped() {
         frames += 2400.0;
     }
     assert!(a.playback.is_playing() && a.playback.playing_only(), "playing on past the passage: {:?}", a.playback.playhead());
+    // Clearing the selection while playing lifts the solo (the mixer's own
+    // settings hold again); selecting again brings it back.
+    a.editor.range = None;
+    let _ = a.update(Message::Frame);
+    assert!(a.playback.is_playing() && !a.playback.playing_only(), "the solo follows the selection");
+    a.editor.range = Some(r);
+    let _ = a.update(Message::Frame);
+    assert!(a.playback.playing_only());
     let _ = a.update(Message::Act(Action::PlayStop));
     render(&mut a, 256);
     let _ = a.update(Message::Frame);
     assert!(!a.playback.is_playing() && !a.playback.playing_only());
     // Off in the preferences: everything plays from the passage on.
     render(&mut a, 9600); // the release
+    a.editor.project.tracks.iter_mut().for_each(|t| (t.mute, t.solo) = (false, false));
+    a.sync();
     a.prefs.play_selection_only = false;
     let _ = a.update(Message::Act(Action::PlayStop));
     render(&mut a, 256);
