@@ -843,6 +843,10 @@ impl ArrangeView<'_> {
             let bottom = self.row_y(c.rows.len()).min(bounds.height);
             // Track headers over everything that scrolled under them.
             f.fill_rectangle(Point::ORIGIN, Size::new(self.header, bounds.height), pal.surface);
+            // Text is drawn after every shape in a layer, so the corner's
+            // fill can't hide a row's text scrolled up under it: text that
+            // would reach above the ruler is left out.
+            let shown = |ty: f32| ty >= RULER;
             for (i, row) in c.rows.iter().enumerate() {
                 let y = self.row_y(i);
                 if y + self.lane_height < RULER || y > bounds.height {
@@ -852,7 +856,9 @@ impl ArrangeView<'_> {
                 let (lane, l) = match row {
                     Row::Folder { name, collapsed, tracks } => {
                         let label = format!("{} {name}  ({tracks})", if *collapsed { "▸" } else { "▾" });
-                        f.fill_text(Text { content: label, position: Point::new(8.0, y + 6.0), size: iced::Pixels(12.0), font: bold, color: pal.dim, ..Text::default() });
+                        if shown(y + 6.0) {
+                            f.fill_text(Text { content: label, position: Point::new(8.0, y + 6.0), size: iced::Pixels(12.0), font: bold, color: pal.dim, ..Text::default() });
+                        }
                         continue;
                     }
                     Row::Lane(l) => (*l, &c.lanes[*l]),
@@ -863,9 +869,11 @@ impl ArrangeView<'_> {
                 }
                 f.fill_rectangle(Point::new(indent, y), Size::new(4.0, self.lane_height), l.color);
                 let number = if l.mixer { String::new() } else { format!("{}", lane + 1) };
-                f.fill_text(Text { content: number, position: Point::new(indent + 8.0, y + 6.0), size: iced::Pixels(10.0), color: pal.faint, font: iced::Font::MONOSPACE, ..Text::default() });
-                f.fill_text(Text { content: l.name.clone(), position: Point::new(indent + 28.0, y + 5.0), size: iced::Pixels(12.0), font: bold, color: pal.text, ..Text::default() });
-                if self.lane_height >= 40.0 {
+                if shown(y + 5.0) {
+                    f.fill_text(Text { content: number, position: Point::new(indent + 8.0, y + 6.0), size: iced::Pixels(10.0), color: pal.faint, font: iced::Font::MONOSPACE, ..Text::default() });
+                    f.fill_text(Text { content: l.name.clone(), position: Point::new(indent + 28.0, y + 5.0), size: iced::Pixels(12.0), font: bold, color: pal.text, ..Text::default() });
+                }
+                if self.lane_height >= 40.0 && shown(y + 21.0) {
                     let kind = if l.mixer { if l.track == crate::editor::MASTER { "Master" } else { "Bus" } } else if l.audio { "Audio" } else { "Instrument" };
                     f.fill_text(Text { content: kind.into(), position: Point::new(indent + 28.0, y + 21.0), size: iced::Pixels(10.0), color: pal.faint, ..Text::default() });
                 }
@@ -923,7 +931,8 @@ impl ArrangeView<'_> {
             }
             if let Some((m, s)) = self.ms_buttons(lane) {
                 let (muted, soloed) = self.mute_solo.get(lane).copied().unwrap_or((false, false));
-                for (r, on, label, color) in [(m, muted, "M", crate::theme::MUTE), (s, soloed, "S", crate::theme::SOLO)] {
+                // Not over the headers' corner when scrolled up under it.
+                for (r, on, label, color) in [(m, muted, "M", crate::theme::MUTE), (s, soloed, "S", crate::theme::SOLO)].into_iter().filter(|(r, ..)| r.y >= RULER) {
                     overlay.fill_rectangle(r.position(), r.size(), if on { color } else { pal.base });
                     overlay.stroke(&Path::rectangle(r.position(), r.size()), Stroke::default().with_width(1.0).with_color(if on { color } else { pal.line }));
                     overlay.fill_text(Text { content: label.into(), position: Point::new(r.x + r.width / 2.0, r.y + r.height / 2.0), size: iced::Pixels(10.0), color: if on { Color::from_rgb8(0x10, 0x10, 0x12) } else { pal.dim }, align_x: iced::alignment::Horizontal::Center.into(), align_y: iced::alignment::Vertical::Center, ..Text::default() });
@@ -936,6 +945,9 @@ impl ArrangeView<'_> {
                 let (l, r) = self.levels.get(lane).copied().unwrap_or((0.0, 0.0));
                 for (k, v) in [l, r].into_iter().enumerate() {
                     let my = y + self.lane_height - 9.0 + k as f32 * 3.0;
+                    if my < RULER {
+                        continue;
+                    }
                     overlay.fill_rectangle(Point::new(x0, my), Size::new(x1 - x0, 2.0), pal.base);
                     if v > 1e-5 {
                         let db = 20.0 * v.log10();
